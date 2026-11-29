@@ -177,7 +177,8 @@ To mirror [.github/workflows/marreq-ci.yml](.github/workflows/marreq-ci.yml):
 
 1. `cargo fmt --all -- --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`
-3. Node 20: root `npm ci` → `npm test`; `frontend/` → `npm ci` → `npm run build`
+3. Node 22+: run `npm ci`, `npm ci --prefix frontend`, `npm ci --prefix mcp-server`,
+   then `npm test`. Build the SPA with `npm run build --prefix frontend`.
 4. Stylelint / PurgeCSS as in the workflow (root devDependencies)
 5. Start DB: `docker compose -f docker/docker-compose.yml -f docker/docker-compose.ci.yml up -d db`
 6. `DATABASE_URL=postgres://rust:rust@127.0.0.1:5433/marreq` → `./marreq-core/scripts/db_setup.sh`

@@ -42,6 +42,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRODUCT_TAG: ${{ inputs.tag }}
         run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Manual production deployment must be dispatched from main" >&2
+            exit 1
+          fi
           [[ "$PRODUCT_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$PRODUCT_TAG" |
             jq -e '.draft == false and .prerelease == false' >/dev/null

@@ -42,7 +42,7 @@
       "checks": ["api_contracts", "frontend"]
     },
     {
-      "paths": ["tools/marreq-migrations/released-migrations\\.json", "scripts/(check-migration-policy\\.py|test-migration-policy\\.py|test-migration-image\\.sh|test-migrations\\.sh|smoke-restored-backend\\.py)"],
+      "paths": ["tools/marreq-migrations/released-migrations\\.json", "scripts/(check-migration-policy\\.py|test-migration-policy\\.py|test-db-backup\\.py|test-migration-image\\.sh|test-migrations\\.sh|smoke-restored-backend\\.py)"],
       "checks": ["database_migrations"]
     },
     {
@@ -117,7 +117,7 @@
       "infrastructure": ["deployment"]
     },
     {
-      "paths": ["scripts/(require-devops\\.sh|check-deployment-provenance|record-published-artifact|test-deployment-provenance\\.py|test-artifact-image\\.py|deploy-release\\.sh|deploy_release\\.py|production-deploy-entry\\.sh|marreq-production-backup\\.sh|install-production-backup\\.sh|install-production-cd\\.sh|test-deploy-release\\.py)"],
+      "paths": ["scripts/((require-devops|devops-toolbox|provision-devops|test-provision-devops)\\.sh|check-deployment-provenance|record-published-artifact|test-deployment-provenance\\.py|test-artifact-image\\.py|deploy-release\\.sh|deploy_release\\.py|production-deploy-entry\\.sh|marreq-production-backup\\.sh|install-production-backup\\.sh|install-production-cd\\.sh|test-deploy-release\\.py)"],
       "checks": ["deployment", "release_pipeline"],
       "infrastructure": ["release", "deployment"]
     },
@@ -126,7 +126,7 @@
       "checks": ["deployment"]
     },
     {
-      "paths": ["Makefile", "\\.gitmodules", "devops", "mcp-server/run\\.sh", "\\.github/workflows/marreq-ci\\.yml", "\\.github/workflows/wait_for_db\\.sh", "scripts/(detect-release-impact|release-impact-map\\.json|test-release-impact\\.py)"],
+      "paths": ["Makefile", "\\.gitmodules", "devops", "mcp-server/run\\.sh", "\\.github/workflows/marreq-ci\\.yml", "\\.github/workflows/wait_for_db\\.sh", "scripts/(detect-release-impact|release-impact-map\\.json|test-release-impact\\.py|test-workspace-command\\.sh)"],
       "checks": ["release_pipeline"],
       "infrastructure": ["build_and_ci"]
     },

@@ -10,7 +10,6 @@ safely on the current infrastructure.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -155,14 +154,6 @@ def load_json(path: Path) -> dict:
         raise DeployError(f"invalid JSON at {path}: {exc}") from exc
     require(isinstance(data, dict), f"expected object in {path}")
     return data
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def ensure_compose_layout(ctx: DeployContext) -> None:
@@ -463,11 +454,10 @@ def record_installed(ctx: DeployContext, manifest: dict, changed: list[str]) -> 
             for component, service in COMPONENT_SERVICES.items()
         },
     }
-    path = installed_state_path(ctx)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    tmp.replace(path)
+    run(
+        [str(ctx.toolbox / "publish-file.sh"), str(installed_state_path(ctx)), "0600"],
+        input_text=json.dumps(state, indent=2, sort_keys=True) + "\n",
+    )
 
 
 def migration_pending(ctx: DeployContext, manifest: dict) -> bool:

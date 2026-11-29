@@ -15,6 +15,32 @@ for attempt in {1..60}; do
   sleep 1
 done
 docker exec "$container" pg_isready -U postgres >/dev/null
+# Rehearse the standalone backup with real pg_dump in the same disposable db.
+# Only the Compose service lookup is stubbed. Docker exec and restoration are real.
+docker exec "$container" createdb -U postgres standalone_dump
+docker exec "$container" psql -X -v ON_ERROR_STOP=1 -U postgres -d standalone_dump \
+  -c "CREATE TABLE fixture (name text); INSERT INTO fixture VALUES ('restored');" >/dev/null
+mkdir -p "$work/dump-bin" "$work/dump-checkout/marreq-core/scripts" "$work/dump-checkout/docker"
+cp marreq-core/scripts/{db_backup.sh,db_backup_connection.py} "$work/dump-checkout/marreq-core/scripts/"
+cat > "$work/dump-bin/docker" <<'DUMP_DOCKER'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+if [[ "$1 $2" == "compose -f" && "${*: -3}" == "ps -q db" ]]; then
+  printf '%s\n' "$BACKUP_DB_CONTAINER"
+else
+  exec "$BACKUP_REAL_DOCKER" "$@"
+fi
+DUMP_DOCKER
+chmod +x "$work/dump-bin/docker"
+BACKUP_REAL_DOCKER="$(command -v docker)" BACKUP_DB_CONTAINER="$container" PATH="$work/dump-bin:$PATH" \
+  DATABASE_URL='postgresql://postgres:disposable@ignored.invalid/standalone_dump' MARREQ_DB_BACKUP_MODE=docker \
+  "$work/dump-checkout/marreq-core/scripts/db_backup.sh" "$work/standalone.sql.gz"
+gzip -t "$work/standalone.sql.gz"
+docker exec "$container" createdb -U postgres standalone_restore
+gzip -dc "$work/standalone.sql.gz" |
+  docker exec -i "$container" psql -X -v ON_ERROR_STOP=1 -U postgres -d standalone_restore >/dev/null
+test "$(docker exec "$container" psql -XAt -U postgres -d standalone_restore -c 'SELECT name FROM fixture')" = restored
+
 port=$(docker port "$container" 5432/tcp); port=${port##*:}
 export MARREQ_MIGRATION_TEST_URL="postgres://postgres:disposable@127.0.0.1:$port/postgres"
 export DATABASE_URL="$MARREQ_MIGRATION_TEST_URL"

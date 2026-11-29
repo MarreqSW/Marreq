@@ -242,6 +242,21 @@ docker compose -f docker/docker-compose.yml exec -T db psql -U rust -d marreq -c
 
 ## Backup and Restore
 
+Standalone database backups use `db_backup.sh` without DevOps. The helper
+requires Python 3 and either Docker Compose or the native PostgreSQL client
+and libpq. Set `MARREQ_DB_BACKUP_MODE=bare-metal` explicitly on hosts that have
+Docker installed but back up a native database. `auto` chooses Compose when
+the CLI is available. `docker` selects the Compose `db` service and connects
+inside that container using the URI's database and decoded credentials.
+
+Native mode accepts a PostgreSQL URI, libpq keyword connection string, or
+database name with libpq environment defaults. URI parameters such as socket,
+host, port and SSL mode are resolved by libpq. Keep a named libpq service's
+setting overrides together in its service file. Credentials are passed via
+the subprocess environment. Failures leave the destination unpublished and
+report redacted diagnostics. Store the private gzip archive in a protected
+location and restore only into an explicitly selected empty database.
+
 ### Create Backup
 
 From the SPA (self-hosted, administrators): **Admin → Backup** → **Download backup** downloads `marreq-backup_<timestamp>.tar.gz` (issue #341). The server runs `pg_dump` against `DATABASE_URL` (the Docker image ships `postgresql-client`; set `MARREQ_PG_DUMP` to use another binary) and packs the dump with the attachment files:

@@ -94,7 +94,12 @@ def dump(mode: str, compose_file: Path) -> None:
     env.pop("DATABASE_URL", None)
     pg_dump = ["pg_dump", "--no-password"]
     if compose is None:
-        env.update(native_environment(connection))
+        overrides = native_environment(connection)
+        if "PGSERVICE" in overrides and len(overrides) != 1:
+            raise ConnectionError("put service overrides in the libpq service file")
+        if overrides and "PGSERVICE" not in overrides:
+            env.pop("PGSERVICE", None)
+        env.update(overrides)
         command = pg_dump + ["--no-owner", "--no-privileges"]
     else:
         variables = docker_environment(connection)

@@ -15,3 +15,8 @@ separate workflow or binary pins to DevOps. See the
 Run product tests with disposable data. Verify integration with both empty and
 initialized submodule states. Leave production authorization, maintenance and
 migration or recovery decisions with operators.
+
+Use root `npm test` for the aggregate. Keep legacy, SPA, and MCP suites in
+their native configurations. Keep administrative provisioning separate from
+the restricted deployment and backup entry points. Use a disposable fixture
+to rehearse toolbox installation, upgrade, and recovery.

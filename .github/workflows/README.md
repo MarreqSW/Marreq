@@ -36,9 +36,19 @@ The CI pipeline runs automatically on pull requests and ensures code quality thr
 - JavaScript unit tests
 - Rust backend tests with code coverage (minimum 70% line coverage required)
 
-Inspect the job results before merging. Ordinary same-repository PRs get sticky
-coverage comments. Coverage summaries and artifacts are available to fork and
-Dependabot PRs with their read-only token. PR checks use top-level job names.
+Inspect the job results before merging. Test jobs have read-only permissions.
+Only the checkout-free `coverage-comments` job gets PR write permission. It
+runs for ordinary same-repository PRs and consumes Markdown artifacts without
+executing their content. Fork and Dependabot PRs retain summaries, HTML and
+the same coverage gates. PR checks use top-level job names.
+
+To verify actual fork behavior, use the next authorized PR already opened from
+a fork. If GitHub asks, approve its read-only workflow run as a maintainer.
+Inspect `Marreq CI`, confirm `coverage-comments` is skipped, verify
+`backend-build` leaves DevOps uninitialized, and verify the advanced
+`deployment-tooling` job can obtain the public gitlink without a secret.
+Check the coverage artifacts and ensure no release or production workflow
+was triggered. There is no separate fork test PR for this migration.
 
 ## Maintaining the DevOps pin
 
@@ -324,8 +334,14 @@ npm run check:unused-css
 #### 4. Run Frontend JavaScript Tests
 
 ```bash
-# Run all tests
+# Install dependencies from the Marreq root, then run all three suites
+npm ci
+npm ci --prefix frontend
+npm ci --prefix mcp-server
 npm test
+
+# Run only the root legacy tests
+npm run test:legacy
 
 # Run tests in watch mode (for development)
 npm run test:watch
@@ -339,7 +355,7 @@ npm run test:coverage
 
 **Expected output:** All tests pass with no failures.
 
-**Coverage report location:** `coverage/index.html`
+**Legacy coverage report:** `coverage/index.html`. Run `npm run test:coverage --prefix frontend` for the SPA report.
 
 ---
 
@@ -352,16 +368,16 @@ npm run test:coverage
 export DATABASE_URL=postgres://rust:rust@127.0.0.1:5433/marreq
 
 # Run tests with coverage
-cargo llvm-cov --workspace --all-features --doctests
+cargo llvm-cov --workspace --locked
 
 # Generate HTML coverage report
-cargo llvm-cov --workspace --all-features --doctests --html --output-dir coverage_html
+cargo llvm-cov --workspace --locked --html --output-dir coverage_html
 
 # Generate coverage report and check minimum threshold
-cargo llvm-cov --workspace --all-features --doctests --fail-under-lines 70
+cargo llvm-cov --workspace --locked --fail-under-lines 70
 
 # Generate Cobertura XML for tooling
-cargo llvm-cov --workspace --all-features --doctests --cobertura --output-path coverage.xml
+cargo llvm-cov --workspace --locked --cobertura --output-path coverage.xml
 ```
 
 **Expected output:** All tests pass and coverage meets or exceeds 70%.
@@ -370,7 +386,7 @@ cargo llvm-cov --workspace --all-features --doctests --cobertura --output-path c
 
 **Using cargo-cov alias (if configured):**
 ```bash
-cargo cov --workspace --all-features --doctests
+cargo cov --workspace --locked
 ```
 
 ---
@@ -453,7 +469,7 @@ docker compose -f docker/docker-compose.yml restart db
 2. Remove dead code that isn't being tested
 3. Check which files have low coverage:
    ```bash
-   cargo llvm-cov --workspace --all-features --doctests --html
+   cargo llvm-cov --workspace --locked --html
    # Open coverage_html/index.html in browser
    ```
 
@@ -525,7 +541,7 @@ npm run test:watch
 npm run test:ui
 
 # Check test output for specific errors
-npm test -- --reporter=verbose
+npm run test:legacy -- --reporter=verbose
 ```
 
 Common issues:

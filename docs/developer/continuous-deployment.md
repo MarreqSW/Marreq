@@ -92,6 +92,21 @@ product tags (`v*.*.*`) and `main` (for the manual `deploy-production.yml`
 workflow). Production deployments do not require a second manual approval after
 `release-publication` succeeds. Do not weaken `release-publication` protections.
 
+### Administrative approval
+
+Manual deployment is dispatched from `main`. Coordinated publication remains
+limited to annotated product tags pointing at protected `main`. The existing
+GitHub environments restrict refs. The settings audit found no required
+reviewers in either environment. A repository administrator should open
+**Settings → Environments** for both `production` and `release-publication`,
+add the authorized release/operations reviewer team, enable **Prevent
+self-review**, and disable **Allow administrators to bypass configured
+protection rules**. Preserve the production allowlist of `main` and product
+tags `v*.*.*`. In release-publication, narrow the current `v*` tag rule to
+`v*.*.*` after confirming the release convention. Reviewers should confirm the
+run refers to the intended reviewed release and that the target host has been
+provisioned. [GitHub environment approval settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
 ### SSH deploy identity
 
 1. Generate an unencrypted ed25519 key used only by GitHub Actions.
@@ -126,16 +141,54 @@ scripts/deploy-release.sh v0.2.1
 scripts/deploy-release.sh --rollback v0.2.1
 ```
 
-Before updating a production checkout to this implementation, provision the
-toolbox at the committed Marreq gitlink and ensure Bash, jq, curl, OpenSSH,
-GNU coreutils, flock and Docker Compose v2 are available where used. The
-adapter checks that the host toolbox matches the deployed commit and has clean
-tracked files. Legacy YAML release overrides still require `python3-yaml`.
+### Versioned toolbox provisioning
+
+The VPS runs Marreq as the `marreq` account, with the product checkout under
+`/home/marreq/Marreq` and its existing home-owned SSH entrypoint and backup
+timer. Use an authorized operator session as that account for provisioning.
+The routine restricted SSH identity cannot invoke provisioning. Keep the
+private store at `$HOME/.local/share/marreq/devops` (mode 0700), or set
+`MARREQ_DEVOPS_STORE` consistently in the operator-managed environment. Keep
+the checkout, store, lock and operational scripts owned by the same account.
+
+From the deployed product checkout, fetch reviewed Marreq main history.
+Stage the toolbox for the reviewed product commit before advancing the host
+checkout through the site's normal change control:
 
 ```sh
-git submodule update --init -- devops
+git fetch origin main
+reviewed_marreq_sha=FULL_REVIEWED_MARREQ_SHA
+scripts/provision-devops.sh "$PWD" "$reviewed_marreq_sha"
+# Once reviewed and during the host change window:
+git checkout --detach "$reviewed_marreq_sha"
 scripts/require-devops.sh "$PWD"
 ```
+
+For first installation, run the bootstrap script from the reviewed checkout
+or an operator's separate trusted copy of that checkout. The bootstrap accepts
+only the canonical Marreq origin and a full SHA reachable from local
+`origin/main`. It fetches the exact gitlink from the canonical DevOps HTTPS
+origin into a private staging directory. It validates origin, SHA, API marker,
+executable modes and the operational file bytes, then renames the revision
+into the private store under a provisioning lock. Repeated provisioning
+verifies the existing revision. A failed fetch, verification or incomplete
+stage leaves earlier versions available. Only the product checkout change
+switches the selected pin. CD and backup installers can provision a missing
+pin when an operator runs them explicitly.
+
+Before every advanced operation, the product adapter verifies the installed
+revision. CI and local operators can alternatively initialize the Git
+submodule explicitly. Routine deployment and backup never fetch. Preserve the
+previous verified product checkout and its pinned store entry. To recover
+from a failed upgrade, return to the previously reviewed product checkout and
+verify its toolbox. If a stored revision is damaged, isolate it during
+operator maintenance, then reprovision the same reviewed pin. This **toolbox
+rollback** is separate from the application's previous-image rollback and
+does not change database state.
+
+The VPS needs Bash, Git, jq, GNU coreutils, flock, Docker Compose v2, and curl
+where used. Legacy YAML release overrides require `python3-yaml`. The
+operations tools run directly from the verified checkout.
 
 Apply acquires the existing operations lock shared with online backups.
 Marreq verifies the authorized release, evidence, canonical repositories,
@@ -247,9 +300,9 @@ production data to an unauthorized destination.
 
 1. Preserve local Compose customizations (Umami nginx mounts, `.env`, Caddy).
 2. Confirm persistence override and cluster identity.
-3. Prepare the Marreq Git checkout and initialize its pinned toolbox. Preserve
-   the host-local Compose files and verify the checkout with
-   `scripts/require-devops.sh "$PWD"`.
+3. Provision the approved Marreq revision's toolbox in the private store before
+   adopting the product checkout on the host. Preserve host-local Compose
+   files and verify the pin with `scripts/require-devops.sh "$PWD"`.
 4. Install `scripts/production-deploy-entry.sh` as
    `/home/marreq/bin/marreq-deploy-entry`.
 5. Authorize the Actions deploy public key with the forced-command options above.

@@ -477,6 +477,12 @@ cargo test -p marreq-core
 # Run a single area:
 cargo test -p marreq-core --test it api_users
 
+# Install the three locked JS dependency sets and run the aggregate suite
+npm ci
+npm ci --prefix frontend
+npm ci --prefix mcp-server
+npm test
+
 # Run all checks (fmt, clippy, stylelint, purgecss, npm ci, npm test)
 bash marreq-core/scripts/run_checks.sh
 

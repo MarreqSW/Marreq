@@ -141,33 +141,7 @@ EOF
 STAGING=""
 echo "published ${FINAL}"
 
-# Retention: keep newest daily snapshots and one weekly per ISO week.
-mapfile -t dailies < <(ls -1dt "${BACKUP_ROOT}"/daily-* 2>/dev/null || true)
-keep_set=()
-weekly_seen=()
-index=0
-for path in "${dailies[@]}"; do
-  base="$(basename "${path}")"
-  # daily-YYYYMMDDTHHMMSS+ZZZZ
-  day="${base#daily-}"
-  day="${day:0:8}"
-  if [[ ${index} -lt ${KEEP_DAILY} ]]; then
-    keep_set+=("${path}")
-  else
-    week="$(date -d "${day:0:4}-${day:4:2}-${day:6:2}" +%G-W%V 2>/dev/null || echo "")"
-    if [[ -n "${week}" ]] && [[ ! " ${weekly_seen[*]} " =~ " ${week} " ]] && [[ ${#weekly_seen[@]} -lt ${KEEP_WEEKLY} ]]; then
-      weekly_seen+=("${week}")
-      keep_set+=("${path}")
-    else
-      # Only delete completed daily-* directories owned by this layout.
-      if [[ -f "${path}/SHA256SUMS" ]] && [[ -f "${path}/backup-meta.json" ]]; then
-        echo "retaining-policy: removing ${path}"
-        rm -rf "${path}"
-      fi
-    fi
-  fi
-  index=$((index + 1))
-done
+"$TOOLBOX/backup-retention.sh" prune "$BACKUP_ROOT" daily- "$KEEP_DAILY" "$KEEP_WEEKLY" backup-meta.json
 
 if [[ -n "${OFFSITE_CMD}" ]]; then
   echo "running configured off-site backup command"

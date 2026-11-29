@@ -39,6 +39,7 @@ jobs:
         run: |
           python3 scripts/test-release-impact.py
           python3 scripts/test-deployment-provenance.py
+          bash scripts/test-workspace-command.sh
           python3 scripts/test-coordinated-release.py
           python3 scripts/test-release-build-context.py
           python3 scripts/test-deploy-release.py
@@ -70,7 +71,9 @@ jobs:
           python3 scripts/check-migration-policy.py
           python3 scripts/test-migration-policy.py
       - name: Test real PostgreSQL orchestration and isolated recovery
-        run: scripts/test-migrations.sh
+        run: |
+          python3 scripts/test-db-backup.py
+          scripts/test-migrations.sh
 
   api-contracts:
     runs-on: ubuntu-latest
@@ -153,9 +156,6 @@ jobs:
         run: node .github/workflows/purgecss-ci.mjs
 
   frontend-tests:
-    permissions:
-      contents: read
-      pull-requests: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -187,13 +187,14 @@ jobs:
           echo "## Frontend SPA coverage" >> "$GITHUB_STEP_SUMMARY"
           cat frontend-coverage-results.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Post frontend coverage as PR comment
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
-        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
+      - name: Upload frontend coverage comment input
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          message-id: frontend-coverage
-          message-path: frontend-coverage-results.md
-          repo-token: ${{ github.token }}
+          name: coverage-comment-frontend
+          path: frontend-coverage-results.md
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload frontend coverage HTML
         if: always()
@@ -477,9 +478,6 @@ jobs:
           fi
 
   test-and-coverage:
-    permissions:
-      contents: read
-      pull-requests: write
     runs-on: ubuntu-latest
     env:
       # Host port must match docker/docker-compose.yml (5433:5432); diesel/tests run on the runner, not inside the db container.
@@ -596,13 +594,14 @@ jobs:
       - name: Publish to Job Summary
         run: cat code-coverage-results.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Post coverage as PR comment
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
-        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
+      - name: Upload backend coverage comment input
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          message-id: backend-coverage
-          message-path: code-coverage-results.md
-          repo-token: ${{ github.token }}
+          name: coverage-comment-backend
+          path: code-coverage-results.md
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Coverage gate
         run: cargo cov report --fail-under-lines 70
@@ -614,6 +613,39 @@ jobs:
           name: coverage-html
           path: coverage_html
           retention-days: 7
+
+  coverage-comments:
+    if: >-
+      !cancelled() &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (needs.frontend-tests.result == 'success' || needs.test-and-coverage.result == 'success')
+    needs: [frontend-tests, test-and-coverage]
+    permissions:
+      actions: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download coverage Markdown
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: coverage-comment-*
+          path: coverage-comments
+          digest-mismatch: error
+      - name: Post frontend coverage as PR comment
+        if: hashFiles('coverage-comments/coverage-comment-frontend/frontend-coverage-results.md') != ''
+        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
+        with:
+          message-id: frontend-coverage
+          message-path: coverage-comments/coverage-comment-frontend/frontend-coverage-results.md
+          repo-token: ${{ github.token }}
+      - name: Post backend coverage as PR comment
+        if: hashFiles('coverage-comments/coverage-comment-backend/code-coverage-results.md') != ''
+        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
+        with:
+          message-id: backend-coverage
+          message-path: coverage-comments/coverage-comment-backend/code-coverage-results.md
+          repo-token: ${{ github.token }}
 
   deployment-tooling:
     runs-on: ubuntu-latest
@@ -632,3 +664,5 @@ jobs:
         run: |
           python3 scripts/test-deploy-release.py
           bash devops/tests/operations.sh devops/scripts
+          bash devops/tests/storage.sh devops/scripts
+          bash scripts/test-provision-devops.sh

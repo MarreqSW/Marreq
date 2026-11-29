@@ -14,6 +14,7 @@ CRON_MARKER="# marreq-production-backup"
   echo "error: missing ${BACKUP_SCRIPT}" >&2
   exit 1
 }
+"$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT" >/dev/null
 chmod 750 "${BACKUP_SCRIPT}"
 
 mkdir -p "${HOME}/backups/marreq" "${HOME}/backups/logs" "${HOME}/bin"

@@ -207,144 +207,90 @@ class DeployReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(deploy.DeployError, "stale"):
             deploy.reject_stale_request(ctx)
 
-    def test_render_release_override(self):
+    def test_product_service_order_and_digest_requests(self):
+        ctx = self.ctx()
         manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
-        existing = {
-            "services": {
-                "marreq-server": {
-                    "image": "old",
-                    "environment": {"MARREQ_AUTO_SEED": "false"},
-                }
-            }
-        }
-        text = deploy.render_release_override(manifest, existing)
-        data = json.loads(text)
+        with mock.patch.object(deploy, "run", return_value=subprocess.CompletedProcess(
+            args=[], returncode=0, stdout='["frontend"]', stderr=""
+        )) as launch:
+            self.assertEqual(deploy.changed_services(ctx, manifest), ["frontend"])
+        request = json.loads(launch.call_args.kwargs["input_text"])
+        self.assertEqual(request["project"], "docker")
+        self.assertEqual(request["compose_files"], list(map(str, ctx.compose_files)))
         self.assertEqual(
-            data["services"]["frontend"]["image"],
-            "ghcr.io/marreqsw/marreq-frontend@" + DIGEST_FRONTEND,
+            request["services"],
+            [
+                {"name": "marreq-server", "image": f"ghcr.io/marreqsw/marreq-server@{DIGEST_SERVER}"},
+                {"name": "mcp-server", "image": f"ghcr.io/marreqsw/marreq-mcp-server@{DIGEST_MCP}"},
+                {"name": "frontend", "image": f"ghcr.io/marreqsw/marreq-frontend@{DIGEST_FRONTEND}"},
+            ],
         )
-        self.assertEqual(data["services"]["marreq-server"]["environment"]["MARREQ_AUTO_SEED"], "false")
-        self.assertNotIn("db", data["services"])
-        self.assertIn("x-marreq-release-comment", data)
-        self.assertNotIn("_comment", data)
 
-    def test_changed_services_detection(self):
+    def test_noop_verifies_before_recording(self):
         ctx = self.ctx()
         manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
+        with mock.patch.object(deploy, "changed_services", return_value=[]), mock.patch.object(
+            deploy, "verify_runtime", side_effect=deploy.DeployError("runtime drift"),
+        ), mock.patch.object(deploy, "record_installed") as recorded, self.assertRaisesRegex(
+            deploy.DeployError, "runtime drift",
+        ):
+            deploy.deploy_from_manifest(ctx, manifest)
+        recorded.assert_not_called()
 
-        def fake_ref(_ctx, service):
-            mapping = {
-                "marreq-server": f"ghcr.io/marreqsw/marreq-server@{DIGEST_SERVER}",
-                "frontend": f"ghcr.io/marreqsw/marreq-frontend@{DIGEST_OTHER}",
-                "mcp-server": f"ghcr.io/marreqsw/marreq-mcp-server@{DIGEST_MCP}",
-            }
-            return mapping[service]
+    def test_only_backend_update_requires_schema_gate(self):
+        manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
+        for services in (["frontend"], ["mcp-server"], list(deploy.SERVICE_ORDER)):
+            with self.subTest(services=services):
+                ctx = self.ctx()
+                with mock.patch.object(deploy, "changed_services", return_value=services), mock.patch.object(
+                    deploy, "migration_pending", return_value=False,
+                ) as migration, mock.patch.object(deploy, "retain_previous"), mock.patch.object(
+                    deploy, "compose_deployment", return_value="updated",
+                ) as applied, mock.patch.object(deploy, "verify_runtime"), mock.patch.object(
+                    deploy, "verify_persistence",
+                ), mock.patch.object(deploy, "record_installed"):
+                    self.assertEqual(deploy.deploy_from_manifest(ctx, manifest), 0)
+                self.assertEqual(migration.called, "marreq-server" in services)
+                applied.assert_called_once_with(ctx, manifest, "apply", services, {"services": {}})
 
-        with mock.patch.object(deploy, "service_image_ref", side_effect=fake_ref):
-            changed = deploy.changed_services(ctx, manifest)
-        self.assertEqual(changed, ["frontend"])
-
-    def test_noop_when_unchanged(self):
+    @unittest.skipUnless(os.environ.get("MARREQ_TEST_DEVOPS"), "requires the explicit DevOps fixture")
+    def test_real_toolbox_dry_run_and_shared_lock(self):
         ctx = self.ctx(dry_run=True)
+        ctx.toolbox = Path(os.environ["MARREQ_TEST_DEVOPS"]) / "scripts"
+        docker = self.root / "docker"
+        docker.write_text('#!/usr/bin/env bash\n[[ "$1 $2" == "ps -a" ]]\n')
+        docker.chmod(0o755)
         manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
+        before = {path: path.read_bytes() for path in ctx.repo.rglob("*") if path.is_file()}
+        with mock.patch.dict(os.environ, {"PATH": f"{self.root}:{os.environ['PATH']}"}), mock.patch.object(
+            deploy, "migration_pending",
+        ) as migration:
+            self.assertEqual(deploy.deploy_from_manifest(ctx, manifest), 0)
+        migration.assert_not_called()
+        self.assertFalse(ctx.lock_path.exists())
+        self.assertEqual(before, {path: path.read_bytes() for path in ctx.repo.rglob("*") if path.is_file()})
 
-        def fake_ref(_ctx, service):
-            return {
-                "marreq-server": f"ghcr.io/marreqsw/marreq-server@{DIGEST_SERVER}",
-                "frontend": f"ghcr.io/marreqsw/marreq-frontend@{DIGEST_FRONTEND}",
-                "mcp-server": f"ghcr.io/marreqsw/marreq-mcp-server@{DIGEST_MCP}",
-            }[service]
-
-        with mock.patch.object(deploy, "service_image_ref", side_effect=fake_ref), mock.patch.object(
-            deploy, "verify_runtime"
-        ), mock.patch.object(deploy, "record_installed") as recorded:
-            code = deploy.deploy_from_manifest(ctx, manifest)
-        self.assertEqual(code, 0)
-        recorded.assert_called_once()
-
-    def test_frontend_only_recreates_frontend(self):
-        ctx = self.ctx()
-        manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
-        calls = []
-
-        def fake_ref(_ctx, service):
-            if service == "frontend":
-                return f"ghcr.io/marreqsw/marreq-frontend@{DIGEST_OTHER}"
-            return {
-                "marreq-server": f"ghcr.io/marreqsw/marreq-server@{DIGEST_SERVER}",
-                "mcp-server": f"ghcr.io/marreqsw/marreq-mcp-server@{DIGEST_MCP}",
-            }[service]
-
-        with mock.patch.object(deploy, "service_image_ref", side_effect=fake_ref), mock.patch.object(
-            deploy, "migration_pending", return_value=False
-        ), mock.patch.object(deploy, "retain_previous"), mock.patch.object(
-            deploy, "write_release_override"
-        ), mock.patch.object(deploy, "pull_images"), mock.patch.object(
-            deploy, "recreate_service", side_effect=lambda _c, s: calls.append(s)
-        ), mock.patch.object(deploy, "wait_healthy"), mock.patch.object(
-            deploy, "verify_runtime"
-        ), mock.patch.object(deploy, "verify_persistence"), mock.patch.object(
-            deploy, "record_installed"
-        ):
-            deploy.deploy_from_manifest(ctx, manifest)
-        self.assertEqual(calls, ["frontend"])
-
-    def test_mcp_only_recreates_mcp(self):
-        ctx = self.ctx()
-        manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
-        calls = []
-
-        def fake_ref(_ctx, service):
-            if service == "mcp-server":
-                return f"ghcr.io/marreqsw/marreq-mcp-server@{DIGEST_OTHER}"
-            return {
-                "marreq-server": f"ghcr.io/marreqsw/marreq-server@{DIGEST_SERVER}",
-                "frontend": f"ghcr.io/marreqsw/marreq-frontend@{DIGEST_FRONTEND}",
-            }[service]
-
-        with mock.patch.object(deploy, "service_image_ref", side_effect=fake_ref), mock.patch.object(
-            deploy, "migration_pending", return_value=False
-        ), mock.patch.object(deploy, "retain_previous"), mock.patch.object(
-            deploy, "write_release_override"
-        ), mock.patch.object(deploy, "pull_images"), mock.patch.object(
-            deploy, "recreate_service", side_effect=lambda _c, s: calls.append(s)
-        ), mock.patch.object(deploy, "wait_healthy"), mock.patch.object(
-            deploy, "verify_runtime"
-        ), mock.patch.object(deploy, "verify_persistence"), mock.patch.object(
-            deploy, "record_installed"
-        ):
-            deploy.deploy_from_manifest(ctx, manifest)
-        self.assertEqual(calls, ["mcp-server"])
-
-    def test_backend_only_and_multi_component_order(self):
-        ctx = self.ctx()
-        manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
-        calls = []
-
-        def fake_ref(_ctx, service):
-            return f"ghcr.io/marreqsw/other@{DIGEST_OTHER}"
-
-        with mock.patch.object(deploy, "service_image_ref", side_effect=fake_ref), mock.patch.object(
-            deploy, "migration_pending", return_value=False
-        ), mock.patch.object(deploy, "retain_previous"), mock.patch.object(
-            deploy, "write_release_override"
-        ), mock.patch.object(deploy, "pull_images"), mock.patch.object(
-            deploy, "recreate_service", side_effect=lambda _c, s: calls.append(s)
-        ), mock.patch.object(deploy, "wait_healthy"), mock.patch.object(
-            deploy, "verify_runtime"
-        ), mock.patch.object(deploy, "verify_persistence"), mock.patch.object(
-            deploy, "record_installed"
-        ):
-            deploy.deploy_from_manifest(ctx, manifest)
-        self.assertEqual(calls, ["marreq-server", "mcp-server", "frontend"])
-
-    def test_concurrent_lock(self):
-        ctx = self.ctx()
         deploy.acquire_lock(ctx)
-        self.addCleanup(deploy.release_lock, ctx)
-        other = self.ctx()
-        with self.assertRaisesRegex(deploy.DeployError, "lock"):
-            deploy.acquire_lock(other)
+        try:
+            other = self.ctx()
+            other.toolbox = ctx.toolbox
+            with self.assertRaisesRegex(deploy.DeployError, "lock"):
+                deploy.acquire_lock(other)
+        finally:
+            deploy.release_lock(ctx)
+        deploy.acquire_lock(other)
+        deploy.release_lock(other)
+
+    def test_dry_run_downloads_uncached_evidence_into_private_scratch(self):
+        ctx = self.ctx(tag="v0.2.2", dry_run=True)
+        ctx.scratch = self.root / "scratch"
+        with mock.patch.object(deploy.shutil, "which", return_value="gh"), mock.patch.object(
+            deploy, "run",
+        ) as call:
+            with self.assertRaisesRegex(deploy.DeployError, "missing release asset"):
+                deploy.fetch_release_evidence(ctx)
+        self.assertFalse((ctx.releases / ctx.tag).exists())
+        self.assertIn(str(ctx.scratch / ctx.tag), call.call_args.args[0])
 
     def test_missing_persistent_compose(self):
         (self.repo / "docker" / "docker-compose.persistence.yml").unlink()
@@ -365,58 +311,41 @@ class DeployReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(deploy.DeployError, "insufficient disk"):
             deploy.verify_disk_space(ctx)
 
-    def test_pending_migration_gate(self):
+    def test_pending_migration_gate_blocks_mutation(self):
         ctx = self.ctx()
         manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
-
-        def fake_ref(_ctx, service):
-            return f"ghcr.io/marreqsw/changed@{DIGEST_OTHER}"
-
-        with mock.patch.object(deploy, "service_image_ref", side_effect=fake_ref), mock.patch.object(
-            deploy, "migration_pending", return_value=True
-        ), self.assertRaisesRegex(deploy.DeployError, "pending database migrations"):
-            deploy.deploy_from_manifest(ctx, manifest)
-
-    def test_failed_image_pull(self):
-        ctx = self.ctx()
-        with mock.patch.object(
-            deploy, "run", side_effect=deploy.DeployError("pull failed")
-        ), self.assertRaisesRegex(deploy.DeployError, "pull failed"):
-            deploy.pull_images(ctx, [f"ghcr.io/marreqsw/marreq-server@{DIGEST_SERVER}"])
-
-    def test_failed_health_check(self):
-        ctx = self.ctx()
-        with mock.patch.object(deploy, "run", return_value=subprocess.CompletedProcess(
-            args=[], returncode=0, stdout="starting starting", stderr=""
-        )), mock.patch.object(deploy.time, "time", side_effect=[0, 0, 200]), self.assertRaisesRegex(
-            deploy.DeployError, "did not become healthy"
+        with mock.patch.object(deploy, "changed_services", return_value=["marreq-server"]), mock.patch.object(
+            deploy, "migration_pending", return_value=True,
+        ), mock.patch.object(deploy, "compose_deployment") as applied, self.assertRaisesRegex(
+            deploy.DeployError, "pending database migrations",
         ):
-            deploy.wait_healthy(ctx, "frontend")
+            deploy.deploy_from_manifest(ctx, manifest)
+        applied.assert_not_called()
 
-    def test_partial_failure_reports_completed(self):
+    def test_apply_failure_does_not_record_as_installed(self):
         ctx = self.ctx()
         manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
-        calls = []
-
-        def boom(_ctx, service):
-            calls.append(service)
-            if service == "mcp-server":
-                raise deploy.DeployError("recreate failed")
-
-        def fake_ref(_ctx, service):
-            return f"ghcr.io/marreqsw/changed@{DIGEST_OTHER}"
-
-        with mock.patch.object(deploy, "service_image_ref", side_effect=fake_ref), mock.patch.object(
-            deploy, "migration_pending", return_value=False
-        ), mock.patch.object(deploy, "retain_previous"), mock.patch.object(
-            deploy, "write_release_override"
-        ), mock.patch.object(deploy, "pull_images"), mock.patch.object(
-            deploy, "recreate_service", side_effect=boom
-        ), mock.patch.object(deploy, "wait_healthy"), self.assertRaisesRegex(
-            deploy.DeployError, "recreate failed"
+        override = {"services": {"frontend": {"environment": {"MARREQ_AUTO_SEED": "false"}}}}
+        write_json(ctx.compose_files[-1], override)
+        with mock.patch.object(deploy, "changed_services", return_value=["frontend"]), mock.patch.object(
+            deploy, "compose_deployment", side_effect=deploy.DeployError("partial deployment failure"),
+        ) as apply, mock.patch.object(deploy, "record_installed") as recorded, self.assertRaisesRegex(
+            deploy.DeployError, "partial deployment failure",
         ):
             deploy.deploy_from_manifest(ctx, manifest)
-        self.assertEqual(calls, ["marreq-server", "mcp-server"])
+        apply.assert_called_once_with(ctx, manifest, "apply", ["frontend"], override)
+        recorded.assert_not_called()
+
+    def test_retry_preserves_verified_previous_override(self):
+        ctx = self.ctx()
+        ctx.previous_dir.mkdir(parents=True)
+        write_json(ctx.previous_dir / "installed-state.json", {"product_tag": "v0.2.0"})
+        write_json(ctx.current_dir / "installed-state.json", {"product_tag": "v0.2.0"})
+        retained = ctx.previous_dir / "docker-compose.release.yml"
+        retained.write_text("verified")
+        write_json(ctx.compose_files[-1], {"services": {"frontend": {"image": "candidate"}}})
+        deploy.retain_previous(ctx)
+        self.assertEqual(retained.read_text(), "verified")
 
     def test_safe_rollback_requires_previous(self):
         ctx = self.ctx(rollback=True)
@@ -457,17 +386,14 @@ class DeployReleaseTests(unittest.TestCase):
                 },
             },
         )
-        with mock.patch.object(deploy, "migration_pending", return_value=False), mock.patch.object(
+        with mock.patch.object(deploy, "migration_pending") as migration, mock.patch.object(
             deploy, "verify_persistence"
-        ), mock.patch.object(
-            deploy,
-            "service_image_ref",
-            return_value=f"ghcr.io/marreqsw/marreq-server@{DIGEST_OTHER}",
-        ):
+        ), mock.patch.object(deploy, "changed_services", return_value=["frontend"]):
             self.assertEqual(deploy.rollback(ctx), 0)
+        migration.assert_not_called()
 
-    def test_unsafe_rollback_dry_run_rejects_schema(self):
-        ctx = self.ctx(tag="v0.2.1", dry_run=True, rollback=True)
+    def test_unsafe_rollback_apply_rejects_schema(self):
+        ctx = self.ctx(tag="v0.2.1", dry_run=False, rollback=True)
         ctx.previous_dir.mkdir(parents=True)
         shutil.copy2(
             self.repo / "docker" / "docker-compose.release.yml",
@@ -500,7 +426,9 @@ class DeployReleaseTests(unittest.TestCase):
                 },
             },
         )
-        with mock.patch.object(deploy, "migration_pending", return_value=True), self.assertRaisesRegex(
+        with mock.patch.object(deploy, "verify_persistence"), mock.patch.object(
+            deploy, "migration_pending", return_value=True
+        ), self.assertRaisesRegex(
             deploy.DeployError, "refusing application rollback"
         ):
             deploy.rollback(ctx)
@@ -526,16 +454,14 @@ class DeployReleaseTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
 
-    def test_configuration_drift_wrong_digest(self):
-        ctx = self.ctx()
-        manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
-        with mock.patch.object(
-            deploy,
-            "service_image_ref",
-            return_value=f"ghcr.io/marreqsw/marreq-server@{DIGEST_OTHER}",
-        ):
-            changed = deploy.changed_services(ctx, manifest)
-        self.assertIn("marreq-server", changed)
+    def test_forced_command_preserves_rollback_dry_run(self):
+        target = self.root / "target"
+        target.write_text('printf "%s\\n" "$@"\n')
+        env = {**os.environ, "SSH_ORIGINAL_COMMAND": "rollback --dry-run v0.2.1",
+               "MARREQ_DEPLOY_SCRIPT": str(target)}
+        result = subprocess.run([str(SCRIPTS / "production-deploy-entry.sh")], env=env,
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), ["--rollback", "--dry-run", "v0.2.1"])
 
 
 if __name__ == "__main__":

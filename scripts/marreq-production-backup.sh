@@ -22,6 +22,9 @@ KEEP_WEEKLY="${MARREQ_BACKUP_KEEP_WEEKLY:-4}"
 LOG_DIR="${MARREQ_BACKUP_LOG_DIR:-/home/marreq/backups/logs}"
 OFFSITE_CMD="${MARREQ_BACKUP_OFFSITE_CMD:-}"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOOLBOX=$("$SCRIPT_DIR/require-devops.sh" "$REPO_ROOT")
+
 mkdir -p "${BACKUP_ROOT}" "${LOG_DIR}"
 chmod 700 "${BACKUP_ROOT}" "${LOG_DIR}"
 
@@ -43,12 +46,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-exec 9>"${LOCK_PATH}"
-if ! flock -n 9; then
-  echo "error: deploy/backup lock busy (${LOCK_PATH})" >&2
-  exit 1
-fi
-echo "pid=$$ kind=backup-online started=$(date --iso-8601=seconds)" >&9
+[[ ! -L "$LOCK_PATH" && ( ! -e "$LOCK_PATH" || -f "$LOCK_PATH" ) ]] ||
+  { echo 'error: operations lock must be a regular file' >&2; exit 1; }
+exec 9>>"${LOCK_PATH}"
+"$TOOLBOX/operation-lock.sh" --fd "$LOCK_FD"
 
 exec > >(tee -a "${LOG_FILE}") 2>&1
 echo "Marreq online backup starting ${TIMESTAMP}"
@@ -136,15 +137,7 @@ cat > "${STAGING}/backup-meta.json" <<EOF
 }
 EOF
 
-echo "checksumming"
-(
-  cd "${STAGING}"
-  find . -type f ! -name 'SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-  sha256sum -c SHA256SUMS >/dev/null
-)
-
-chmod -R go-rwx "${STAGING}"
-mv "${STAGING}" "${FINAL}"
+"$TOOLBOX/publish-backup.sh" "$STAGING" "$FINAL"
 STAGING=""
 echo "published ${FINAL}"
 

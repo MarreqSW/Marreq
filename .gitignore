@@ -81,6 +81,7 @@ _bmad-output/
 .cursorignore
 
 AGENTS.md
+!/AGENTS.md
 
 # Optional self-contained OpenAPI output; edit openapi/root.yaml and domains.
 /docs/developer/openapi.yaml

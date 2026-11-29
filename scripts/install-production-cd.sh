@@ -14,6 +14,8 @@ ACTIONS_PUBKEY="${1:-}"
   exit 1
 }
 
+"$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT" >/dev/null
+
 mkdir -p "${BIN_DIR}" "${HOME}/backups/marreq" "${HOME}/backups/logs" "${REPO_ROOT}/releases"
 chmod 700 "${HOME}/backups" "${HOME}/backups/marreq" "${HOME}/backups/logs" "${REPO_ROOT}/releases"
 touch "${HOME}/.marreq-operations.lock"

@@ -196,7 +196,8 @@ Later releases require genuine evidence from the preceding immutable release.
 ### GitHub and GHCR configuration
 
 The release event and evidence path remain `.github/workflows/release-artifacts.yml`
-in Marreq. Its pinned DevOps workflow runs in Marreq's GitHub Actions context.
+in Marreq. Marreq performs release validation and publication. The protected
+post-publication job uses the DevOps SSH executable from the Marreq gitlink.
 Keep the `release-publication` and `production` settings and credentials in
 Marreq. The release job checks out the exact authorized product source.
 

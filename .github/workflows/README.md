@@ -1,10 +1,9 @@
 # Marreq CI/CD Workflows
 
-This directory contains Marreq's GitHub Actions entry points and product lint
-configuration. [MarreqSW DevOps](https://github.com/MarreqSW/DevOps) maintains
-the reusable job definitions. GitHub Actions checks out the Marreq revision
-under test. Ordinary developer and self-hosted commands work with an
-uninitialized DevOps submodule.
+Marreq owns the workflows, triggers, artifact configuration and quality gates
+in this directory. Ordinary jobs run from a Marreq checkout. The advanced
+deployment fixture and protected deployment job explicitly obtain the optional
+DevOps toolbox at the committed gitlink.
 
 ## Table of Contents
 
@@ -37,40 +36,33 @@ The CI pipeline runs automatically on pull requests and ensures code quality thr
 - JavaScript unit tests
 - Rust backend tests with code coverage (minimum 70% line coverage required)
 
-Inspect all nested check results before merging. GitHub prefixes the job names
-with the caller job, for example `ci / lint`. Coverage summaries and artifacts
-are available on fork and Dependabot PRs. Sticky coverage comments require
-write permission and run for ordinary same-repository PRs.
+Inspect the job results before merging. Ordinary same-repository PRs get sticky
+coverage comments. Coverage summaries and artifacts are available to fork and
+Dependabot PRs with their read-only token. PR checks use top-level job names.
 
 ## Maintaining the DevOps pin
 
-After the corresponding DevOps change is merged, choose a full SHA reachable
+After reviewing and merging the DevOps change, choose a full SHA reachable
 from DevOps `main`. A squash or rebase can change the review SHA. From the
-Marreq root, initialize DevOps explicitly and check out the selected SHA:
+Marreq root:
 
 ```sh
-git submodule update --init devops
+git submodule update --init -- devops
 git -C devops fetch origin main
 devops_revision=FULL_SHA_FROM_DEVOPS_MAIN
 git -C devops checkout --detach "$devops_revision"
 git add devops
-```
-
-Set the same SHA after `@` in `marreq-ci.yml`, `release-artifacts.yml`, and
-`deploy-production.yml`. Stage those files and verify the proposed index:
-
-```sh
-git add .github/workflows/{marreq-ci,release-artifacts,deploy-production}.yml
 cargo run --locked --manifest-path devops/Cargo.toml -- --repo . verify-pin
 ```
 
-Run the PR checks again and verify that a fresh non-recursive checkout still
-builds and tests. If branch protection requires a check name, update it to the observed
-nested job name. Revert the integration commit to restore the previous workflow
-implementations. Preserve the release-impact classifier's `devops` and
-`.gitmodules` map entries so it can classify their removal. To undo a later
-pin-only upgrade, revert all pins together.
-See the [migration inventory](https://github.com/MarreqSW/DevOps/blob/main/docs/marreq-migration.md).
+Re-run Marreq CI with the new gitlink. The `deployment-tooling` job validates
+the integrated tools against disposable fixtures. Ordinary product jobs do not
+initialize the submodule. The protected deployment runner and hosting checkout
+both use the gitlink from their own Marreq revision. See the
+[deployment runbook](../../docs/developer/continuous-deployment.md) before
+adopting an updated host checkout and the
+[migration inventory](https://github.com/MarreqSW/DevOps/blob/main/docs/marreq-migration.md)
+for the complete boundary.
 
 ---
 
@@ -423,7 +415,7 @@ Configuration for PurgeCSS:
 
 ### CI database readiness
 
-The DevOps coverage job starts PostgreSQL with the Marreq CI Compose override
+The Marreq coverage job starts PostgreSQL with the Marreq CI Compose override
 and waits for the configured healthcheck before proceeding. Failure returns the
 Compose exit status and shows recent database container logs.
 

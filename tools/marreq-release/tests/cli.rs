@@ -728,6 +728,50 @@ fn isolated_workspace_registration_preserves_backend_reuse() {
 
 #[cfg(unix)]
 #[test]
+fn only_the_optional_devops_gitlink_is_classified() {
+    let fixture = Fixture::new();
+    let gitlink = |path: &str, target: &str| {
+        fixture.git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000",
+            target,
+            path,
+        ]);
+        fixture.git(&["commit", "-qm", "Update test gitlink"]);
+        fixture.git(&["rev-parse", "HEAD"])
+    };
+    let devops = gitlink("devops", &fixture.legacy);
+    let updated = gitlink("devops", &fixture.bootstrap);
+
+    for (base, head) in [(&fixture.bootstrap, &devops), (&devops, &updated)] {
+        let report = fixture.impact(base, head);
+        assert_eq!(report["artifacts"], json!({}));
+        assert_eq!(report["checks"], json!({"release_pipeline": ["devops"]}));
+        assert_eq!(
+            report["infrastructure"],
+            json!({"build_and_ci": ["devops"]})
+        );
+        assert_eq!(report["unknown_inputs"], json!([]));
+    }
+
+    let unsupported = gitlink("frontend/src/external", &fixture.legacy);
+    let output = fixture.command(&[
+        "impact",
+        "--base",
+        &updated,
+        "--head",
+        &unsupported,
+        "--format",
+        "json",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["unknown_inputs"], json!(["frontend/src/external"]));
+}
+
+#[test]
 fn unsupported_path_still_emits_an_impact_report() {
     use std::os::unix::ffi::OsStrExt;
     let fixture = Fixture::new();

@@ -119,7 +119,14 @@ fn tree(repo: &Repository, commit: &str) -> Result<BTreeMap<Vec<u8>, bool>> {
             let (metadata, path) = row.split_at(tab);
             let path = &path[1..];
             let mode = metadata.split(|byte| *byte == b' ').next();
-            Ok((path.to_vec(), matches!(mode, Some(b"100644" | b"100755"))))
+            // The optional DevOps checkout is governed by its immutable gitlink.
+            // Other paths must still be regular, classified product inputs.
+            let supported = if path == b"devops" {
+                mode == Some(b"160000")
+            } else {
+                matches!(mode, Some(b"100644" | b"100755"))
+            };
+            Ok((path.to_vec(), supported))
         })
         .collect()
 }
@@ -165,8 +172,8 @@ pub fn detect(repo: &Repository, base: &str, head: &str) -> Result<Report> {
         .collect();
     let mut unknown: BTreeSet<&[u8]> = head_tree
         .iter()
-        .filter(|(path, regular)| {
-            !**regular
+        .filter(|(path, supported)| {
+            !**supported
                 || std::str::from_utf8(path)
                     .ok()
                     .and_then(|path| classify(&patterns, path))
@@ -177,7 +184,7 @@ pub fn detect(repo: &Repository, base: &str, head: &str) -> Result<Report> {
     unknown.extend(
         base_tree
             .iter()
-            .filter(|(path, regular)| !**regular && changed.contains(path.as_slice()))
+            .filter(|(path, supported)| !**supported && changed.contains(path.as_slice()))
             .map(|(path, _)| path.as_slice()),
     );
     let mut report = Report {

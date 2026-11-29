@@ -67,7 +67,9 @@ cargo run --locked --manifest-path devops/Cargo.toml -- --repo . verify-pin
 Run the PR checks again and verify that a fresh non-recursive checkout still
 builds and tests. If branch protection requires a check name, update it to the observed
 nested job name. Revert the integration commit to restore the previous workflow
-implementations, or revert all pins together to undo a later pin-only upgrade.
+implementations. Preserve the release-impact classifier's `devops` and
+`.gitmodules` map entries so it can classify their removal. To undo a later
+pin-only upgrade, revert all pins together.
 See the [migration inventory](https://github.com/MarreqSW/DevOps/blob/main/docs/marreq-migration.md).
 
 ---

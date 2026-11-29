@@ -3,6 +3,7 @@
 import ctypes
 import ctypes.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -59,21 +60,29 @@ def native_environment(connection: str) -> dict[str, str]:
 
 def docker_environment(connection: str) -> dict[str, str]:
     # Docker mode always connects inside the chosen Compose db container.
-    if not connection.startswith(("postgres://", "postgresql://")):
+    if connection.startswith(("postgres://", "postgresql://")):
+        if any(ord(char) < 32 or ord(char) == 127 for char in connection) or re.search(
+            r"%(?![0-9A-Fa-f]{2})", connection
+        ):
+            raise ConnectionError("invalid PostgreSQL URI")
+        uri = urlsplit(connection)
+        # libpq treats a literal plus as a plus, unlike HTML form parsing.
+        values = dict(parse_qsl(uri.query.replace("+", "%2B"), keep_blank_values=True,
+                                strict_parsing=True, errors="strict"))
+        database = values.get("dbname", unquote(uri.path.removeprefix("/"), errors="strict"))
+        user = values.get("user", unquote(uri.username or "", errors="strict"))
+        password = values.get("password")
+        if password is None and uri.password is not None:
+            password = unquote(uri.password, errors="strict")
+    else:
         if "=" in connection:
             raise ConnectionError("Docker mode expects a PostgreSQL URI or a database name")
-        return {"PGDATABASE": connection}
-    if any(ord(char) < 32 or ord(char) == 127 for char in connection):
-        raise ConnectionError("invalid PostgreSQL URI")
-    uri = urlsplit(connection)
-    values = dict(parse_qsl(uri.query, keep_blank_values=True, errors="strict"))
-    database = values.get("dbname", unquote(uri.path.removeprefix("/"), errors="strict"))
-    user = values.get("user", unquote(uri.username or "", errors="strict"))
-    password = values.get("password", unquote(uri.password or "", errors="strict"))
+        database, user, password = connection, "", None
+
     env = {"PGDATABASE": database or os.environ.get("PGDATABASE", "marreq"),
            "PGUSER": user or os.environ.get("PGUSER", "rust")}
-    if password or "PGPASSWORD" in os.environ:
-        env["PGPASSWORD"] = password or os.environ["PGPASSWORD"]
+    if password is not None or "PGPASSWORD" in os.environ:
+        env["PGPASSWORD"] = password if password is not None else os.environ["PGPASSWORD"]
     return env
 
 

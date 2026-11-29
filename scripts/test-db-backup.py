@@ -73,9 +73,16 @@ case "$1:$2" in
   *) exit 1 ;;
 esac
 """)
-        result, output = self.run_backup(MARREQ_DB_BACKUP_MODE="docker")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(gzip.decompress(output.read_bytes()), b"SELECT 2;\n")
+        sources = (
+            URI,
+            "postgresql://fixture@localhost/fixture%20db?password=s%20e%2Bc+ret%3Dend",
+        )
+        for source in sources:
+            with self.subTest(credential_location="query" if "password=" in source else "authority"):
+                result, output = self.run_backup(MARREQ_DB_BACKUP_MODE="docker", DATABASE_URL=source)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(gzip.decompress(output.read_bytes()), b"SELECT 2;\n")
+                output.unlink()
 
     def test_failure_redacts_output_and_never_publishes(self):
         self.executable("pg_dump", 'printf "%s\\n" "$PGPASSWORD" >&2; exit 21\n')

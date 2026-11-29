@@ -32,7 +32,7 @@ else
 fi
 DUMP_DOCKER
 chmod +x "$work/dump-bin/docker"
-BACKUP_REAL_DOCKER="$(command -v docker)" BACKUP_DB_CONTAINER="$container" PATH="$work/dump-bin:$PATH" \
+BACKUP_REAL_DOCKER="$(command -v docker)" BACKUP_DB_CONTAINER="$(docker inspect -f '{{.Id}}' "$container")" PATH="$work/dump-bin:$PATH" \
   DATABASE_URL='postgresql://postgres:disposable@ignored.invalid/standalone_dump' MARREQ_DB_BACKUP_MODE=docker \
   "$work/dump-checkout/marreq-core/scripts/db_backup.sh" "$work/standalone.sql.gz"
 gzip -t "$work/standalone.sql.gz"

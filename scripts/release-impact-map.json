@@ -126,7 +126,7 @@
       "checks": ["deployment"]
     },
     {
-      "paths": ["Makefile", "mcp-server/run\\.sh", "\\.github/workflows/marreq-ci\\.yml", "\\.github/workflows/wait_for_db\\.sh", "scripts/(detect-release-impact|release-impact-map\\.json|test-release-impact\\.py)"],
+      "paths": ["Makefile", "\\.gitmodules", "devops", "mcp-server/run\\.sh", "\\.github/workflows/marreq-ci\\.yml", "\\.github/workflows/wait_for_db\\.sh", "scripts/(detect-release-impact|release-impact-map\\.json|test-release-impact\\.py)"],
       "checks": ["release_pipeline"],
       "infrastructure": ["build_and_ci"]
     },

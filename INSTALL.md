@@ -1,4 +1,7 @@
-# Installation guide (DevOps)
+# Marreq installation guide
+
+Install and run Marreq from a standard clone. The instructions here work
+with the optional `devops/` submodule uninitialized.
 
 Prepare the database before starting either backend. Follow [controlled migrations and backup/restore](docs/developer/database-migrations.md); production startup no longer runs Diesel or seeds sample content.
 

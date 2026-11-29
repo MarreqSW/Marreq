@@ -392,6 +392,12 @@ diesel migration redo
 
 ## 🛠️ Development
 
+A standard Marreq clone is sufficient for development, testing, Docker and
+self-hosting. The optional [MarreqSW DevOps repository](https://github.com/MarreqSW/DevOps)
+owns hosted CI/CD orchestration. Maintainers can explicitly initialize
+`devops/` to use its tooling. See the
+[workflow and pin guide](.github/workflows/README.md#maintaining-the-devops-pin).
+
 ### Project structure
 ```
 Marreq/

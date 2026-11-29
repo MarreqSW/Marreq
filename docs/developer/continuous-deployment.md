@@ -72,6 +72,11 @@ never receive production credentials.
 
 ## GitHub Environment `production`
 
+Marreq owns the environment and its SSH identity. The
+[release and manual entry points](../../.github/workflows/README.md) use the
+same pinned DevOps SSH job. The restricted host entry point, deployment script,
+backup installer, and timer remain in the Marreq checkout on the VPS.
+
 | Name | Kind | Purpose |
 | --- | --- | --- |
 | `DEPLOY_SSH_HOST` | variable | Hostname (`app.marreq.com`) |

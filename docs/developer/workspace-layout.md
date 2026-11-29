@@ -202,13 +202,13 @@ there if you need core to call back into deployment-specific logic.
 
 ## CI and Docker
 
-- **GitHub Actions**: workflows in `.github/workflows/` build and test all
-  three crates and run the frontend test suite. The CI matrix covers both
-  `marreq-server` and `marreq-cloud` binaries.
-- **Docker**: see [`docker/README.md`](../../docker/README.md). The default
-  `docker/docker-compose.yml` builds and runs `marreq-server`. A separate
-  `docker/Dockerfile.cloud` target produces the `marreq-cloud` image.
-  The `docker-entrypoint.sh` applies Diesel migrations before launch.
+- **GitHub Actions**: Marreq entry points call pinned DevOps workflows. The
+  product tests and both backend variants are covered by the hosted CI jobs.
+  See the [workflow and pin guide](../../.github/workflows/README.md).
+- **Docker**: see [`docker/README.md`](../../docker/README.md). The common
+  Dockerfile uses `MARREQ_BIN` to select Server or Cloud. The database migration
+  job and runtime entrypoint use the product's migration runner. Builds and
+  runtime work from a standard clone.
 
 ---
 

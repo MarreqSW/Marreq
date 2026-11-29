@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Run hosted CI/CD through pinned MarreqSW DevOps workflows. The optional `devops/` checkout gives maintainers access to the integration tooling. Product builds, tests, Docker, and self-hosting work from a standard Marreq clone.
+
 ## [0.2.2] - 2026-11-26
 
 ### Added

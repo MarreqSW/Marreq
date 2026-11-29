@@ -65,3 +65,24 @@ printf '\n# tampered\n' >> "$MARREQ_DEVOPS_STORE/$version_two/scripts/ssh-deploy
 if "$root/scripts/require-devops.sh" "$product"; then exit 1; fi
 git -C "$product" checkout -q --detach "$first"
 [[ "$("$root/scripts/require-devops.sh" "$product")" == "$MARREQ_DEVOPS_STORE/$version_one/scripts" ]]
+
+# Rehearse the two product installers against the existing verified revision.
+# Neither the host's systemd nor the host's authorized_keys is touched.
+mkdir "$product/scripts" "$work/home"
+cp "$root"/scripts/{deploy-release.sh,deploy_release.py,devops-toolbox.sh,install-production-backup.sh,install-production-cd.sh,marreq-production-backup.sh,production-deploy-entry.sh,provision-devops.sh,require-devops.sh} "$product/scripts/"
+cat > "$work/bin/systemctl" <<'MOCK'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ "$1" == --user ]]
+case "$2" in show-environment|daemon-reload|enable|list-timers) ;; *) exit 1 ;; esac
+MOCK
+chmod +x "$work/bin/systemctl"
+ssh-keygen -q -t ed25519 -N '' -f "$work/fixture-key"
+export HOME="$work/home" MARREQ_REPO_ROOT="$product" XDG_CONFIG_HOME="$work/home/.config"
+for _ in 1 2; do
+  "$product/scripts/install-production-cd.sh" "$(< "$work/fixture-key.pub")"
+done
+test "$(grep -c 'github-actions-marreq-production-deploy' "$HOME/.ssh/authorized_keys")" = 1
+grep -F "export MARREQ_REPO_ROOT=$product MARREQ_DEVOPS_STORE=$MARREQ_DEVOPS_STORE" "$HOME/bin/marreq-deploy-entry"
+grep -Fx "Environment=MARREQ_DEVOPS_STORE=$MARREQ_DEVOPS_STORE" "$XDG_CONFIG_HOME/systemd/user/marreq-backup.service"
+test "$(stat -c %a "$HOME/.ssh/authorized_keys")" = 600

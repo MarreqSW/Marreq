@@ -9,6 +9,7 @@ UNIT_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
 SERVICE="${UNIT_DIR}/marreq-backup.service"
 TIMER="${UNIT_DIR}/marreq-backup.timer"
 CRON_MARKER="# marreq-production-backup"
+TOOLBOX_STORE="${MARREQ_DEVOPS_STORE:-$HOME/.local/share/marreq/devops}"
 
 [[ -x "${BACKUP_SCRIPT}" || -f "${BACKUP_SCRIPT}" ]] || {
   echo "error: missing ${BACKUP_SCRIPT}" >&2
@@ -19,7 +20,7 @@ case "${1:-}" in
   *) echo 'Usage: install-production-backup.sh [--run-now]' >&2; exit 2 ;;
 esac
 [[ $# -le 1 && "$REPO_ROOT" =~ ^/[A-Za-z0-9_./-]+$ && "$HOME" =~ ^/[A-Za-z0-9_./-]+$ &&
-   "$UNIT_DIR" == /* ]] || { echo 'Expected simple absolute paths for the managed timer.' >&2; exit 2; }
+   "$TOOLBOX_STORE" =~ ^/[A-Za-z0-9_./-]+$ && "$UNIT_DIR" == /* ]] || { echo 'Expected simple absolute paths for the managed timer.' >&2; exit 2; }
 if ! TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT"); then
   "$REPO_ROOT/scripts/provision-devops.sh" "$REPO_ROOT"
   TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT")
@@ -44,6 +45,7 @@ IOSchedulingPriority=7
 Environment=MARREQ_REPO_ROOT=${REPO_ROOT}
 Environment=MARREQ_BACKUP_ROOT=${HOME}/backups/marreq
 Environment=MARREQ_OPERATIONS_LOCK=${HOME}/.marreq-operations.lock
+Environment=MARREQ_DEVOPS_STORE=${TOOLBOX_STORE}
 ExecStart=${BACKUP_SCRIPT}
 EOF
 
@@ -75,7 +77,7 @@ install_cron() {
   fi
   {
     printf '%s\n' "$existing" | awk -v marker="$CRON_MARKER" 'NF && substr($0, length($0)-length(marker)+1) != marker'
-    printf '0 3 * * * MARREQ_REPO_ROOT=%s %s %s\n' "$REPO_ROOT" "$BACKUP_SCRIPT" "$CRON_MARKER"
+    printf '0 3 * * * MARREQ_REPO_ROOT=%s MARREQ_DEVOPS_STORE=%s %s %s\n' "$REPO_ROOT" "$TOOLBOX_STORE" "$BACKUP_SCRIPT" "$CRON_MARKER"
   } | crontab -
   echo "installed cron entry for 03:00 local time"
 }

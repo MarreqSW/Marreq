@@ -7,6 +7,7 @@ umask 077
 REPO_ROOT="${MARREQ_REPO_ROOT:-/home/marreq/Marreq}"
 BIN_DIR="${HOME}/bin"
 ENTRY="${BIN_DIR}/marreq-deploy-entry"
+TOOLBOX_STORE="${MARREQ_DEVOPS_STORE:-$HOME/.local/share/marreq/devops}"
 [[ $# -le 1 ]] || { echo 'Usage: install-production-cd.sh [ED25519_PUBLIC_KEY]' >&2; exit 2; }
 ACTIONS_PUBKEY="${1:-}"
 key_pattern='^ssh-ed25519[[:blank:]]+([A-Za-z0-9+/]+={0,2})([[:blank:]]+[^[:cntrl:]]*)?$'
@@ -42,6 +43,7 @@ chmod 750 \
 
 {
   printf '#!/usr/bin/env bash\nDEPLOY_SCRIPT=%q\n' "$REPO_ROOT/scripts/deploy-release.sh"
+  printf 'export MARREQ_REPO_ROOT=%q MARREQ_DEVOPS_STORE=%q\n' "$REPO_ROOT" "$TOOLBOX_STORE"
   sed -e '1d' -e '/^DEPLOY_SCRIPT=/d' "$REPO_ROOT/scripts/production-deploy-entry.sh"
 } | "$TOOLBOX/publish-file.sh" "$ENTRY" 0750
 

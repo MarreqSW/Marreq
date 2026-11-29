@@ -14,9 +14,9 @@ mkdir "$work/bin"
 cat > "$work/bin/git" <<'MOCK'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-if [[ ${7:-} == fetch ]]; then
+if [[ ${9:-} == fetch ]]; then
   [[ "$1" == -C && "$3" == -c && "$4" == protocol.allow=never &&
-     "$6" == protocol.https.allow=always && "${10}" == origin ]]
+     "$6" == protocol.https.allow=always && "${8}" == http.sslVerify=true && "${13}" == origin ]]
   [[ ${FAIL_FETCH:-0} == 0 ]] || exit 46
   exec "$REAL_GIT" -C "$2" fetch --quiet --no-tags "$FIXTURE_UPSTREAM" "${@: -1}"
 fi

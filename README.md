@@ -394,14 +394,15 @@ diesel migration redo
 
 A standard Marreq clone is sufficient for development, testing, Docker and
 self-hosting. The optional [MarreqSW DevOps repository](https://github.com/MarreqSW/DevOps)
-provides reusable operational tooling. Marreq owns its workflows and quality gates. Maintainers can explicitly initialize
-`devops/` to use its tooling. See the
+provides release, API contract and operations tooling. Marreq owns its workflows
+and quality gates. Maintainers can initialize `devops/` to use those tools.
+See the
 [workflow and pin guide](.github/workflows/README.md#maintaining-the-devops-pin).
 
 ### Project structure
 ```
 Marreq/
-├── Cargo.toml              # Virtual workspace (marreq-core, marreq-server, marreq-cloud)
+├── Cargo.toml              # Product Cargo workspace
 ├── Cargo.lock              # Single lock-file for the whole workspace
 ├── Makefile                # make server / make cloud / make test / …
 ├── marreq-core/            # shared lib (domain, persistence, Rocket primitives)

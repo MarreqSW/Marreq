@@ -288,7 +288,7 @@ jobs:
           [[ "$pin" == -* ]]
 
       - name: Build workspace (release)
-        run: cargo build --workspace --release
+        run: cargo build --locked --workspace --release
 
   backend-images:
     runs-on: ubuntu-latest

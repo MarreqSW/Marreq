@@ -14,7 +14,7 @@ esac
 # shellcheck source=scripts/devops-toolbox.sh
 source "$root/scripts/devops-toolbox.sh"
 pin=$(committed_toolbox_pin "$root" HEAD)
-git -c submodule.devops.url="$DEVOPS_ORIGIN" submodule update --init -- devops
+git -c submodule.devops.url="$DEVOPS_ORIGIN" submodule update --init --checkout -- devops
 toolbox="$root/devops"
 verify_toolbox_checkout "$toolbox" "$pin"
 [[ -z $(git -C "$toolbox" status --porcelain --untracked-files=all) ]] ||

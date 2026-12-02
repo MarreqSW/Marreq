@@ -1,5 +1,8 @@
 # Setup guide
 
+Clone Marreq normally to build or run either deployment mode. The optional
+DevOps submodule is for maintainers and can stay uninitialized.
+
 This is the canonical setup guide for local Marreq environments. It explains how to run **`marreq-server`** and **`marreq-cloud`** both **with Docker** and **without Docker**, and links out to the more specialized references when you need deeper detail.
 
 ## Choose your deployment mode

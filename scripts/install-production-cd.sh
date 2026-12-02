@@ -7,12 +7,26 @@ umask 077
 REPO_ROOT="${MARREQ_REPO_ROOT:-/home/marreq/Marreq}"
 BIN_DIR="${HOME}/bin"
 ENTRY="${BIN_DIR}/marreq-deploy-entry"
+TOOLBOX_STORE="${MARREQ_DEVOPS_STORE:-$HOME/.local/share/marreq/devops}"
+[[ $# -le 1 ]] || { echo 'Usage: install-production-cd.sh [ED25519_PUBLIC_KEY]' >&2; exit 2; }
 ACTIONS_PUBKEY="${1:-}"
+key_pattern='^ssh-ed25519[[:blank:]]+([A-Za-z0-9+/]+={0,2})([[:blank:]]+[^[:cntrl:]]*)?$'
+if [[ -n "$ACTIONS_PUBKEY" ]]; then
+  [[ "$ACTIONS_PUBKEY" =~ $key_pattern ]] ||
+    { echo 'The deploy key must be one OpenSSH Ed25519 public key.' >&2; exit 2; }
+  ACTIONS_PUBKEY="ssh-ed25519 ${BASH_REMATCH[1]}"
+  printf '%s\n' "$ACTIONS_PUBKEY" | ssh-keygen -lf /dev/stdin >/dev/null
+fi
 
 [[ -d "${REPO_ROOT}/scripts" ]] || {
   echo "error: ${REPO_ROOT}/scripts missing" >&2
   exit 1
 }
+
+if ! TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT"); then
+  "$REPO_ROOT/scripts/provision-devops.sh" "$REPO_ROOT"
+  TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT")
+fi
 
 mkdir -p "${BIN_DIR}" "${HOME}/backups/marreq" "${HOME}/backups/logs" "${REPO_ROOT}/releases"
 chmod 700 "${HOME}/backups" "${HOME}/backups/marreq" "${HOME}/backups/logs" "${REPO_ROOT}/releases"
@@ -27,25 +41,28 @@ chmod 750 \
   "${REPO_ROOT}/scripts/install-production-backup.sh" \
   "${REPO_ROOT}/scripts/install-production-cd.sh"
 
-install -m 750 "${REPO_ROOT}/scripts/production-deploy-entry.sh" "${ENTRY}"
-# Point the entrypoint at this checkout.
-sed -i "s|^DEPLOY_SCRIPT=.*|DEPLOY_SCRIPT=\"${REPO_ROOT}/scripts/deploy-release.sh\"|" "${ENTRY}" || true
+{
+  printf '#!/usr/bin/env bash\nDEPLOY_SCRIPT=%q\n' "$REPO_ROOT/scripts/deploy-release.sh"
+  printf 'export MARREQ_REPO_ROOT=%q MARREQ_DEVOPS_STORE=%q\n' "$REPO_ROOT" "$TOOLBOX_STORE"
+  sed -e '1d' -e '/^DEPLOY_SCRIPT=/d' "$REPO_ROOT/scripts/production-deploy-entry.sh"
+} | "$TOOLBOX/publish-file.sh" "$ENTRY" 0750
 
-if [[ -n "${ACTIONS_PUBKEY}" ]]; then
-  AUTH="${HOME}/.ssh/authorized_keys"
-  mkdir -p "${HOME}/.ssh"
-  chmod 700 "${HOME}/.ssh"
-  touch "${AUTH}"
-  chmod 600 "${AUTH}"
-  options='command="/home/marreq/bin/marreq-deploy-entry",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-pty'
-  # Replace any previous Actions deploy key line with the same comment.
-  grep -v 'github-actions-marreq-production-deploy' "${AUTH}" > "${AUTH}.tmp" || true
-  echo "${options} ${ACTIONS_PUBKEY}" >> "${AUTH}.tmp"
-  mv "${AUTH}.tmp" "${AUTH}"
-  chmod 600 "${AUTH}"
-  echo "authorized Actions deploy key with forced-command"
-else
-  echo "skipped authorized_keys update (pass pubkey as \$1)"
+if [[ -n "$ACTIONS_PUBKEY" ]]; then
+  # authorized_keys uses its own quoting syntax. Keep its command path simple.
+  [[ "$ENTRY" =~ ^/[a-zA-Z0-9_./-]+$ ]] ||
+    { echo 'The installed SSH entrypoint path contains unsupported characters.' >&2; exit 2; }
+  AUTH="$HOME/.ssh/authorized_keys"
+  mkdir -p "$HOME/.ssh"
+  chmod 700 "$HOME/.ssh"
+  [[ ! -L "$AUTH" && ( ! -e "$AUTH" || ( -f "$AUTH" && -O "$AUTH" ) ) ]] ||
+    { echo 'authorized_keys must be a caller-owned regular file.' >&2; exit 1; }
+  {
+    if [[ -e "$AUTH" ]]; then
+      awk '$NF != "github-actions-marreq-production-deploy"' "$AUTH"
+    fi
+    printf 'command="%s",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-pty %s github-actions-marreq-production-deploy\n' "$ENTRY" "$ACTIONS_PUBKEY"
+  } | "$TOOLBOX/publish-file.sh" "$AUTH" 0600
+  echo "Authorized the restricted Actions deploy key."
 fi
 
 "${REPO_ROOT}/scripts/install-production-backup.sh"

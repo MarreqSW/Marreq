@@ -252,7 +252,7 @@ own modules, matching the backend responsibilities. No bundled snapshot is commi
 
 `source::load` invokes **Redocly openapi-core 1.34.22**, already used by the type
 pipeline and now an exact direct npm dependency with lockfile integrity. The short
-`scripts/bundle-openapi.mjs` adapter forbids network/URI references and files outside
+`devops/scripts/bundle-openapi.mjs` adapter forbids network/URI references and files outside
 the root directory (including symlinks). Redocly resolves the references; errors or
 remaining external references fail. Comparison and retained-bundle verification
 read self-contained JSON and do not need Node or editable source files.
@@ -260,7 +260,7 @@ read self-contained JSON and do not need Node or editable source files.
 For a tool that needs one document, generate an ignored, disposable copy:
 
 ```sh
-node scripts/bundle-openapi.mjs > docs/developer/openapi.yaml
+node devops/scripts/bundle-openapi.mjs > docs/developer/openapi.yaml
 ```
 
 Bundling tests check byte determinism, schemas and security metadata, missing
@@ -268,7 +268,7 @@ references, circular reference chains, network references and directory escapes.
 The modularization was checked against the previous parsed document for exact
 semantic equality, including all Marreq extensions. Type declarations are unchanged.
 
-- `tools/marreq-contracts` is a workspace Rust CLI/library. `source` handles
+- `marreq-contracts` runs from the pinned DevOps workspace. `source` handles
   editable-document loading; `contract` owns selection, standards validation and
   comparison; `artifact` owns identity/policies; `traffic` checks live evidence.
   `coverage` separates the repository scan, AST/expression handling, transport
@@ -314,23 +314,25 @@ existing requirements-compliance Python script is retained.
 
 ### Developer commands
 
-Workspace tests, including coverage, require Node 22+, root `npm ci`, and the pinned upstream engine. Install
-it once and expose its destination on PATH (or set `OASDIFF` to that binary).
-Both contract CI and workspace coverage CI use the same installer.
-The installer currently handles Linux x86_64; other platforms may install the same
-upstream version themselves. No contract command downloads refs or schemas.
+The ordinary Cargo workspace and its coverage run from a plain Marreq clone.
+The explicit contract checks use the pinned toolchain from DevOps, Node 22+
+and oasdiff. The installer targets Linux x86_64. Other platforms can use the
+same pinned upstream version by setting `OASDIFF`.
 
 ```sh
-scripts/install-oasdiff.sh
-export PATH="$HOME/.cache/marreq-contracts:$PATH"
-npm ci # pinned offline bundler, type generator and TypeScript compiler
-cargo test --locked -p marreq-contracts
-cargo run --locked -p marreq-contracts -- validate
-cargo run --locked -p marreq-contracts -- coverage --component frontend
-cargo run --locked -p marreq-contracts -- coverage --component mcp
-node scripts/generate-api-types.mjs
-node scripts/generate-api-types.mjs --check
-cargo test --locked -p marreq-cloud --test api_contract_inventory
+scripts/prepare-devops-tools.sh contracts
+export PATH="$PWD/devops/target/debug:$HOME/.cache/marreq-contracts:$PATH"
+export CONTRACT_CLI="$PWD/devops/target/debug/marreq-contracts"
+marreq-contracts validate
+marreq-contracts coverage --component frontend
+marreq-contracts coverage --component mcp
+node devops/scripts/generate-api-types.mjs
+node devops/scripts/generate-api-types.mjs --check
+export MARREQ_TEST_OPENAPI="$(mktemp)"
+node devops/scripts/bundle-openapi.mjs > "$MARREQ_TEST_OPENAPI"
+cargo test --locked -p marreq-cloud --features api-contract-tests --test api_contract_inventory
+cargo test --locked -p marreq-core --features test-helpers,api-contract-tests --test it
+rm "$MARREQ_TEST_OPENAPI"
 scripts/test-api-contracts.sh
 ```
 
@@ -378,9 +380,7 @@ reports a moderate advisory below the existing high-severity failure threshold.
 
 Production image regression checks build both `MARREQ_BIN=marreq-server` and
 `MARREQ_BIN=marreq-cloud` through `docker/Dockerfile`. The cache layer copies only
-workspace manifests plus stubs, including `tools/marreq-contracts`; real sources
-arrive later. Variant/version/SHA arguments apply after dependency caching. The
+product workspace manifests plus stubs. Real sources arrive later. Variant/version/SHA arguments apply after dependency caching. The
 runtime copies only the selected backend, migrations and existing operational
-scripts/tools; contract analysis is a dev dependency and its source, Node and
-standards binaries do not enter either backend image. Frontend and MCP images
+scripts. Contract analysis runs outside both backend images. Frontend and MCP images
 build from their own inputs and committed declarations.

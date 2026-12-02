@@ -1,10 +1,14 @@
 # Marreq CI/CD Workflows
 
-This directory contains GitHub Actions workflows and supporting files for automated testing, linting, and quality checks for the Marreq project.
+Marreq owns the workflows, triggers, artifact configuration and quality gates
+in this directory. Ordinary jobs run from a Marreq checkout. Release, API
+contract and advanced deployment jobs obtain the DevOps toolbox at the
+committed gitlink.
 
 ## Table of Contents
 
 - [Overview](#overview)
+- [Maintaining the DevOps pin](#maintaining-the-devops-pin)
 - [Workflows](#workflows)
   - [Marreq CI Pipeline](#marreq-ci-pipeline)
   - [Coordinated Marreq release](#coordinated-marreq-release)
@@ -32,7 +36,43 @@ The CI pipeline runs automatically on pull requests and ensures code quality thr
 - JavaScript unit tests
 - Rust backend tests with code coverage (minimum 70% line coverage required)
 
-All checks must pass before a pull request can be merged.
+Inspect the job results before merging. Test jobs have read-only permissions.
+Only the checkout-free `coverage-comments` job gets PR write permission. It
+runs for ordinary same-repository PRs and consumes Markdown artifacts without
+executing their content. Fork and Dependabot PRs retain summaries, HTML and
+the same coverage gates. PR checks use top-level job names.
+
+To verify actual fork behavior, use the next authorized PR already opened from
+a fork. If GitHub asks, approve its read-only workflow run as a maintainer.
+Inspect `Marreq CI`, confirm `coverage-comments` is skipped, verify
+`backend-build` leaves DevOps uninitialized, and verify the advanced
+`deployment-tooling` job can obtain the public gitlink without a secret.
+Check the coverage artifacts and ensure no release or production workflow
+was triggered. There is no separate fork test PR for this migration.
+
+## Maintaining the DevOps pin
+
+After reviewing and merging the DevOps change, choose a full SHA reachable
+from DevOps `main`. A squash or rebase can change the review SHA. From the
+Marreq root:
+
+```sh
+git submodule update --init -- devops
+git -C devops fetch origin main
+devops_revision=FULL_SHA_FROM_DEVOPS_MAIN
+git -C devops checkout --detach "$devops_revision"
+git add devops
+cargo run --locked --manifest-path devops/Cargo.toml -- --repo . verify-pin
+```
+
+Re-run Marreq CI with the new gitlink. The `deployment-tooling` job validates
+the integrated tools against disposable fixtures. Ordinary product jobs do not
+initialize the submodule. The protected deployment runner and hosting checkout
+both use the gitlink from their own Marreq revision. See the
+[deployment runbook](../../docs/developer/continuous-deployment.md) before
+adopting an updated host checkout and the
+[migration inventory](https://github.com/MarreqSW/DevOps/blob/main/docs/marreq-migration.md)
+for the complete boundary.
 
 ---
 
@@ -47,9 +87,11 @@ All checks must pass before a pull request can be merged.
 
 **Jobs:**
 
-1. **lint** - Code formatting and CSS quality checks
-2. **frontend-tests** - JavaScript unit tests with Vitest
-3. **test-and-coverage** - Rust backend tests with coverage analysis
+- `lint` checks formatting, Clippy, Rust advisories, Stylelint, and PurgeCSS.
+- `release-impact`, `database-migrations`, and `api-contracts` validate product release, migration, and wire compatibility.
+- `frontend-tests`, `frontend-build`, and `mcp-tests` check consumers, image builds, runtime lifecycles, and dependency audits.
+- `backend-build`, `backend-images`, and `compose-validation` cover the independent product build, both backend images, and Compose configuration.
+- `test-and-coverage` checks Rust and disposable PostgreSQL tests and enforces 70% line coverage.
 
 **Concurrency:** Only one workflow runs per PR at a time (newer runs cancel older ones)
 
@@ -292,8 +334,14 @@ npm run check:unused-css
 #### 4. Run Frontend JavaScript Tests
 
 ```bash
-# Run all tests
+# Install dependencies from the Marreq root, then run all three suites
+npm ci
+npm ci --prefix frontend
+npm ci --prefix mcp-server
 npm test
+
+# Run only the root legacy tests
+npm run test:legacy
 
 # Run tests in watch mode (for development)
 npm run test:watch
@@ -307,7 +355,7 @@ npm run test:coverage
 
 **Expected output:** All tests pass with no failures.
 
-**Coverage report location:** `coverage/index.html`
+**Legacy coverage report:** `coverage/index.html`. Run `npm run test:coverage --prefix frontend` for the SPA report.
 
 ---
 
@@ -320,16 +368,16 @@ npm run test:coverage
 export DATABASE_URL=postgres://rust:rust@127.0.0.1:5433/marreq
 
 # Run tests with coverage
-cargo llvm-cov --workspace --all-features --doctests
+cargo llvm-cov --workspace --locked
 
 # Generate HTML coverage report
-cargo llvm-cov --workspace --all-features --doctests --html --output-dir coverage_html
+cargo llvm-cov --workspace --locked --html --output-dir coverage_html
 
 # Generate coverage report and check minimum threshold
-cargo llvm-cov --workspace --all-features --doctests --fail-under-lines 70
+cargo llvm-cov --workspace --locked --fail-under-lines 70
 
 # Generate Cobertura XML for tooling
-cargo llvm-cov --workspace --all-features --doctests --cobertura --output-path coverage.xml
+cargo llvm-cov --workspace --locked --cobertura --output-path coverage.xml
 ```
 
 **Expected output:** All tests pass and coverage meets or exceeds 70%.
@@ -338,7 +386,7 @@ cargo llvm-cov --workspace --all-features --doctests --cobertura --output-path c
 
 **Using cargo-cov alias (if configured):**
 ```bash
-cargo cov --workspace --all-features --doctests
+cargo cov --workspace --locked
 ```
 
 ---
@@ -348,7 +396,7 @@ cargo cov --workspace --all-features --doctests
 Run all checks in sequence:
 
 ```bash
-bash scripts/run_ci.sh local-ci
+bash marreq-core/scripts/run_ci.sh local-ci
 ```
 
 ---
@@ -381,14 +429,11 @@ Configuration for PurgeCSS:
 - **Safelist:** Dynamic classes added via JavaScript (status badges, editor states, etc.)
 - **Patterns:** BEM modifiers, pseudo-classes, theme variants
 
-### wait_for_db.sh
+### CI database readiness
 
-Database health check script used in CI:
-- Waits up to 60 seconds for PostgreSQL to be healthy
-- Checks container health status via Docker inspect
-- Falls back to `pg_isready` if no healthcheck defined
-- Shows container logs on failure
-- Used before running database migrations and tests
+The Marreq coverage job starts PostgreSQL with the Marreq CI Compose override
+and waits for the configured healthcheck before proceeding. Failure returns the
+Compose exit status and shows recent database container logs.
 
 ---
 
@@ -424,7 +469,7 @@ docker compose -f docker/docker-compose.yml restart db
 2. Remove dead code that isn't being tested
 3. Check which files have low coverage:
    ```bash
-   cargo llvm-cov --workspace --all-features --doctests --html
+   cargo llvm-cov --workspace --locked --html
    # Open coverage_html/index.html in browser
    ```
 
@@ -496,7 +541,7 @@ npm run test:watch
 npm run test:ui
 
 # Check test output for specific errors
-npm test -- --reporter=verbose
+npm run test:legacy -- --reporter=verbose
 ```
 
 Common issues:

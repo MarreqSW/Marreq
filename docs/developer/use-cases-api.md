@@ -171,7 +171,7 @@ Comments are immutable. `@username` mentions of project members send a `mentione
 
 Use-case request/response definitions are in `openapi/root.yaml`; consumer declarations
 are generated with standard `openapi-typescript` through
-`node scripts/generate-api-types.mjs`. Native Rust tests and
+`node devops/scripts/generate-api-types.mjs`. Native Rust tests and
 `scripts/test-api-contracts.sh` check representative real read/write, session,
 Bearer-scope and project-boundary behavior. See the
 [contract workflow](http-api-contract.md#consumer-aware-contract-verification-423--424)

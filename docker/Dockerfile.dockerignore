@@ -1,5 +1,6 @@
 target/
 .git/
+devops
 .github/
 node_modules/
 *.xlsx

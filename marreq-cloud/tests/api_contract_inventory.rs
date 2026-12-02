@@ -1,22 +1,65 @@
+#![cfg(feature = "api-contract-tests")]
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Consumer contracts must correspond to compiled production Rocket mounts.
 //! Additional, unconsumed backend routes deliberately do not fail this check.
 use std::collections::BTreeSet;
 
+#[path = "../../tests/api-contract.rs"]
+mod verifier;
+
+mod contract {
+    use serde_json::{Value, json};
+    use std::collections::BTreeMap;
+
+    #[derive(serde::Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+    pub(super) struct Operation {
+        pub path: String,
+        pub method: String,
+    }
+
+    impl std::fmt::Display for Operation {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(formatter, "{} {}", self.method.to_uppercase(), self.path)
+        }
+    }
+
+    pub(super) fn operations(variant: Option<&str>) -> BTreeMap<Operation, Value> {
+        let args = variant.map_or_else(Vec::new, |variant| vec!["--variant", variant]);
+        let result = super::verifier::run("operations", &args, None).expect("list operations");
+        let entries: Vec<(Operation, Value)> = serde_json::from_value(result).unwrap();
+        entries.into_iter().collect()
+    }
+
+    pub(super) fn validate_instance(schema: &Value, instance: &Value) -> Result<(), String> {
+        let input = json!({"schema": schema, "instance": instance});
+        let result = super::verifier::run("validate-instance", &[], Some(&input))
+            .expect("run schema validator");
+        if result["valid"]
+            .as_bool()
+            .expect("missing validation result")
+        {
+            Ok(())
+        } else {
+            Err(result["error"]
+                .as_str()
+                .expect("missing schema diagnostic")
+                .to_owned())
+        }
+    }
+}
+
 fn spec() -> &'static serde_json::Value {
     static SPEC: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SPEC.get_or_init(|| {
-        marreq_contracts::source::load(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../docs/developer/openapi/root.yaml"),
-        )
-        .unwrap()
+        let path = std::env::var_os("MARREQ_TEST_OPENAPI")
+            .expect("set MARREQ_TEST_OPENAPI for api-contract-tests");
+        let file = std::fs::File::open(path).expect("open bundled OpenAPI document");
+        serde_json::from_reader(file).expect("read bundled OpenAPI document")
     })
 }
 
 #[test]
 fn consumed_contract_routes_exist_in_server_and_cloud() {
-    let spec = spec();
     for (variant, extra) in [
         ("server", Vec::new()),
         ("cloud", marreq_cloud::routes::routes()),
@@ -36,14 +79,14 @@ fn consumed_contract_routes_exist_in_server_and_cloud() {
                 })
             })
             .collect();
-        let documented = marreq_contracts::contract::operations(spec, Some(variant)).unwrap();
+        let documented = contract::operations(Some(variant));
         for key in documented.keys() {
             assert!(
                 actual.contains(&(key.method.clone(), key.path.clone())),
                 "{variant}: missing compiled {key}"
             );
         }
-        for (key, op) in marreq_contracts::contract::operations(spec, None).unwrap() {
+        for (key, op) in contract::operations(None) {
             if op
                 .get("x-marreq-variants")
                 .and_then(serde_json::Value::as_array)
@@ -67,14 +110,14 @@ fn audited_cache_models_match_the_wire_schemas() {
         ("CacheRecommendations", cache.get_recommendations()),
     ] {
         let schema = &spec["components"]["schemas"][name];
-        marreq_contracts::contract::validate_instance(spec, schema, &value).unwrap();
+        contract::validate_instance(schema, &value).unwrap();
         for property in schema["required"].as_array().unwrap() {
             let mut broken = value.clone();
             broken
                 .as_object_mut()
                 .unwrap()
                 .remove(property.as_str().unwrap());
-            assert!(marreq_contracts::contract::validate_instance(spec, schema, &broken).is_err());
+            assert!(contract::validate_instance(schema, &broken).is_err());
         }
     }
 }
@@ -98,12 +141,7 @@ fn audited_auth_requests_deserialize_as_the_real_rust_forms() {
             json!({"current_password":"old","new_password":"new","confirm_password":"new"}),
         ),
     ] {
-        marreq_contracts::contract::validate_instance(
-            spec,
-            &spec["components"]["schemas"][name],
-            &value,
-        )
-        .unwrap();
+        contract::validate_instance(&spec["components"]["schemas"][name], &value).unwrap();
         if name == "AuthProfileUpdate" {
             serde_json::from_value::<ProfileUpdate>(value).unwrap();
         } else {
@@ -146,25 +184,23 @@ fn attachment_dtos_preserve_nullable_fields_and_storage_limits() {
         ("AttachmentStorage", serde_json::to_value(storage).unwrap()),
     ] {
         let schema = &spec["components"]["schemas"][name];
-        marreq_contracts::contract::validate_instance(spec, schema, &value).unwrap();
+        contract::validate_instance(schema, &value).unwrap();
         let mut broken = value;
         let key = schema["required"][0].as_str().unwrap();
         broken.as_object_mut().unwrap().remove(key);
-        assert!(marreq_contracts::contract::validate_instance(spec, schema, &broken).is_err());
+        assert!(contract::validate_instance(schema, &broken).is_err());
     }
 }
 
 fn request_model<T: serde::de::DeserializeOwned>(operation_id: &str, value: serde_json::Value) {
-    let spec = spec();
-    let op = marreq_contracts::contract::operations(spec, None)
-        .unwrap()
+    let op = contract::operations(None)
         .into_values()
         .find(|op| op["operationId"] == operation_id)
         .unwrap();
     let schema = op
         .pointer("/requestBody/content/application~1json/schema")
         .unwrap();
-    marreq_contracts::contract::validate_instance(spec, schema, &value).unwrap();
+    contract::validate_instance(schema, &value).unwrap();
     assert!(
         serde_json::from_value::<T>(value.clone()).is_ok(),
         "{operation_id}: real Rust request rejected its fixture"
@@ -187,7 +223,7 @@ fn request_model<T: serde::de::DeserializeOwned>(operation_id: &str, value: serd
             candidates.push(changed);
         }
         for candidate in candidates {
-            if marreq_contracts::contract::validate_instance(spec, schema, &candidate).is_ok() {
+            if contract::validate_instance(schema, &candidate).is_ok() {
                 assert!(
                     serde_json::from_value::<T>(candidate).is_ok(),
                     "{operation_id}: contract accepts an invalid Rust field {key}"
@@ -286,21 +322,12 @@ fn report_defaults_and_section_catalog_match_the_contract() {
     for kind in ReportType::ALL {
         let value = serde_json::to_value(ReportDefinition::default_for(kind, &context)).unwrap();
         for name in ["ReportDefinition", "ReportDefinitionInput"] {
-            marreq_contracts::contract::validate_instance(
-                spec,
-                &spec["components"]["schemas"][name],
-                &value,
-            )
-            .unwrap();
+            contract::validate_instance(&spec["components"]["schemas"][name], &value).unwrap();
         }
     }
     for section in sections::catalog() {
         let value = serde_json::to_value(section).unwrap();
-        marreq_contracts::contract::validate_instance(
-            spec,
-            &spec["components"]["schemas"]["ReportSectionSpec"],
-            &value,
-        )
-        .unwrap();
+        contract::validate_instance(&spec["components"]["schemas"]["ReportSectionSpec"], &value)
+            .unwrap();
     }
 }

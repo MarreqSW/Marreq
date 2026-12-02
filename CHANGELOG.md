@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-02
+
+### Fixed
+- Allow production deployments from coordinated release tags and generate a valid Compose override for digest-pinned images (#452).
+- Update locked Rust, Frontend, and MCP dependencies to address security advisories.
+
 ## [0.2.2] - 2026-11-26
 
 ### Added

@@ -10,7 +10,8 @@
   },
   "scripts": {
     "commit": "cz",
-    "test": "vitest run",
+    "test": "npm run test:legacy && npm test --prefix frontend && npm test --prefix mcp-server",
+    "test:legacy": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",

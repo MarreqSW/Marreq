@@ -122,6 +122,11 @@
       "infrastructure": ["release", "deployment"]
     },
     {
+      "paths": ["scripts/(build-operations-package|operations-launcher|test-operations-package)\\.py", "scripts/install-operations-host\\.sh"],
+      "checks": ["deployment", "release_pipeline"],
+      "infrastructure": ["deployment"]
+    },
+    {
       "paths": ["scripts/test-frontend-mcp\\.py", "tests/docker/proxy-upstream\\.cjs"],
       "checks": ["deployment"]
     },

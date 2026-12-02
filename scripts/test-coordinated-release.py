@@ -62,7 +62,9 @@ def fixture_command(tool, args):
             print(json.dumps(state["release"]))
         elif route == "releases/100":
             if "PATCH" in args:
-                assert release["draft"] and len(release["assets"]) == 9
+                assert release["draft"] and len(release["assets"]) == (
+                    10 if os.environ.get("MARREQ_OPERATIONS_BUNDLE") == "true" else 9
+                )
                 release.update(draft=False, immutable=True)
             print(json.dumps(release))
         elif route == "git/refs":
@@ -76,7 +78,9 @@ def fixture_command(tool, args):
         else:
             raise AssertionError(args)
     elif tool == "git":
-        if args[0] == "ls-remote":
+        if args == ["rev-parse", f"{HEAD}:devops"]:
+            print("d" * 40)
+        elif args[0] == "ls-remote":
             ref = args[2]
             name = ref.removeprefix("refs/tags/")
             if name in tags:
@@ -255,6 +259,25 @@ class Publication(unittest.TestCase):
                 data = json.loads((self.assets / "release-manifest.json").read_text())
                 self.assertEqual(set(data["components"]), set(COMPONENTS))
                 self.assertEqual(data["components"]["cloud"]["action"], "reuse")
+
+    def test_operations_package_is_bound_to_the_immutable_release(self):
+        self.configure(())
+        self.env["MARREQ_OPERATIONS_BUNDLE"] = "true"
+        builder = self.root / "scripts/build-operations-package.py"
+        builder.write_text("from pathlib import Path\nimport sys\nPath(sys.argv[1]).write_bytes(b'expected package')\n")
+        package = self.assets / "marreq-operations.tar.gz"
+        package.write_bytes(b"altered package")
+        self.assertIsNone(self.publish("operations package differs")["release"])
+        package.write_bytes(b"expected package")
+        state = self.publish(attempt=2)
+        self.assertTrue(state["release"]["immutable"])
+        self.assertIn(package.name, {asset["name"] for asset in state["release"]["assets"]})
+        manifest = json.loads((self.assets / "release-manifest.json").read_text())
+        self.assertEqual(manifest["operations"], {
+            "file": package.name, "sha256": checksum(package.read_bytes())[7:],
+            "devops_sha": "d" * 40, "api": 1,
+        })
+        self.assertEqual(self.publish(attempt=3), state)
 
     def test_shared_core_partial_promotion_resumes_without_overwrite(self):
         self.configure(("server", "cloud"))

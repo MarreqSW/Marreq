@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 
 REPO_ROOT="${MARREQ_REPO_ROOT:-/home/marreq/Marreq}"
-BACKUP_SCRIPT="${REPO_ROOT}/scripts/marreq-production-backup.sh"
+BACKUP_SCRIPT="${MARREQ_BACKUP_ENTRY:-${REPO_ROOT}/scripts/marreq-production-backup.sh}"
 UNIT_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
 SERVICE="${UNIT_DIR}/marreq-backup.service"
 TIMER="${UNIT_DIR}/marreq-backup.timer"
@@ -21,9 +21,12 @@ case "${1:-}" in
 esac
 [[ $# -le 1 && "$REPO_ROOT" =~ ^/[A-Za-z0-9_./-]+$ && "$HOME" =~ ^/[A-Za-z0-9_./-]+$ &&
    "$TOOLBOX_STORE" =~ ^/[A-Za-z0-9_./-]+$ && "$UNIT_DIR" == /* ]] || { echo 'Expected simple absolute paths for the managed timer.' >&2; exit 2; }
-if ! TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT"); then
-  "$REPO_ROOT/scripts/provision-devops.sh" "$REPO_ROOT"
-  TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT")
+TOOLBOX=${MARREQ_VERIFIED_TOOLBOX:-}
+if [[ -z "$TOOLBOX" ]]; then
+  if ! TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT"); then
+    "$REPO_ROOT/scripts/provision-devops.sh" "$REPO_ROOT"
+    TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT")
+  fi
 fi
 chmod 750 "${BACKUP_SCRIPT}"
 

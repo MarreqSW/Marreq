@@ -141,7 +141,51 @@ scripts/deploy-release.sh v0.2.1
 scripts/deploy-release.sh --rollback v0.2.1
 ```
 
-### Versioned toolbox provisioning
+### Deployment without a Git checkout
+
+New coordinated releases include the immutable `marreq-operations.tar.gz`
+asset. The publication job builds it from the exact Marreq revision and its
+committed DevOps gitlink. The release manifest records its SHA-256, operations
+interface and DevOps revision. The VPS launches the verified scripts directly
+with Bash and Python. Image builds and contract compilation run in GitHub
+Actions.
+
+During an authorized maintenance window, prepare the bootstrap files on a
+trusted workstation from a reviewed Marreq commit with its DevOps submodule
+initialized. Build a seed archive with
+`python3 scripts/build-operations-package.py marreq-operations.tar.gz`. Record
+the seed archive's SHA-256 and the full `git rev-parse HEAD:devops` revision.
+Transfer the seed and these four files to a private staging directory owned by
+`marreq`: `scripts/install-operations-host.sh`, `scripts/operations-launcher.py`,
+the pinned `devops/scripts/operations-package.py`, and the seed archive.
+
+Before installing, save the existing SSH forced-command wrapper and backup
+timer configuration for operator recovery. Keep the existing Compose, secret
+and release-state paths. As `marreq`, run the installer with the **currently
+installed product tag** and the recorded revision and digest:
+
+```sh
+bash install-operations-host.sh "$installed_tag" "$devops_sha" "$archive_sha256" \
+  ./marreq-operations.tar.gz ./operations-package.py
+```
+
+The installer keeps the existing forced-command path, provisions the stable
+launcher under `~/.local/share/marreq/operations`, and redirects the backup
+timer through it. VPS-specific settings continue to live in the host
+environment and Compose files. Subsequent tags automatically use the matching
+verified package. A dry run uses temporary storage. A failed apply retains the
+previous active package, and application rollback uses the currently active
+tools with retained images. Pending migrations still require a separately
+authorized operator procedure.
+
+Rehearse the transition away from production before activation. After a
+successful deployment and backup with the launcher, archive the old checkout
+metadata and source while preserving the original operator-owned data and
+configuration at their existing paths. Earlier releases without the operations
+asset use the checkout-based deployment until the launcher is installed.
+Their retained rollback snapshots remain usable.
+
+### Versioned toolbox provisioning for checkout-based installations
 
 The VPS runs Marreq as the `marreq` account, with the product checkout under
 `/home/marreq/Marreq` and its existing home-owned SSH entrypoint and backup

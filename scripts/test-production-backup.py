@@ -81,6 +81,12 @@ esac
     def snapshots(self):
         return list((self.root / "backups").glob("daily-*"))
 
+    def test_packaged_backup_does_not_need_checkout_tool_resolution(self):
+        (self.scripts / "require-devops.sh").unlink()
+        result = self.backup(MARREQ_VERIFIED_TOOLBOX=str(self.toolbox))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(len(self.snapshots()), 1)
+
     def test_wrong_cluster_stops_before_dump(self):
         result = self.backup(CLUSTER="43")
         self.assertNotEqual(result.returncode, 0)

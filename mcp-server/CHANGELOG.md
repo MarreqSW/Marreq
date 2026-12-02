@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-02
+
+### Changed
+- Rebuild the MCP image through the updated coordinated publication workflow.
+
 ## [0.2.3] - 2026-12-02
 
 ### Fixed

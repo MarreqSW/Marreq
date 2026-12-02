@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-02
+
+### Fixed
+- Pass the production SSH key to the shared deployment workflow for coordinated releases and manual deploys (#457).
+- Update locked Rust dependencies and release validation actions (#454, #437).
+
 ## [0.2.3] - 2026-12-02
 
 ### Changed

@@ -104,6 +104,10 @@ def verified_operations(tag):
     require(run["path"].split("@", 1)[0] == WORKFLOW and run["event"] == "push"
             and run["head_sha"] == head and run["head_branch"] == tag
             and run["head_repository"]["full_name"] == REPO, "untrusted publication workflow run")
+    jobs = api(f"actions/runs/{run_id}/jobs?filter=all&per_page=100")
+    require(any(job["name"] == "publish" and job["conclusion"] == "success"
+                and job["head_sha"] == head for job in jobs["jobs"]),
+            "release workflow has no successful publication job")
     return url, digest, descriptor["devops_sha"]
 
 

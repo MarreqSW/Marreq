@@ -70,6 +70,32 @@ class OperationsPackageTests(unittest.TestCase):
             mock.patch.object(launcher, "download", side_effect=lambda url, limit, destination: destination.write_bytes(path.read_bytes())),
         )
 
+    def test_bootstrap_without_a_checkout(self):
+        for name in ("install-operations-host.sh", "operations-launcher.py"):
+            (self.root / name).write_bytes((ROOT / "scripts" / name).read_bytes())
+        archive = self.root / "host-seed.tar.gz"
+        subprocess.run([sys.executable, ROOT / "scripts/build-operations-package.py", archive], check=True)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        home, bin_dir = self.root / "home", self.root / "bin"
+        home.mkdir()
+        bin_dir.mkdir()
+        systemctl = bin_dir / "systemctl"
+        systemctl.write_text("#!/bin/sh\ntest \"$1\" = --user\n")
+        systemctl.chmod(0o700)
+        env = {**os.environ, "HOME": str(home), "PATH": f"{bin_dir}:{os.environ['PATH']}",
+               "XDG_CONFIG_HOME": str(home / ".config"),
+               "MARREQ_OPERATIONS_HOME": str(home / "ops")}
+        command = ["bash", self.root / "install-operations-host.sh", "v0.2.4", PIN, digest,
+                   archive, ROOT / "devops/scripts/operations-package.py"]
+        for _ in range(2):
+            subprocess.run(command, cwd=self.root, env=env, check=True, capture_output=True)
+        service = home / ".config/systemd/user/marreq-backup.service"
+        self.assertIn(f"ExecStart={home}/bin/marreq-backup-entry", service.read_text())
+        self.assertTrue((home / "bin/marreq-deploy-entry").is_file())
+        if os.environ.get("MARREQ_TEST_OPERATIONS_LIVE") == "true":
+            subprocess.run(["bash", ROOT / "devops/tests/compose-live.sh",
+                            home / "ops" / digest / "toolbox"], cwd=self.root, check=True)
+
     def test_selective_activation_and_backup(self):
         package, digest = self.archive("upgrade")
         verify, download = self.release(package, digest)

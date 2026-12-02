@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-02
+
+### Fixed
+- Update locked Hono, `@hono/node-server`, and `cross-spawn` dependencies to address security advisories.
+
 ## [0.2.2] - 2026-11-26
 
 ### Changed

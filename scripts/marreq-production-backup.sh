@@ -21,6 +21,10 @@ KEEP_DAILY="${MARREQ_BACKUP_KEEP_DAILY:-7}"
 KEEP_WEEKLY="${MARREQ_BACKUP_KEEP_WEEKLY:-4}"
 LOG_DIR="${MARREQ_BACKUP_LOG_DIR:-/home/marreq/backups/logs}"
 OFFSITE_CMD="${MARREQ_BACKUP_OFFSITE_CMD:-}"
+EXPECTED_CLUSTER="${MARREQ_EXPECTED_PG_CLUSTER_ID:-7690530505020129316}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOOLBOX=$("$SCRIPT_DIR/require-devops.sh" "$REPO_ROOT")
 
 mkdir -p "${BACKUP_ROOT}" "${LOG_DIR}"
 chmod 700 "${BACKUP_ROOT}" "${LOG_DIR}"
@@ -43,12 +47,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-exec 9>"${LOCK_PATH}"
-if ! flock -n 9; then
-  echo "error: deploy/backup lock busy (${LOCK_PATH})" >&2
-  exit 1
-fi
-echo "pid=$$ kind=backup-online started=$(date --iso-8601=seconds)" >&9
+[[ ! -L "$LOCK_PATH" && ( ! -e "$LOCK_PATH" || -f "$LOCK_PATH" ) ]] ||
+  { echo 'error: operations lock must be a regular file' >&2; exit 1; }
+exec 9>>"${LOCK_PATH}"
+"$TOOLBOX/operation-lock.sh" --fd "$LOCK_FD"
 
 exec > >(tee -a "${LOG_FILE}") 2>&1
 echo "Marreq online backup starting ${TIMESTAMP}"
@@ -66,8 +68,7 @@ for file in "${COMPOSE_FILES[@]}"; do
   compose+=(-f "${file}")
 done
 
-DB_CID="$("${compose[@]}" ps -q db)"
-[[ -n "${DB_CID}" ]] || { echo "error: db container not running" >&2; exit 1; }
+DB_CID=$("$SCRIPT_DIR/resolve-postgres.sh" "$EXPECTED_CLUSTER" "$COMPOSE_PROJECT" "${COMPOSE_FILES[@]}")
 
 mkdir -p "${STAGING}/postgres" "${STAGING}/attachments"
 chmod 700 "${STAGING}" "${STAGING}/postgres" "${STAGING}/attachments"
@@ -75,17 +76,18 @@ chmod 700 "${STAGING}" "${STAGING}/postgres" "${STAGING}/attachments"
 echo "dumping database marreq"
 docker exec "${DB_CID}" pg_dump -U rust -d marreq --no-password --format=custom --compress=9 \
   > "${STAGING}/postgres/marreq.dump"
-echo "dumping database umami"
-docker exec "${DB_CID}" pg_dump -U rust -d umami --no-password --format=custom --compress=9 \
-  > "${STAGING}/postgres/umami.dump" || {
-    echo "warning: umami dump failed; checking whether database exists"
-    if docker exec "${DB_CID}" psql -U rust -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='umami'" | grep -q 1; then
-      echo "error: umami database exists but dump failed" >&2
-      exit 1
-    fi
-    echo "umami database absent; continuing"
-    rm -f "${STAGING}/postgres/umami.dump"
-  }
+databases='["marreq","globals"]'
+umami=$(docker exec "$DB_CID" psql -X -U rust -d postgres --no-password -v ON_ERROR_STOP=1   -Atc "SELECT EXISTS (SELECT FROM pg_database WHERE datname = 'umami');") ||
+  { echo "error: could not query whether database umami exists" >&2; exit 1; }
+case "$umami" in
+  t)
+    echo "dumping database umami"
+    docker exec "$DB_CID" pg_dump -U rust -d umami --no-password --format=custom --compress=9       > "${STAGING}/postgres/umami.dump"
+    databases='["marreq","umami","globals"]'
+    ;;
+  f) echo "umami database absent; continuing" ;;
+  *) echo "error: could not determine whether database umami exists" >&2; exit 1 ;;
+esac
 echo "dumping PostgreSQL globals"
 docker exec "${DB_CID}" pg_dumpall -U rust --globals-only --no-password \
   > "${STAGING}/postgres/globals.sql"
@@ -132,49 +134,13 @@ cat > "${STAGING}/backup-meta.json" <<EOF
   "created_at": "$(date --iso-8601=seconds)",
   "host": "$(hostname -f 2>/dev/null || hostname)",
   "compose_project": "${COMPOSE_PROJECT}",
-  "databases": ["marreq", "umami", "globals"]
+  "databases": ${databases}
 }
 EOF
 
-echo "checksumming"
-(
-  cd "${STAGING}"
-  find . -type f ! -name 'SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-  sha256sum -c SHA256SUMS >/dev/null
-)
-
-chmod -R go-rwx "${STAGING}"
-mv "${STAGING}" "${FINAL}"
+"$TOOLBOX/publish-backup.sh" "$STAGING" "$FINAL"
 STAGING=""
 echo "published ${FINAL}"
-
-# Retention: keep newest daily snapshots and one weekly per ISO week.
-mapfile -t dailies < <(ls -1dt "${BACKUP_ROOT}"/daily-* 2>/dev/null || true)
-keep_set=()
-weekly_seen=()
-index=0
-for path in "${dailies[@]}"; do
-  base="$(basename "${path}")"
-  # daily-YYYYMMDDTHHMMSS+ZZZZ
-  day="${base#daily-}"
-  day="${day:0:8}"
-  if [[ ${index} -lt ${KEEP_DAILY} ]]; then
-    keep_set+=("${path}")
-  else
-    week="$(date -d "${day:0:4}-${day:4:2}-${day:6:2}" +%G-W%V 2>/dev/null || echo "")"
-    if [[ -n "${week}" ]] && [[ ! " ${weekly_seen[*]} " =~ " ${week} " ]] && [[ ${#weekly_seen[@]} -lt ${KEEP_WEEKLY} ]]; then
-      weekly_seen+=("${week}")
-      keep_set+=("${path}")
-    else
-      # Only delete completed daily-* directories owned by this layout.
-      if [[ -f "${path}/SHA256SUMS" ]] && [[ -f "${path}/backup-meta.json" ]]; then
-        echo "retaining-policy: removing ${path}"
-        rm -rf "${path}"
-      fi
-    fi
-  fi
-  index=$((index + 1))
-done
 
 if [[ -n "${OFFSITE_CMD}" ]]; then
   echo "running configured off-site backup command"
@@ -182,6 +148,20 @@ if [[ -n "${OFFSITE_CMD}" ]]; then
   bash -c "${OFFSITE_CMD}" -- "${FINAL}"
 else
   echo "off-site backup not configured (set MARREQ_BACKUP_OFFSITE_CMD); local retention only"
+fi
+
+prune_marker="$BACKUP_ROOT/.last-successful-prune"
+last_prune=0
+if [[ -e "$prune_marker" || -L "$prune_marker" ]]; then
+  [[ -f "$prune_marker" && ! -L "$prune_marker" && -O "$prune_marker" ]] ||
+    { echo "error: invalid cleanup marker" >&2; exit 1; }
+  last_prune=$(<"$prune_marker")
+  [[ "$last_prune" =~ ^(0|[1-9][0-9]{0,11})$ ]] ||
+    { echo "error: invalid cleanup timestamp" >&2; exit 1; }
+fi
+if (( $(date +%s) - last_prune >= 7 * 86400 )); then
+  "$TOOLBOX/backup-retention.sh" prune "$BACKUP_ROOT" daily- "$KEEP_DAILY" "$KEEP_WEEKLY" backup-meta.json
+  date +%s | "$TOOLBOX/publish-file.sh" "$(realpath -- "$prune_marker")" 0600
 fi
 
 echo "backup OK ${FINAL}"

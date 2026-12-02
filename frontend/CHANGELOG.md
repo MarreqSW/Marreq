@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-02
+
+### Fixed
+- Update locked React Router packages to address security advisories.
+
 ## [0.2.4] - 2026-11-26
 
 ### Changed

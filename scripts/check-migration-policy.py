@@ -8,7 +8,7 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / 'marreq-core/migrations'
-BASELINE = ROOT / 'tools/marreq-migrations/released-migrations.json'
+BASELINE = ROOT / 'marreq-migrations/released-migrations.json'
 
 
 def check(migrations=MIGRATIONS, baseline=BASELINE):

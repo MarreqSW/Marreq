@@ -14,35 +14,28 @@ COPY Cargo.toml Cargo.lock ./
 COPY marreq-core/Cargo.toml marreq-core/diesel.toml ./marreq-core/
 COPY marreq-server/Cargo.toml ./marreq-server/
 COPY marreq-cloud/Cargo.toml ./marreq-cloud/
-COPY tools/marreq-contracts/Cargo.toml ./tools/marreq-contracts/
-COPY tools/marreq-migrations/Cargo.toml ./tools/marreq-migrations/
-COPY tools/marreq-release/Cargo.toml ./tools/marreq-release/
-RUN mkdir -p tools/marreq-release/src && \
-    for target in lib.rs main.rs; do \
-        echo 'compile_error!("workspace placeholder must not be compiled");' > "tools/marreq-release/src/$target"; \
-    done
-
+COPY marreq-migrations/Cargo.toml ./marreq-migrations/
 # Cargo resolves the full locked workspace. These targets satisfy discovery
 # and fail compilation if an inactive package becomes a build dependency.
-RUN mkdir -p marreq-core/src marreq-server/src marreq-cloud/src tools/marreq-contracts/src tools/marreq-migrations/src && \
+RUN mkdir -p marreq-core/src marreq-server/src marreq-cloud/src marreq-migrations/src && \
     for target in marreq-server/src/main.rs marreq-cloud/src/main.rs marreq-cloud/src/lib.rs \
-        marreq-core/src/lib.rs tools/marreq-contracts/src/lib.rs tools/marreq-contracts/src/main.rs \
-        tools/marreq-migrations/src/lib.rs tools/marreq-migrations/src/main.rs; do \
+        marreq-core/src/lib.rs \
+        marreq-migrations/src/lib.rs marreq-migrations/src/main.rs; do \
         echo 'compile_error!("workspace placeholder must not be compiled");' > "$target"; \
     done && \
     cargo fetch --locked
 
 ARG MARREQ_BIN=marreq-server
 RUN case "$MARREQ_BIN" in marreq-server|marreq-cloud) ;; *) exit 1 ;; esac && \
-    rm -rf marreq-core/src "${MARREQ_BIN}/src" tools/marreq-migrations/src
+    rm -rf marreq-core/src "${MARREQ_BIN}/src" marreq-migrations/src
 
 COPY marreq-core/src ./marreq-core/src
 COPY marreq-core/frontend_compatibility.json ./marreq-core/frontend_compatibility.json
 COPY marreq-core/migrations ./marreq-core/migrations
 COPY marreq-core/scripts ./marreq-core/scripts
 COPY ${MARREQ_BIN}/src ./${MARREQ_BIN}/src
-COPY tools/marreq-migrations/src ./tools/marreq-migrations/src
-COPY tools/marreq-migrations/build.rs ./tools/marreq-migrations/build.rs
+COPY marreq-migrations/src ./marreq-migrations/src
+COPY marreq-migrations/build.rs ./marreq-migrations/build.rs
 
 # Build the selected binary (MARREQ_VERSION / MARREQ_GIT_SHA baked via option_env!)
 ARG MARREQ_VERSION=

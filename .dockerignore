@@ -1,5 +1,6 @@
 # Each image installs/builds its own lockfile-pinned dependencies.
 .git
+devops
 **/node_modules
 **/target
 **/dist

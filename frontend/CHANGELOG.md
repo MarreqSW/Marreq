@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-02
+
+### Changed
+- Rebuild the Frontend image through the updated coordinated publication workflow.
+
 ## [0.2.5] - 2026-12-02
 
 ### Fixed

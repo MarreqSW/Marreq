@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-02
+
+### Changed
+- Update locked Rust dependencies (#454).
+
 ## [0.1.3] - 2026-12-02
 
 ### Fixed

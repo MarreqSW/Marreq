@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-02
+
+### Fixed
+- Update the locked `curve25519-dalek` dependency to 5.1.0 to address RUSTSEC-2026-0620.
+
 ## [0.2.3] - 2026-11-26
 
 ### Changed

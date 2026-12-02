@@ -1,5 +1,8 @@
 # Docker Layout and Usage
 
+All of these Docker and Compose commands work from an ordinary Marreq clone.
+The optional `devops/` checkout is excluded from the application image build contexts.
+
 Backend startup now checks schema history without applying migrations or seeds. Run the explicit one-shot migration job before starting a new schema release; see [the migration and recovery runbook](../docs/developer/database-migrations.md). Development initialization uses `marreq-migrations dev-init`. Production auto seeding is disabled.
 
 For a fresh **development** light stack (production uses the recovery-gated runbook):

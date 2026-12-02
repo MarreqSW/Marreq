@@ -34,7 +34,7 @@ changes go through `marreq-core/migrations/` (run `diesel` from `marreq-core/`).
 | `lazy_setup.sh` | One-click developer bootstrap (full install) |
 | `reindex_project.sh` | Trigger semantic-search re-indexing via API |
 | `run_checks.sh` | Dedicated checks runner (fmt, clippy, stylelint, purgecss, npm ci, npm test) |
-| `run_tests.sh` | Dedicated backend test runner with summary output |
+| `run_tests.sh` | Locked workspace test runner with summary and the original Cargo exit status |
 | `run_ci.sh` | Centralized quality pipeline (`checks`, `tests`, `local-ci`) |
 | `init_complete.sql` | Demo/test seed data (used by `db_seed.sh`) |
 
@@ -189,3 +189,8 @@ Useful after bulk-importing requirements or if the embedding index is stale.
 ./marreq-core/scripts/reindex_project.sh
 # Prompts for URL, username, password, and project ID
 ```
+
+Use `npm test` from the root to run legacy JS, SPA and MCP in their own
+configurations. Install dependencies in all three directories first. For a
+legacy-only watch or coverage session, use the root `test:watch` or
+`test:coverage` scripts.

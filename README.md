@@ -392,10 +392,17 @@ diesel migration redo
 
 ## 🛠️ Development
 
+A standard Marreq clone is sufficient for development, testing, Docker and
+self-hosting. The optional [MarreqSW DevOps repository](https://github.com/MarreqSW/DevOps)
+provides release, API contract and operations tooling. Marreq owns its workflows
+and quality gates. Maintainers can initialize `devops/` to use those tools.
+See the
+[workflow and pin guide](.github/workflows/README.md#maintaining-the-devops-pin).
+
 ### Project structure
 ```
 Marreq/
-├── Cargo.toml              # Virtual workspace (marreq-core, marreq-server, marreq-cloud)
+├── Cargo.toml              # Product Cargo workspace
 ├── Cargo.lock              # Single lock-file for the whole workspace
 ├── Makefile                # make server / make cloud / make test / …
 ├── marreq-core/            # shared lib (domain, persistence, Rocket primitives)
@@ -470,6 +477,12 @@ cargo test -p marreq-core
 # area); add new files there as `mod` entries in `tests/it/main.rs`.
 # Run a single area:
 cargo test -p marreq-core --test it api_users
+
+# Install the three locked JS dependency sets and run the aggregate suite
+npm ci
+npm ci --prefix frontend
+npm ci --prefix mcp-server
+npm test
 
 # Run all checks (fmt, clippy, stylelint, purgecss, npm ci, npm test)
 bash marreq-core/scripts/run_checks.sh

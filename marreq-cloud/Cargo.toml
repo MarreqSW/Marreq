@@ -1,6 +1,6 @@
 [package]
 name = "marreq-cloud"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 description = "Marreq hosted SaaS binary (self-registration, email verification, single bootstrap admin, personal workspaces)."
@@ -12,6 +12,9 @@ authors = [
 [[bin]]
 name = "marreq-cloud"
 path = "src/main.rs"
+
+[features]
+api-contract-tests = []
 
 [dependencies]
 marreq-core = { path = "../marreq-core" }
@@ -31,7 +34,6 @@ anyhow = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
-marreq-contracts = { path = "../tools/marreq-contracts" }
 marreq-core = { path = "../marreq-core", features = ["test-helpers"] }
 tokio = { workspace = true, features = ["rt"] }
 serde_json = { workspace = true }

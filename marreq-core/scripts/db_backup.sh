@@ -17,7 +17,7 @@ umask 077
 #   ./marreq-core/scripts/db_backup.sh /path/to/output.sql.gz  # custom output path
 #
 # Prerequisites:
-#   • Docker running with the 'db' service up, OR pg_dump available locally.
+#   • Python 3 and either Docker Compose with the db service or local pg_dump and libpq.
 #   • DATABASE_URL in .env or environment.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,52 +47,23 @@ if [[ -f "${REPO_ROOT}/.env" ]]; then
   set -a; source "${REPO_ROOT}/.env"; set +a
 fi
 
-DATABASE_URL="${DATABASE_URL:-postgres://rust:rust@127.0.0.1:5433/marreq}"
-DB_USER="${DATABASE_URL#*://}"
-DB_USER="${DB_USER%%:*}"
-DB_NAME="${DATABASE_URL##*/}"
-DB_NAME="${DB_NAME%%\?*}"
-
-# ── Ensure output directory exists ───────────────────────────────────────────
-mkdir -p "$(dirname "${OUTPUT}")"
-
-# ── Detect Docker Compose ────────────────────────────────────────────────────
-USE_DOCKER=false
-DC=""
-if docker compose version >/dev/null 2>&1; then
-  DC="docker compose -f ${COMPOSE_FILE}"; USE_DOCKER=true
-elif docker-compose version >/dev/null 2>&1; then
-  DC="docker-compose -f ${COMPOSE_FILE}"; USE_DOCKER=true
-fi
+command -v python3 >/dev/null || error "Python 3 is required to configure the backup connection"
+export DATABASE_URL
+mkdir -p "$(dirname -- "${OUTPUT}")"
 
 # Write privately and publish only after the entire pipeline and gzip validation succeed.
-[[ ! -e "${OUTPUT}" ]] || error "Output already exists; choose a new backup path"
+[[ ! -e "${OUTPUT}" && ! -L "${OUTPUT}" ]] || error "Output already exists; choose a new backup path"
 TEMP_OUTPUT=$(mktemp "$(dirname "${OUTPUT}")/.marreq-backup.XXXXXX")
 trap 'rm -f "$TEMP_OUTPUT"' EXIT
 
-# ── Run pg_dump ───────────────────────────────────────────────────────────────
-info "Backing up '${DB_NAME}' → ${OUTPUT}"
-echo ""
-
-if [[ "${USE_DOCKER}" == "true" ]]; then
-  DB_CID=$(cd "${REPO_ROOT}" && ${DC} ps -q db || true)
-  [[ -z "${DB_CID}" ]] && error "The 'db' Docker service is not running. Start it with: ${DC} up -d db"
-  docker exec "${DB_CID}" pg_dump -U "${DB_USER}" -d "${DB_NAME}" --no-password | gzip > "${TEMP_OUTPUT}"
-else
-  command -v pg_dump &>/dev/null || error "pg_dump not found. Install PostgreSQL client tools."
-  PGDATABASE="${DATABASE_URL}" pg_dump --no-owner --no-privileges | gzip > "${TEMP_OUTPUT}"
-fi
+info "Writing a database backup to ${OUTPUT}"
+python3 "${SCRIPT_DIR}/db_backup_connection.py" "${COMPOSE_FILE}" | gzip > "${TEMP_OUTPUT}"
 
 gzip -t "${TEMP_OUTPUT}"
-ln "${TEMP_OUTPUT}" "${OUTPUT}"
+ln -T -- "${TEMP_OUTPUT}" "${OUTPUT}"
 
 BYTES=$(du -sh "${OUTPUT}" | cut -f1)
 echo ""
 success "Backup complete: ${OUTPUT} (${BYTES})"
 echo ""
-echo "Restore with:"
-if [[ "${USE_DOCKER}" == "true" ]]; then
-  echo "  gunzip -c ${OUTPUT} | docker exec -i <container> psql -U ${DB_USER} -d ${DB_NAME}"
-else
-  echo "  Restore explicitly into an empty isolated database; see docs/developer/database-migrations.md"
-fi
+echo "Restore into an empty isolated database using psql. See docs/developer/database-migrations.md."

@@ -26,7 +26,7 @@ export default defineConfig({
     environment: 'happy-dom',
     globals: true,
     setupFiles: ['./marreq-core/tests/js/setup.js'],
-    exclude: ['**/node_modules/**', '**/dist/**'],
+    include: ['marreq-core/tests/js/**/*.{test,spec}.js'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],

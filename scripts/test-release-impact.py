@@ -2,6 +2,7 @@
 """Exercise the release impact CLI against disposable Git histories."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,7 +11,7 @@ import unittest
 
 
 SCRIPTS = Path(__file__).resolve().parent
-DETECTOR = SCRIPTS / "detect-release-impact"
+DETECTOR = os.environ.get("RELEASE_CLI", "marreq-release")
 MAP = "scripts/release-impact-map.json"
 
 
@@ -42,7 +43,7 @@ class ReleaseImpactTest(unittest.TestCase):
 
     def run_detector(self, base, head, status=0, cwd=None, output_format="json"):
         result = subprocess.run(
-            [DETECTOR, "--base", base, "--head", head, "--format", output_format],
+            [DETECTOR, "--repo", self.repo, "impact", "--base", base, "--head", head, "--format", output_format],
             cwd=cwd or self.repo, capture_output=True, text=True, check=False,
         )
         self.assertEqual(result.returncode, status, result.stderr)
@@ -88,6 +89,8 @@ class ReleaseImpactTest(unittest.TestCase):
             ("marreq-core/migrations/20260101000000_example/up.sql",
              ("server", "cloud"), ("rust", "database_migrations")),
             ("tools/marreq-migrations/build.rs",
+             ("server", "cloud"), ("rust", "database_migrations")),
+            ("marreq-migrations/build.rs",
              ("server", "cloud"), ("rust", "database_migrations")),
             ("tools/marreq-migrations/src/recovery.rs",
              ("server", "cloud"), ("rust", "database_migrations")),

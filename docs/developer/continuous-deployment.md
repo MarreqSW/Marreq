@@ -72,6 +72,12 @@ never receive production credentials.
 
 ## GitHub Environment `production`
 
+Marreq owns the environment and its SSH identity. The
+[release and manual entry points](../../.github/workflows/README.md) use the
+same Marreq-owned protected job. It checks out the committed toolbox and calls
+its restricted SSH transport. The host entry point, product adapter, backup
+installer and timer remain in the Marreq checkout on the VPS.
+
 | Name | Kind | Purpose |
 | --- | --- | --- |
 | `DEPLOY_SSH_HOST` | variable | Hostname (`app.marreq.com`) |
@@ -85,6 +91,21 @@ The environment uses a custom deployment-branch policy that allows coordinated
 product tags (`v*.*.*`) and `main` (for the manual `deploy-production.yml`
 workflow). Production deployments do not require a second manual approval after
 `release-publication` succeeds. Do not weaken `release-publication` protections.
+
+### Administrative approval
+
+Manual deployment is dispatched from `main`. Coordinated publication remains
+limited to annotated product tags pointing at protected `main`. The existing
+GitHub environments restrict refs. The settings audit found no required
+reviewers in either environment. A repository administrator should open
+**Settings → Environments** for both `production` and `release-publication`,
+add the authorized release/operations reviewer team, enable **Prevent
+self-review**, and disable **Allow administrators to bypass configured
+protection rules**. Preserve the production allowlist of `main` and product
+tags `v*.*.*`. In release-publication, narrow the current `v*` tag rule to
+`v*.*.*` after confirming the release convention. Reviewers should confirm the
+run refers to the intended reviewed release and that the target host has been
+provisioned. [GitHub environment approval settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 
 ### SSH deploy identity
 
@@ -120,29 +141,86 @@ scripts/deploy-release.sh v0.2.1
 scripts/deploy-release.sh --rollback v0.2.1
 ```
 
-Preflight acquires `/home/marreq/.marreq-operations.lock` (shared with backups),
-validates the immutable release and retained evidence, checks Compose layout,
-PostgreSQL cluster identity, attachment mounts, and free disk, then rejects
-stale/out-of-order tags.
+### Versioned toolbox provisioning
 
-Selective update reads digest-pinned `reference` values from
-`release-manifest.json`, writes only `docker-compose.release.yml`, pulls changed
-images, and recreates one service at a time:
+The VPS runs Marreq as the `marreq` account, with the product checkout under
+`/home/marreq/Marreq` and its existing home-owned SSH entrypoint and backup
+timer. Use an authorized operator session as that account for provisioning.
+The routine restricted SSH identity cannot invoke provisioning. Keep the
+private store at `$HOME/.local/share/marreq/devops` (mode 0700), or set
+`MARREQ_DEVOPS_STORE` consistently in the operator-managed environment. Keep
+the checkout, store, lock and operational scripts owned by the same account.
+
+From the deployed product checkout, fetch reviewed Marreq main history.
+Stage the toolbox for the reviewed product commit before advancing the host
+checkout through the site's normal change control:
 
 ```sh
-docker compose -p docker \
-  -f docker/docker-compose.light.github.yml \
-  -f docker/docker-compose.persistence.yml \
-  -f docker/docker-compose.release.yml \
-  up -d --no-deps --no-build --pull never --wait SERVICE
+git fetch origin main
+reviewed_marreq_sha=FULL_REVIEWED_MARREQ_SHA
+scripts/provision-devops.sh "$PWD" "$reviewed_marreq_sha"
+# Once reviewed and during the host change window:
+git checkout --detach "$reviewed_marreq_sha"
+scripts/require-devops.sh "$PWD"
 ```
 
-Identical installed digests are a no-op. The script never builds on the VPS,
-never uses `latest`, and never recreates `db`, Adminer, or Umami during ordinary
-application deployments.
+For first installation, run the bootstrap script from the reviewed checkout
+or an operator's separate trusted copy of that checkout. The bootstrap accepts
+only the canonical Marreq origin and a full SHA reachable from local
+`origin/main`. It fetches the exact gitlink from the canonical DevOps HTTPS
+origin into a private staging directory. It validates origin, SHA, API marker,
+executable modes and the operational file bytes, then renames the revision
+into the private store under a provisioning lock. Repeated provisioning
+verifies the existing revision. A failed fetch, verification or incomplete
+stage leaves earlier versions available. Only the product checkout change
+switches the selected pin. CD and backup installers can provision a missing
+pin when an operator runs them explicitly.
 
-Installed state is retained under `releases/current/` with the previous verified
-override under `releases/previous/`.
+Before every advanced operation, the product adapter verifies the installed
+revision. CI and local operators can alternatively initialize the Git
+submodule explicitly. Routine deployment and backup never fetch. Preserve the
+previous verified product checkout and its pinned store entry. To recover
+from a failed upgrade, return to the previously reviewed product checkout and
+verify its toolbox. If a stored revision is damaged, isolate it during
+operator maintenance, then reprovision the same reviewed pin. This **toolbox
+rollback** is separate from the application's previous-image rollback and
+does not change database state.
+
+The VPS needs Bash, Git, jq, GNU coreutils, flock, Docker Compose v2, and curl
+where used. Legacy YAML release overrides require `python3-yaml`. The
+operations tools run directly from the verified checkout.
+
+Apply acquires the existing operations lock shared with online backups.
+Marreq verifies the authorized release, evidence, canonical repositories,
+Compose layout, PostgreSQL identity, attachment mount and disk space. It
+supplies the service order, absolute Compose paths and digest references to
+DevOps. DevOps compares the running containers, validates the proposed
+override, pulls changed digests, writes the override atomically, then updates
+and verifies services in sequence. An empty plan still reconciles the override
+without recreating containers. Marreq checks runtime identity and persistence
+before recording installed state. PostgreSQL, Adminer
+and Umami are outside this service list.
+
+Dry run inspects running services and reports the planned changes. Uncached
+release evidence is fetched into a private temporary workspace. It leaves the
+existing override, cache, lock and installed state untouched, and does not
+pull or launch candidate containers. It reports candidate schema compatibility
+as unverified. Apply enforces the schema gate before any application update.
+
+Changed services are updated with `--no-deps --no-build --pull never --wait`.
+Installed state is retained under `releases/current/` and the last verified
+rollback target under `releases/previous/rollback.json`. The latter atomically
+stores the installed state and its override, and both files from earlier
+installations are accepted as a fallback. A retry keeps the last verified
+rollback target. A failed operation leaves the desired override available for
+diagnosis if it was already published. Check the reported phase, service and
+verified services, then re-plan before retrying or rolling back.
+
+The VPS shares a 25-minute budget across validation, plan, application and
+postflight. The protected runner bounds the SSH session to 27 minutes inside
+its 30-minute job. Interruption stops the active Compose client while the
+host holds the operations lock. A request accepted by Docker before the
+interruption may have changed runtime state. Re-plan to observe what finished.
 
 ### Migrations
 
@@ -182,9 +260,10 @@ share cache-writing release jobs.
 | `action` | `deploy` or `rollback` |
 | `dry_run` | Validate without mutation |
 
-Rollback restores the previous retained image references only when compatible
-with the resulting schema. It never reverses migrations or restores database
-dumps.
+Rollback targets the previous retained image references. Apply checks schema
+compatibility before passing those references and the retained override to the
+same DevOps update mechanism. Database restoration remains an explicit operator
+procedure.
 
 If deployment fails after a migration that was applied manually, stop, preserve
 recovery evidence, prefer safe forward repair, and require explicit operator
@@ -194,6 +273,11 @@ approval before any data-loss recovery.
 
 Routine online backups use
 [`scripts/marreq-production-backup.sh`](../../scripts/marreq-production-backup.sh).
+Marreq selects the single running Compose database and checks its system
+identifier against `MARREQ_EXPECTED_PG_CLUSTER_ID` before any dump. Marreq
+selects databases, attachments, timing and retention. The pinned toolbox holds
+the shared lock and checksums and publishes the completed snapshot.
+Provision the toolbox before updating a checkout consumed by an existing timer.
 
 Install on the VPS:
 
@@ -210,9 +294,15 @@ Defaults:
 | Contents | `marreq` + `umami` dumps, PostgreSQL globals, attachments |
 | Checksums | SHA-256 generated and verified before publish |
 | Lock | `/home/marreq/.marreq-operations.lock` |
-| Retention | 7 daily + 4 weekly |
+| Retention | 7 verified daily + 4 verified weekly |
+| Cleanup | Every seven days after a successful backup and any configured off-site transfer |
 
-These online backups are **not** coherent pre-migration recovery bundles.
+The last successful cleanup is recorded in `.last-successful-prune` under the
+private backup root. A failed cleanup is retried after the next successful
+backup. Corrupt snapshots are reported and preserved for investigation. If the
+verified copies cannot fill both quotas, cleanup skips deletion.
+
+Ordinary deploys use the daily backup policy.
 Application writes may continue during dump/copy. For schema releases, stop
 writers and use `marreq-backup`.
 
@@ -227,13 +317,17 @@ production data to an unauthorized destination.
 
 1. Preserve local Compose customizations (Umami nginx mounts, `.env`, Caddy).
 2. Confirm persistence override and cluster identity.
-3. Install repository scripts (or sync only the `scripts/` tree without
-   overwriting local Compose files).
+3. Provision the approved Marreq revision's toolbox in the private store before
+   adopting the product checkout on the host. Preserve host-local Compose
+   files and verify the pin with `scripts/require-devops.sh "$PWD"`.
 4. Install `scripts/production-deploy-entry.sh` as
    `/home/marreq/bin/marreq-deploy-entry`.
 5. Authorize the Actions deploy public key with the forced-command options above.
-6. Install and verify the backup timer (`--run-now`).
-7. Dry-run and no-op deploy the currently installed product tag.
+6. Verify the toolbox and both operator adapters in a disposable environment
+   before approving the host update. The existing timer may then be verified
+   with an explicitly authorized backup.
+7. Inspect a deployment dry run. Use the protected workflow for an authorized
+   deploy only after the host upgrade and schema/persistence checks are ready.
 
 ## Prohibited operations
 

@@ -9,11 +9,22 @@ UNIT_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
 SERVICE="${UNIT_DIR}/marreq-backup.service"
 TIMER="${UNIT_DIR}/marreq-backup.timer"
 CRON_MARKER="# marreq-production-backup"
+TOOLBOX_STORE="${MARREQ_DEVOPS_STORE:-$HOME/.local/share/marreq/devops}"
 
 [[ -x "${BACKUP_SCRIPT}" || -f "${BACKUP_SCRIPT}" ]] || {
   echo "error: missing ${BACKUP_SCRIPT}" >&2
   exit 1
 }
+case "${1:-}" in
+  ''|--run-now) ;;
+  *) echo 'Usage: install-production-backup.sh [--run-now]' >&2; exit 2 ;;
+esac
+[[ $# -le 1 && "$REPO_ROOT" =~ ^/[A-Za-z0-9_./-]+$ && "$HOME" =~ ^/[A-Za-z0-9_./-]+$ &&
+   "$TOOLBOX_STORE" =~ ^/[A-Za-z0-9_./-]+$ && "$UNIT_DIR" == /* ]] || { echo 'Expected simple absolute paths for the managed timer.' >&2; exit 2; }
+if ! TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT"); then
+  "$REPO_ROOT/scripts/provision-devops.sh" "$REPO_ROOT"
+  TOOLBOX=$("$REPO_ROOT/scripts/require-devops.sh" "$REPO_ROOT")
+fi
 chmod 750 "${BACKUP_SCRIPT}"
 
 mkdir -p "${HOME}/backups/marreq" "${HOME}/backups/logs" "${HOME}/bin"
@@ -21,7 +32,7 @@ chmod 700 "${HOME}/backups" "${HOME}/backups/marreq" "${HOME}/backups/logs"
 
 install_systemd_user() {
   mkdir -p "${UNIT_DIR}"
-  cat > "${SERVICE}" <<EOF
+  "$TOOLBOX/publish-file.sh" "$SERVICE" 0644 <<EOF
 [Unit]
 Description=Marreq routine online production backup
 After=docker.service
@@ -34,10 +45,11 @@ IOSchedulingPriority=7
 Environment=MARREQ_REPO_ROOT=${REPO_ROOT}
 Environment=MARREQ_BACKUP_ROOT=${HOME}/backups/marreq
 Environment=MARREQ_OPERATIONS_LOCK=${HOME}/.marreq-operations.lock
+Environment=MARREQ_DEVOPS_STORE=${TOOLBOX_STORE}
 ExecStart=${BACKUP_SCRIPT}
 EOF
 
-  cat > "${TIMER}" <<EOF
+  "$TOOLBOX/publish-file.sh" "$TIMER" 0644 <<EOF
 [Unit]
 Description=Daily Marreq production backup at 03:00
 
@@ -57,12 +69,16 @@ EOF
 }
 
 install_cron() {
-  local tmp
-  tmp="$(mktemp)"
-  crontab -l 2>/dev/null | grep -v "${CRON_MARKER}" > "${tmp}" || true
-  echo "0 3 * * * MARREQ_REPO_ROOT=${REPO_ROOT} ${BACKUP_SCRIPT} ${CRON_MARKER}" >> "${tmp}"
-  crontab "${tmp}"
-  rm -f "${tmp}"
+  local existing=''
+  if ! existing=$(LC_ALL=C crontab -l 2>&1); then
+    [[ "$existing" == 'no crontab for '* ]] ||
+      { echo 'Unable to read the existing crontab. It was left intact.' >&2; return 1; }
+    existing=''
+  fi
+  {
+    printf '%s\n' "$existing" | awk -v marker="$CRON_MARKER" 'NF && substr($0, length($0)-length(marker)+1) != marker'
+    printf '0 3 * * * MARREQ_REPO_ROOT=%s MARREQ_DEVOPS_STORE=%s %s %s\n' "$REPO_ROOT" "$TOOLBOX_STORE" "$BACKUP_SCRIPT" "$CRON_MARKER"
+  } | crontab -
   echo "installed cron entry for 03:00 local time"
 }
 

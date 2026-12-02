@@ -65,4 +65,4 @@ for mode in server cloud; do
   backend_pid=
 done
 # Missing/skipped critical exchanges fail, not just malformed response bodies.
-cargo run --quiet --locked -p marreq-contracts -- verify-traffic "$MARREQ_CONTRACT_TRANSCRIPT"
+"${CONTRACT_CLI:-marreq-contracts}" verify-traffic "$MARREQ_CONTRACT_TRANSCRIPT"

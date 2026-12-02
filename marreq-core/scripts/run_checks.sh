@@ -16,23 +16,20 @@ run_step() {
   else
     echo "  ✗ ${name}"
     failed+=("${name}")
-    return 1
+    return 0
   fi
 }
 
 echo "Running checks..."
-(
-  cd "${REPO_ROOT}"
-  run_step "cargo fmt" cargo fmt --all -- --check
-  run_step "cargo clippy" cargo clippy --all-targets -- -D warnings
-)
-(
-  cd "${REPO_ROOT}"
-  run_step "stylelint" npx stylelint "frontend/static/**/*.css" --config .stylelintrc.json
-  run_step "purgecss" node .github/workflows/purgecss-ci.mjs
-  run_step "npm ci" npm ci
-  run_step "npm test" npm test
-)
+cd "${REPO_ROOT}"
+run_step "cargo fmt" cargo fmt --all -- --check
+run_step "cargo clippy" cargo clippy --workspace --locked --all-targets -- -D warnings
+run_step "root npm ci" npm ci
+run_step "frontend npm ci" npm ci --prefix frontend
+run_step "MCP npm ci" npm ci --prefix mcp-server
+run_step "stylelint" npx --no-install stylelint "frontend/static/**/*.css" --config .stylelintrc.json
+run_step "purgecss" npm run check:unused-css
+run_step "npm test" npm test
 
 echo ""
 if [[ ${#failed[@]} -eq 0 ]]; then

@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-02
+
+### Changed
+- Adopt the optional DevOps toolbox at its published `v0.0.0` revision for release, contract, deployment, and backup tooling (#453).
+- Restore the aggregate JavaScript tests and workspace Cargo wrappers, preserve libpq settings in standalone database backups, and update the MCP transitive Hono dependencies.
+- Isolate coverage comments from read-only PR test jobs and restrict manual production deployment requests to reviewed `main`.
+- Stage and verify exact toolbox versions before adopting a Marreq checkout. Use DevOps for atomic operational files and dated backup retention.
+- Keep CI, release, and deployment policy in Marreq. Use the optional DevOps toolbox for selective digest-pinned Compose updates, SSH transport, operation locks, health checks, and verified backup publication.
+- Plan production updates without writes to the installed deployment, launch of a candidate container, or changes to release state. Apply still requires Marreq's schema and persistence safety checks.
+
+### Fixed
+- Allow deployments from coordinated release tags and generate a valid Compose override for digest-pinned images (#452).
+- Update locked Rust, Frontend, and MCP dependencies to address security advisories.
+
 ## [0.2.2] - 2026-11-26
 
 ### Added

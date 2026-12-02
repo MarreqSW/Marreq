@@ -4,14 +4,16 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
-permissions:
-  contents: read
-  checks: write
-  pull-requests: write
-
 concurrency:
   group: coverage-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
 
 jobs:
   release-impact:
@@ -19,7 +21,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Compare the PR merge candidate to its first parent (the target).
           fetch-depth: 2
@@ -31,22 +33,23 @@ jobs:
         with:
           key: release-impact
           cache-bin: false
-      - name: Test release version validation
-        run: cargo test --locked -p marreq-release
+      - name: Build the pinned release CLI
+        run: scripts/prepare-devops-tools.sh release
       - name: Test release impact, deployment provenance and coordinated publication
         run: |
           python3 scripts/test-release-impact.py
           python3 scripts/test-deployment-provenance.py
+          bash scripts/test-workspace-command.sh
           python3 scripts/test-coordinated-release.py
           python3 scripts/test-release-build-context.py
           python3 scripts/test-deploy-release.py
       - name: Validate release registry and version history
         run: |
-          cargo run --locked -p marreq-release -- --format json check --base HEAD^1 --head HEAD
-          cargo run --locked -p marreq-release -- sync --check
+          marreq-release --format json check --base HEAD^1 --head HEAD
+          marreq-release sync --check
       - name: Validate the map and classify the PR
-        run: cargo run --locked -p marreq-release -- impact --base HEAD^1 --head HEAD --format json > "$RUNNER_TEMP/release-impact.json"
-      - uses: actions/upload-artifact@v7
+        run: marreq-release impact --base HEAD^1 --head HEAD --format json > "$RUNNER_TEMP/release-impact.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:
           name: release-impact
@@ -56,7 +59,9 @@ jobs:
   database-migrations:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
@@ -66,44 +71,49 @@ jobs:
           python3 scripts/check-migration-policy.py
           python3 scripts/test-migration-policy.py
       - name: Test real PostgreSQL orchestration and isolated recovery
-        run: scripts/test-migrations.sh
+        run: |
+          python3 scripts/test-db-backup.py
+          scripts/test-migrations.sh
 
   api-contracts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '22'
           cache: npm
-      - name: Install pinned standards tooling
-        run: scripts/install-oasdiff.sh
-      - name: Install TypeScript tooling and consumers
+      - name: Prepare the pinned contract tools
+        run: scripts/prepare-devops-tools.sh contracts
+      - name: Install locked consumer dependencies
         run: |
-          npm ci
           npm ci --prefix frontend
           npm ci --prefix mcp-server
-      - name: Test native compatibility semantics and CLI failures
-        run: cargo test --locked -p marreq-contracts
       - name: Check generated consumer schemas
-        run: node scripts/generate-api-types.mjs --check
+        run: node devops/scripts/generate-api-types.mjs --check
       - name: Verify compiled routes and handler wire contracts
         run: |
-          cargo test --locked -p marreq-cloud --test api_contract_inventory
-          cargo test --locked -p marreq-core --features test-helpers --test it
+          export MARREQ_TEST_OPENAPI="$RUNNER_TEMP/marreq-openapi.json"
+          node devops/scripts/bundle-openapi.mjs > "$MARREQ_TEST_OPENAPI"
+          cargo test --locked -p marreq-cloud --features api-contract-tests --test api_contract_inventory
+          cargo test --locked -p marreq-core --features test-helpers,api-contract-tests --test it
       - name: Exercise isolated real Server/Cloud and HTTP consumers
         run: scripts/test-api-contracts.sh
       - name: Require verified contracts for every current consumer operation
-        run: cargo run --locked -p marreq-contracts -- validate
+        run: marreq-contracts validate
 
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Rust (stable + rustfmt + clippy)
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -127,7 +137,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Set up Node.js (for stylelint)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -147,10 +157,12 @@ jobs:
   frontend-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -174,17 +186,18 @@ jobs:
           echo "## Frontend SPA coverage" >> "$GITHUB_STEP_SUMMARY"
           cat frontend-coverage-results.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Post frontend coverage as PR comment
-        if: github.event_name == 'pull_request'
-        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
+      - name: Upload frontend coverage comment input
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          message-id: frontend-coverage
-          message-path: frontend-coverage-results.md
-          repo-token: ${{ github.token }}
+          name: coverage-comment-frontend
+          path: frontend-coverage-results.md
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload frontend coverage HTML
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: frontend-coverage-html
           path: frontend/coverage
@@ -200,10 +213,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -249,7 +264,9 @@ jobs:
   backend-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Rust stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -262,8 +279,16 @@ jobs:
           shared-key: "ci-build"
           cache-on-failure: true
 
+      - name: Verify this product checkout has no initialized DevOps submodule
+        run: |
+          test -d devops
+          entries=$(find devops -mindepth 1 -maxdepth 1 -print -quit)
+          test -z "$entries"
+          pin=$(git submodule status -- devops)
+          [[ "$pin" == -* ]]
+
       - name: Build workspace (release)
-        run: cargo build --workspace --release
+        run: cargo build --locked --workspace --release
 
   backend-images:
     runs-on: ubuntu-latest
@@ -278,8 +303,10 @@ jobs:
             component: cloud
             version: 0.2.3
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Extract a release-style build context under umask 077
         id: context
         env:
@@ -292,7 +319,7 @@ jobs:
           mkdir -p "$work/assets" "$context"
           : > "$work/release.token"
           chmod 600 "$work/release.token"
-          # Match scripts/coordinated-release.sh extraction so CI catches
+          # Match the pinned publisher extraction so CI catches
           # entrypoint permission regressions before publication.
           git archive HEAD | tar --same-permissions -x -C "$context"
           case "$MARREQ_BIN" in
@@ -300,12 +327,11 @@ jobs:
             marreq-cloud) inactive=marreq-server ;;
             *) exit 1 ;;
           esac
-          rm -rf -- "$context/$inactive/src" "$context/$inactive/Rocket.toml" \
-            "$context/tools/marreq-contracts/src"
+          rm -rf -- "$context/$inactive/src" "$context/$inactive/Rocket.toml"
           python3 scripts/test-release-build-context.py "$context" --workspace "$work"
           echo "path=$context" >> "$GITHUB_OUTPUT"
       - name: Build production backend image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ steps.context.outputs.path }}
           file: ${{ steps.context.outputs.path }}/docker/Dockerfile
@@ -347,10 +373,12 @@ jobs:
   mcp-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -381,7 +409,9 @@ jobs:
   compose-validation:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Ensure CI .env placeholder exists
         run: test -f .env || touch .env
@@ -454,14 +484,9 @@ jobs:
       # Do not fall back to an arbitrary developer DATABASE_URL (TRUNCATE is destructive).
       MARREQ_TEST_DATABASE_URL: postgres://rust:rust@127.0.0.1:5433/marreq
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          node-version: '22'
-          cache: npm
-      - name: Install pinned OpenAPI bundler
-        run: npm ci
-
+          persist-credentials: false
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
@@ -471,13 +496,14 @@ jobs:
       - name: Ensure CI .env placeholder exists
         run: test -f .env || touch .env
 
-      - name: Start database
-        run: docker compose -f docker/docker-compose.yml -f docker/docker-compose.ci.yml up -d db
-
-      - name: Wait for database to be healthy
-        env:
-          CI_COMPOSE_OVERRIDE_FILE: docker/docker-compose.ci.yml
-        run: .github/workflows/wait_for_db.sh
+      - name: Start database and wait for PostgreSQL health
+        run: |
+          compose=(docker compose -f docker/docker-compose.yml -f docker/docker-compose.ci.yml)
+          "${compose[@]}" up -d --wait --wait-timeout 90 db || {
+            status=$?
+            "${compose[@]}" logs --tail 50 db || true
+            exit "$status"
+          }
 
       - name: Set up Rust (stable + llvm-tools)
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -495,9 +521,6 @@ jobs:
         uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
         with:
           tool: cargo-llvm-cov
-
-      - name: Install pinned OpenAPI standards engine for workspace tests
-        run: scripts/install-oasdiff.sh
 
       - name: Install diesel CLI
         run: cargo install diesel_cli --no-default-features --features postgres
@@ -559,21 +582,76 @@ jobs:
       - name: Publish to Job Summary
         run: cat code-coverage-results.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Post coverage as PR comment
-        if: github.event_name == 'pull_request'
-        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
+      - name: Upload backend coverage comment input
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          message-id: backend-coverage
-          message-path: code-coverage-results.md
-          repo-token: ${{ github.token }}
+          name: coverage-comment-backend
+          path: code-coverage-results.md
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Coverage gate
         run: cargo cov report --fail-under-lines 70
 
       - name: Upload coverage HTML
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-html
           path: coverage_html
           retention-days: 7
+
+  coverage-comments:
+    if: >-
+      !cancelled() &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (needs.frontend-tests.result == 'success' || needs.test-and-coverage.result == 'success')
+    needs: [frontend-tests, test-and-coverage]
+    permissions:
+      actions: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download coverage Markdown
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: coverage-comment-*
+          path: coverage-comments
+          digest-mismatch: error
+      - name: Post frontend coverage as PR comment
+        if: hashFiles('coverage-comments/coverage-comment-frontend/frontend-coverage-results.md') != ''
+        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
+        with:
+          message-id: frontend-coverage
+          message-path: coverage-comments/coverage-comment-frontend/frontend-coverage-results.md
+          repo-token: ${{ github.token }}
+      - name: Post backend coverage as PR comment
+        if: hashFiles('coverage-comments/coverage-comment-backend/code-coverage-results.md') != ''
+        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
+        with:
+          message-id: backend-coverage
+          message-path: coverage-comments/coverage-comment-backend/code-coverage-results.md
+          repo-token: ${{ github.token }}
+
+  deployment-tooling:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check out the pinned toolbox for the offline deployment fixture
+        run: |
+          git submodule update --init -- devops
+          scripts/require-devops.sh "$PWD"
+      - name: Exercise the Marreq adapter with the real toolbox and fake infrastructure
+        env:
+          MARREQ_TEST_DEVOPS: ${{ github.workspace }}/devops
+        run: |
+          python3 scripts/test-deploy-release.py
+          bash devops/tests/operations.sh devops/scripts
+          bash devops/tests/storage.sh devops/scripts
+          python3 scripts/test-production-backup.py
+          bash scripts/test-provision-devops.sh

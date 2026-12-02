@@ -20,7 +20,7 @@ import unittest
 
 REPO = Path(__file__).resolve().parent.parent
 ENTRYPOINT = Path("docker/docker-entrypoint.sh")
-PUBLISHER = REPO / "scripts" / "coordinated-release.sh"
+PUBLISHER = REPO / "devops" / "scripts" / "coordinated-release.sh"
 
 
 def mode(path: Path) -> int:

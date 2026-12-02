@@ -14,12 +14,13 @@ authors = [
 [lib]
 
 [features]
+api-contract-tests = []
 default = []
 # Enable test helpers (swaps in DieselRepoMock for integration tests)
 test-helpers = []
 
 [dependencies]
-marreq-migrations = { path = "../tools/marreq-migrations" }
+marreq-migrations = { path = "../marreq-migrations" }
 anyhow = { workspace = true }
 argon2 = { workspace = true }
 base64 = { workspace = true }
@@ -59,7 +60,6 @@ flate2 = { workspace = true }
 tar = { workspace = true }
 
 [dev-dependencies]
-marreq-contracts = { path = "../tools/marreq-contracts" }
 # 0.10 is not released yet; its `sha2`/`rand_core` re-exports match rsa's own
 # digest and RNG trait versions.
 rsa = { version = "0.9", features = ["getrandom", "sha2"] }

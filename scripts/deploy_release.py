@@ -287,9 +287,8 @@ def verify_evidence_tools(evidence: Path) -> None:
     compatibility = evidence / "server-compatibility.json"
     run([str(scripts / "check-deployment-provenance"), "--manifest", str(provenance), "--mode", "validate"])
     # Compatibility verifier needs the Rust binary in CI/dev; on VPS prefer pre-validated assets.
-    if shutil.which("marreq-contracts") or (scripts.parent / "target/debug/marreq-contracts").is_file():
-        verify = scripts / "check-api-compatibility.sh"
-        run(["bash", str(verify), "--manifest", str(compatibility)])
+    if verifier := shutil.which("marreq-contracts"):
+        run([verifier, "verify", "--manifest", str(compatibility)])
     else:
         log("marreq-contracts unavailable on host; relying on retained release-gate compatibility assets")
 

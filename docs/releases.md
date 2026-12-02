@@ -46,18 +46,18 @@ inherits that image's deployment identity.
    together.
 
 ```sh
-cargo run --locked -p marreq-release -- sync
-cargo run --locked -p marreq-release -- check
-cargo run --locked -p marreq-release -- sync --check
-cargo run --locked -p marreq-release -- --format json check --base HEAD^1 --head HEAD
+scripts/prepare-devops-tools.sh release
+export PATH="$PWD/devops/target/debug:$PATH"
+marreq-release sync
+marreq-release check
+marreq-release sync --check
+marreq-release --format json check --base HEAD^1 --head HEAD
 ```
 
-Run the Rust CLI from a Git worktree using Cargo or build it with
-`cargo build --locked -p marreq-release` and invoke `target/debug/marreq-release`
-with the same arguments. `scripts/validate-release-versions` is a shell wrapper
-for existing callers. The validator and impact detector use Rust and Git.
-The existing deployment provenance checker consumes the two variant lockfiles
-attached to every coordinated release.
+Run from the Marreq checkout or pass `--repo /path/to/Marreq` to the external
+CLI. The preparation command builds the revision recorded by this checkout's
+DevOps gitlink. The deployment provenance checker consumes the two variant
+lockfiles attached to each coordinated release.
 
 Synchronization validates all inputs before staging atomic file replacements.
 It changes only mirrored version values and preserves formatting, dependency
@@ -140,11 +140,11 @@ git fetch origin main --tags
 git switch --detach origin/main
 candidate_sha=$(git rev-parse HEAD)
 product_tag=v0.2.1 # use the exact marreq.version from versions.toml
-cargo run --locked -p marreq-release -- check
-cargo run --locked -p marreq-release -- sync --check
-cargo run --locked -p marreq-release -- tag "$product_tag" --head "$candidate_sha"
+marreq-release check
+marreq-release sync --check
+marreq-release tag "$product_tag" --head "$candidate_sha"
 git tag -a "$product_tag" "$candidate_sha" -m "Marreq ${product_tag#v}"
-cargo run --locked -p marreq-release -- --format json release-base \
+marreq-release --format json release-base \
   --head "$candidate_sha" --tag "$product_tag"
 ```
 
@@ -153,7 +153,7 @@ prior GitHub Release's variant provenance and contract assets together into
 `prior/`. Run the same planner used by GitHub Actions.
 
 ```sh
-cargo run --locked -p marreq-release -- --format json release --publication \
+marreq-release --format json release --publication \
   --head "$candidate_sha" --tag "$product_tag" --previous "$previous_sha" \
   --server-provenance prior/server-provenance.json \
   --cloud-provenance prior/cloud-provenance.json
@@ -178,7 +178,7 @@ Create the annotated product tag locally as above. `release-base` reports the
 registry introduction commit as `previous` and a null prior tag.
 
 ```sh
-cargo run --locked -p marreq-release -- --format json release --publication \
+marreq-release --format json release --publication \
   --bootstrap-publication --head "$candidate_sha" --tag "$product_tag" \
   --previous "$previous_sha"
 ```
@@ -295,8 +295,8 @@ deployment schema.
 gh release download "$product_tag" --repo MarreqSW/Marreq --dir release-evidence
 jq '.components | map_values({version, source_sha, reference, action})' \
   release-evidence/release-manifest.json
-scripts/check-api-compatibility.sh --manifest release-evidence/server-compatibility.json
-scripts/check-api-compatibility.sh --manifest release-evidence/cloud-compatibility.json
+marreq-contracts verify --manifest release-evidence/server-compatibility.json
+marreq-contracts verify --manifest release-evidence/cloud-compatibility.json
 scripts/check-deployment-provenance --manifest release-evidence/cloud-provenance.json --mode validate
 ```
 
@@ -451,7 +451,7 @@ The provenance checker links the bytes and component, variant, version and
 source identity. The contract verifier checks compatibility.
 
 ```sh
-scripts/check-api-compatibility.sh --manifest deployment-contract.json
+marreq-contracts verify --manifest deployment-contract.json
 scripts/check-deployment-provenance --manifest deployment-provenance.json --mode validate
 scripts/check-deployment-provenance --manifest deployment-provenance.json --mode inspect --compose-project marreq
 ```
@@ -523,14 +523,14 @@ config stay validation-only because their production images exclude them.
 Run the Rust detector from a checkout of the candidate tooling with Git.
 
 ```sh
-cargo run --locked -p marreq-release -- impact --base "$published_source_sha" --head "$candidate_sha" --format json
+marreq-release impact --base "$published_source_sha" --head "$candidate_sha" --format json
 ```
 
-`scripts/detect-release-impact` delegates to the same command. The backend
-Docker build supplies a placeholder for the release tool so Cargo can resolve
-the locked workspace. Adding just that workspace member, its isolated lock
-entry and the exact Docker placeholder wiring has no artifact impact. Other
-manifest, lockfile and Docker changes are classified normally.
+The impact detector reads the candidate map and both Git trees. The map
+recognizes paths from older layouts for comparisons with previously published
+commits. A changed DevOps gitlink triggers validation of the tooling integration.
+Changes to the product dependency graph and Docker inputs are classified
+conservatively.
 
 Schema version 1 reports `base_sha`, `head_sha`, `artifacts`, `checks`,
 `infrastructure` and `unknown_inputs`. The three impact objects map affected
@@ -563,9 +563,9 @@ checks file modes across the candidate tree and on changed baseline paths,
 and classifies deleted paths. Only regular and executable files are supported. Historic paths can need explicit rules, as with the old single-file
 OpenAPI document.
 
-Run `cargo test --locked -p marreq-release` for the release CLI integration
+Run `(cd devops && cargo test --locked -p marreq-release)` for the release CLI integration
 tests. Run `python3 scripts/test-release-impact.py -v` for the existing
-impact CLI and shell wrapper regression tests in temporary repositories. The suite covers MCP-only, Server-only,
+impact integration tests in temporary repositories. The suite covers MCP-only, Server-only,
 shared core, validation-only contracts, unknown input failures, and
 different release baselines. The PR job compares the merge candidate with
 its first parent and attaches `release-impact.json` for inspection. Existing
@@ -581,12 +581,15 @@ component/version/source SHA and compatibility policy. Backend bundles contain
 verified producer operations for one variant; unknown unconsumed routes are not
 invented. Consumer export fails on any required unknown/unverified dependency.
 
-Export from the artifact's clean source commit:
+Prepare the pinned contract tools with `scripts/prepare-devops-tools.sh contracts`
+and add their binary directory and the oasdiff cache to `PATH` as shown in the
+[API contract guide](developer/http-api-contract.md#developer-commands). Export
+from the artifact's clean source commit:
 
 ```sh
-cargo run --locked -p marreq-contracts -- bundle --component backend --variant server --version 0.2.4 --output backend.json
-cargo run --locked -p marreq-contracts -- bundle --component frontend --version 0.2.1 --output frontend.json
-cargo run --locked -p marreq-contracts -- bundle --component mcp --version 0.3.0 --output mcp.json
+marreq-contracts bundle --component backend --variant server --version 0.2.4 --output backend.json
+marreq-contracts bundle --component frontend --version 0.2.1 --output frontend.json
+marreq-contracts bundle --component mcp --version 0.3.0 --output mcp.json
 ```
 
 Each command must run on **that component version's actual source**, not all on
@@ -612,9 +615,9 @@ and records both in the product manifest.
 ```
 
 ```sh
-cargo run --locked -p marreq-contracts -- verify --manifest deployment.json
+marreq-contracts verify --manifest deployment.json
 # Equivalent thin wrapper:
-scripts/check-api-compatibility.sh --manifest deployment.json
+marreq-contracts verify --manifest deployment.json
 ```
 
 For this backend-only update, retain the actual frontend 0.2.1 and MCP 0.3.0

@@ -1,124 +1,65 @@
 //! Bind the existing Rocket integration scenarios to the published wire contract.
 //! No separate response fixtures or route inventory are maintained here.
-use marreq_contracts::{contract, coverage};
-use rocket::fairing::{Fairing, Info, Kind};
 use rocket::local::asynchronous::Client;
-use rocket::{Build, Request, Response, Rocket};
-use serde_json::Value;
-use std::{io::Cursor, sync::OnceLock};
+use rocket::{Build, Rocket};
 
-fn spec() -> &'static Value {
-    static SPEC: OnceLock<Value> = OnceLock::new();
-    SPEC.get_or_init(|| {
-        marreq_contracts::source::load(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../docs/developer/openapi/root.yaml"),
-        )
-        .unwrap()
-    })
-}
+#[cfg(feature = "api-contract-tests")]
+#[path = "../../../tests/api-contract.rs"]
+mod verifier;
 
-fn operation(request: &Request<'_>) -> Option<Value> {
-    let mut matches: Vec<_> = contract::operations(spec(), None)
-        .unwrap()
-        .into_iter()
-        .filter(|(key, _)| {
-            key.method.eq_ignore_ascii_case(request.method().as_str()) && {
-                coverage::intersects(
-                    request.uri().path().as_str(),
-                    &coverage::route_pattern(&key.path),
-                )
-            }
-        })
-        .collect();
-    matches.sort_by_key(|(key, _)| key.path.matches('{').count());
-    matches
-        .into_iter()
-        .next()
-        .map(|(_, op)| op)
-        .filter(|op| op["x-marreq-unverified"] != true)
-}
-
+#[cfg(feature = "api-contract-tests")]
 struct WireContract;
 
+#[cfg(feature = "api-contract-tests")]
 #[rocket::async_trait]
-impl Fairing for WireContract {
-    fn info(&self) -> Info {
-        Info {
+impl rocket::fairing::Fairing for WireContract {
+    fn info(&self) -> rocket::fairing::Info {
+        rocket::fairing::Info {
             name: "Consumer wire contract assertions",
-            kind: Kind::Response,
+            kind: rocket::fairing::Kind::Response,
         }
     }
 
-    async fn on_response<'r>(&self, request: &'r Request<'_>, response: &mut Response<'r>) {
-        let Some(op) = operation(request) else {
-            return;
-        };
-        let status = response.status().code.to_string();
-        let definition = op["responses"]
-            .get(&status)
-            .or_else(|| op["responses"].get("default"))
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} {}: undocumented HTTP {status}",
-                    request.method(),
-                    request.uri()
-                )
-            });
-        let definition = definition["$ref"]
-            .as_str()
-            .map_or(definition, |r| spec().pointer(&r[1..]).unwrap());
-        let success = (200..300).contains(&response.status().code);
-        if success && let Some(headers) = definition["headers"].as_object() {
-            for (name, header) in headers {
-                if header["required"] == true {
-                    assert!(
-                        response.headers().contains(name),
-                        "{}: missing {name}",
-                        request.uri()
-                    );
-                }
-            }
-        }
-        let media = response.content_type().map(|t| t.media_type().to_string());
-        let declared = definition.get("content").and_then(Value::as_object);
-        if success && let Some(declared) = declared {
-            assert!(
-                media.as_ref().is_some_and(|m| declared.contains_key(m))
-                    || declared.contains_key("*/*"),
-                "{} {}: undocumented successful media {media:?}",
-                request.method(),
-                request.uri()
-            );
-        }
-        if media.as_deref() == Some("application/json")
-            && let Some(schema) = definition.pointer("/content/application~1json/schema")
-        {
+    async fn on_response<'r>(
+        &self,
+        request: &'r rocket::Request<'_>,
+        response: &mut rocket::Response<'r>,
+    ) {
+        let media_type = response.content_type().map(|value| value.to_string());
+        let body = if media_type.as_deref() == Some("application/json") {
             let bytes = response.body_mut().to_bytes().await.unwrap();
-            let value: Value = serde_json::from_slice(&bytes).unwrap();
-            contract::validate_instance(spec(), schema, &value).unwrap_or_else(|e| {
-                panic!(
-                    "{} {} HTTP {status}: {e:#}",
-                    request.method(),
-                    request.uri()
-                )
-            });
-            response.set_sized_body(bytes.len(), Cursor::new(bytes));
-        }
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            response.set_sized_body(bytes.len(), std::io::Cursor::new(bytes));
+            Some(text)
+        } else {
+            None
+        };
+        let input = serde_json::json!({
+            "method": request.method().as_str(),
+            "path": request.uri().path().as_str(),
+            "status": response.status().code,
+            "headers": response.headers().iter().map(|header| header.name().as_str().to_owned()).collect::<Vec<_>>(),
+            "media_type": media_type,
+            "body": body
+        });
+        verifier::run("verify-response", &[], Some(&input))
+            .unwrap_or_else(|error| panic!("{error}"));
     }
 }
 
 pub async fn tracked(rocket: Rocket<Build>) -> Result<Client, Box<rocket::Error>> {
-    Client::tracked(rocket.attach(WireContract))
-        .await
-        .map_err(Box::new)
+    #[cfg(feature = "api-contract-tests")]
+    let rocket = rocket.attach(WireContract);
+    Client::tracked(rocket).await.map_err(Box::new)
 }
 
+#[cfg(feature = "api-contract-tests")]
 #[rocket::get("/categories")]
-fn incompatible_response() -> rocket::serde::json::Json<Value> {
+fn incompatible_response() -> rocket::serde::json::Json<serde_json::Value> {
     rocket::serde::json::Json(serde_json::json!([{"title":"missing guaranteed fields"}]))
 }
 
+#[cfg(feature = "api-contract-tests")]
 #[rocket::async_test]
 #[should_panic(expected = "wire schema violation")]
 async fn response_assertions_reject_real_http_schema_drift() {

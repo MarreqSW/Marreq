@@ -1,8 +1,7 @@
 # Marreq CI/CD Workflows
 
 Marreq owns the workflows, triggers, artifact configuration and quality gates
-in this directory. Ordinary jobs run from a Marreq checkout. The advanced
-deployment fixture and protected deployment job explicitly obtain the optional
+in this directory. Ordinary jobs run from a Marreq checkout. Release, API contract and advanced deployment jobs explicitly obtain the optional
 DevOps toolbox at the committed gitlink.
 
 ## Table of Contents

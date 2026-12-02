@@ -13,6 +13,9 @@ authors = [
 name = "marreq-cloud"
 path = "src/main.rs"
 
+[features]
+api-contract-tests = []
+
 [dependencies]
 marreq-core = { path = "../marreq-core" }
 rocket = { workspace = true }
@@ -31,7 +34,6 @@ anyhow = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
-marreq-contracts = { path = "../tools/marreq-contracts" }
 marreq-core = { path = "../marreq-core", features = ["test-helpers"] }
 tokio = { workspace = true, features = ["rt"] }
 serde_json = { workspace = true }

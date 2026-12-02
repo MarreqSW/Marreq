@@ -202,7 +202,7 @@ there if you need core to call back into deployment-specific logic.
 
 ## CI and Docker
 
-- **GitHub Actions**: Marreq workflows build and test both backend variants and run product quality gates. The optional toolbox is used by the protected deployment and advanced fixture jobs.
+- **GitHub Actions**: Marreq workflows build and test both backend variants and run product quality gates. The release, API contract and advanced deployment jobs use the pinned DevOps toolbox.
   See the [workflow and pin guide](../../.github/workflows/README.md).
 - **Docker**: see [`docker/README.md`](../../docker/README.md). The common
   Dockerfile uses `MARREQ_BIN` to select Server or Cloud. The database migration

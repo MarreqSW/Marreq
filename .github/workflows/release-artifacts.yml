@@ -74,10 +74,8 @@ jobs:
         with:
           key: coordinated-release
           save-if: false
-      - name: Install pinned contract tooling
-        run: |
-          npm ci
-          scripts/install-oasdiff.sh
+      - name: Prepare the pinned release and contract tools
+        run: scripts/prepare-devops-tools.sh all
       - name: Format, lint and audit the exact release source
         run: |
           cargo fmt --all -- --check
@@ -87,6 +85,10 @@ jobs:
       - name: Test Rust, contract inventory and release invariants
         run: |
           cargo test --locked --workspace
+          export MARREQ_TEST_OPENAPI="$RUNNER_TEMP/marreq-openapi.json"
+          node devops/scripts/bundle-openapi.mjs > "$MARREQ_TEST_OPENAPI"
+          cargo test --locked -p marreq-cloud --features api-contract-tests --test api_contract_inventory
+          cargo test --locked -p marreq-core --features test-helpers,api-contract-tests --test it
           python3 scripts/test-release-impact.py
           python3 scripts/test-deployment-provenance.py
           python3 scripts/test-coordinated-release.py
@@ -95,8 +97,8 @@ jobs:
           python3 scripts/check-migration-policy.py
       - name: Check authoritative package versions
         run: |
-          cargo run --locked -p marreq-release -- check
-          cargo run --locked -p marreq-release -- sync --check
+          marreq-release check
+          marreq-release sync --check
 
   plan:
     needs: source
@@ -123,14 +125,13 @@ jobs:
           npm ci
           npm ci --prefix frontend
           npm ci --prefix mcp-server
-          scripts/install-oasdiff.sh
-          cargo build --locked -p marreq-release -p marreq-contracts
+          scripts/prepare-devops-tools.sh all
       - name: Plan publication and verify both selected artifact combinations
         env:
           GH_TOKEN: ${{ github.token }}
           MARREQ_BOOTSTRAP_TAG: ${{ vars.MARREQ_BOOTSTRAP_TAG }}
           RELEASE_WORK: ${{ runner.temp }}/release-validation
-        run: scripts/coordinated-release.sh plan
+        run: devops/scripts/coordinated-release.sh plan
       - name: Audit, test and build the consumers
         run: |
           for consumer in frontend mcp-server; do
@@ -139,10 +140,10 @@ jobs:
             npm run build --prefix "$consumer"
           done
           npx --no-install vitest run marreq-core/tests/js
-          node scripts/generate-api-types.mjs --check
+          node devops/scripts/generate-api-types.mjs --check
       - name: Validate the source contracts and exercise both backend variants over HTTP
         run: |
-          target/debug/marreq-contracts validate
+          marreq-contracts validate
           scripts/test-api-contracts.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: plan
@@ -174,8 +175,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
-      - name: Build the release asset assembler
-        run: cargo build --locked -p marreq-release
+      - name: Build the pinned release asset assembler
+        run: scripts/prepare-devops-tools.sh release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           artifact-ids: ${{ needs.plan.outputs.artifact_id }}
@@ -194,7 +195,7 @@ jobs:
           MARREQ_RELEASE_POLICY_TOKEN: ${{ secrets.MARREQ_RELEASE_POLICY_TOKEN }}
           MARREQ_SOURCE_TAG_TOKEN: ${{ secrets.MARREQ_SOURCE_TAG_TOKEN }}
           RELEASE_WORK: ${{ runner.temp }}/release-publication
-        run: scripts/coordinated-release.sh publish
+        run: devops/scripts/coordinated-release.sh publish
 
   deploy:
     needs: publish

@@ -5,7 +5,7 @@ use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use std::time::{Duration, Instant};
 
 pub mod recovery;
-pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../../marreq-core/migrations");
+pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../marreq-core/migrations");
 // Stable across images, hosts and application variants; scoped by PostgreSQL database.
 pub const LOCK: i64 = 0x4d4152524551;
 

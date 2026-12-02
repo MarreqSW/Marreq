@@ -18,7 +18,7 @@
       ]
     },
     {
-      "paths": ["marreq-cloud/tests/api_contract_inventory\\.rs"],
+      "paths": ["(?:marreq-cloud/tests/api_contract_inventory|marreq-core/tests/it/contract|tests/api-contract)\\.rs"],
       "checks": ["rust", "api_contracts"]
     },
     {
@@ -42,16 +42,16 @@
       "checks": ["api_contracts", "frontend"]
     },
     {
-      "paths": ["tools/marreq-migrations/released-migrations\\.json", "scripts/(check-migration-policy\\.py|test-migration-policy\\.py|test-db-backup\\.py|test-migration-image\\.sh|test-migrations\\.sh|smoke-restored-backend\\.py)"],
+      "paths": ["(?:tools/)?marreq-migrations/released-migrations\\.json", "scripts/(check-migration-policy\\.py|test-migration-policy\\.py|test-db-backup\\.py|test-migration-image\\.sh|test-migrations\\.sh|smoke-restored-backend\\.py)"],
       "checks": ["database_migrations"]
     },
     {
-      "paths": ["marreq-core/(migrations|scripts)/.+", "marreq-core/diesel\\.toml", "tools/marreq-migrations/(src/.+|build\\.rs)"],
+      "paths": ["marreq-core/(migrations|scripts)/.+", "marreq-core/diesel\\.toml", "(?:tools/)?marreq-migrations/(src/.+|build\\.rs)"],
       "artifacts": ["server", "cloud"],
       "checks": ["rust", "database_migrations"]
     },
     {
-      "paths": ["(marreq-(core|server|cloud)|tools/marreq-(contracts|migrations))/Cargo\\.toml", "Cargo\\.(toml|lock)"],
+      "paths": ["(marreq-(core|server|cloud|migrations)|tools/marreq-(contracts|migrations))/Cargo\\.toml", "Cargo\\.(toml|lock)"],
       "artifacts": ["server", "cloud"],
       "checks": ["rust", "api_contracts", "database_migrations"]
     },
@@ -126,7 +126,12 @@
       "checks": ["deployment"]
     },
     {
-      "paths": ["Makefile", "\\.gitmodules", "devops", "mcp-server/run\\.sh", "\\.github/workflows/marreq-ci\\.yml", "\\.github/workflows/wait_for_db\\.sh", "scripts/(detect-release-impact|release-impact-map\\.json|test-release-impact\\.py|test-workspace-command\\.sh)"],
+      "paths": ["\\.gitmodules", "devops", "scripts/prepare-devops-tools\\.sh"],
+      "checks": ["api_contracts", "deployment", "release_pipeline"],
+      "infrastructure": ["build_and_ci"]
+    },
+    {
+      "paths": ["Makefile", "mcp-server/run\\.sh", "\\.github/workflows/marreq-ci\\.yml", "\\.github/workflows/wait_for_db\\.sh", "scripts/(detect-release-impact|release-impact-map\\.json|test-release-impact\\.py|test-workspace-command\\.sh)"],
       "checks": ["release_pipeline"],
       "infrastructure": ["build_and_ci"]
     },

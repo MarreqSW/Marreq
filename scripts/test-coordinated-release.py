@@ -191,7 +191,7 @@ class Publication(unittest.TestCase):
         (scripts / "test-migration-image.sh").chmod(0o755)
         (scripts / "test-artifact-image.py").write_text("pass\n")
         self.env = {**os.environ, "PATH": f"{self.mocks}:{os.environ['PATH']}",
-                    "RELEASE_CLI": str(REPO / "target/debug/marreq-release"),
+                    "RELEASE_CLI": os.environ.get("RELEASE_CLI", "marreq-release"),
                     "GITHUB_REF_NAME": TAG, "RELEASE_HEAD": HEAD, "TAG_OBJECT": ANNOTATION,
                     "GITHUB_REPOSITORY": "MarreqSW/Marreq", "RELEASE_WORK": str(self.work),
                     "GITHUB_RUN_ID": "123", "GITHUB_ACTOR": "fixture",
@@ -233,7 +233,7 @@ class Publication(unittest.TestCase):
 
     def publish(self, expected=None, attempt=1, fault="", run_id="123"):
         result = subprocess.run(
-            [REPO / "scripts/coordinated-release.sh", "publish"], cwd=self.root, capture_output=True, text=True,
+            [REPO / "devops/scripts/coordinated-release.sh", "publish"], cwd=self.root, capture_output=True, text=True,
             env={**self.env, "GITHUB_RUN_ATTEMPT": str(attempt), "GITHUB_RUN_ID": run_id, "FIXTURE_FAULT": fault},
             timeout=60,
         )
@@ -317,5 +317,4 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--fixture":
         fixture_command(sys.argv[2], sys.argv[3:])
     else:
-        subprocess.run(["cargo", "build", "--locked", "-p", "marreq-release"], cwd=REPO, check=True)
         unittest.main()

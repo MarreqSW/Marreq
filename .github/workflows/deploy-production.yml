@@ -54,6 +54,8 @@ jobs:
   deploy:
     needs: authorize
     uses: ./.github/workflows/production-ssh.yml
+    secrets:
+      DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
     with:
       tag: ${{ needs.authorize.outputs.product_tag }}
       action: ${{ inputs.action }}

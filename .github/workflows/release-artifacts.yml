@@ -200,6 +200,8 @@ jobs:
   deploy:
     needs: publish
     uses: ./.github/workflows/production-ssh.yml
+    secrets:
+      DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
     with:
       tag: ${{ github.ref_name }}
       action: deploy

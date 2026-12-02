@@ -21,6 +21,7 @@ KEEP_DAILY="${MARREQ_BACKUP_KEEP_DAILY:-7}"
 KEEP_WEEKLY="${MARREQ_BACKUP_KEEP_WEEKLY:-4}"
 LOG_DIR="${MARREQ_BACKUP_LOG_DIR:-/home/marreq/backups/logs}"
 OFFSITE_CMD="${MARREQ_BACKUP_OFFSITE_CMD:-}"
+EXPECTED_CLUSTER="${MARREQ_EXPECTED_PG_CLUSTER_ID:-7690530505020129316}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLBOX=$("$SCRIPT_DIR/require-devops.sh" "$REPO_ROOT")
@@ -67,8 +68,7 @@ for file in "${COMPOSE_FILES[@]}"; do
   compose+=(-f "${file}")
 done
 
-DB_CID="$("${compose[@]}" ps -q db)"
-[[ -n "${DB_CID}" ]] || { echo "error: db container not running" >&2; exit 1; }
+DB_CID=$("$SCRIPT_DIR/resolve-postgres.sh" "$EXPECTED_CLUSTER" "$COMPOSE_PROJECT" "${COMPOSE_FILES[@]}")
 
 mkdir -p "${STAGING}/postgres" "${STAGING}/attachments"
 chmod 700 "${STAGING}" "${STAGING}/postgres" "${STAGING}/attachments"
@@ -76,17 +76,18 @@ chmod 700 "${STAGING}" "${STAGING}/postgres" "${STAGING}/attachments"
 echo "dumping database marreq"
 docker exec "${DB_CID}" pg_dump -U rust -d marreq --no-password --format=custom --compress=9 \
   > "${STAGING}/postgres/marreq.dump"
-echo "dumping database umami"
-docker exec "${DB_CID}" pg_dump -U rust -d umami --no-password --format=custom --compress=9 \
-  > "${STAGING}/postgres/umami.dump" || {
-    echo "warning: umami dump failed; checking whether database exists"
-    if docker exec "${DB_CID}" psql -U rust -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='umami'" | grep -q 1; then
-      echo "error: umami database exists but dump failed" >&2
-      exit 1
-    fi
-    echo "umami database absent; continuing"
-    rm -f "${STAGING}/postgres/umami.dump"
-  }
+databases='["marreq","globals"]'
+umami=$(docker exec "$DB_CID" psql -X -U rust -d postgres --no-password -v ON_ERROR_STOP=1   -Atc "SELECT EXISTS (SELECT FROM pg_database WHERE datname = 'umami');") ||
+  { echo "error: could not query whether database umami exists" >&2; exit 1; }
+case "$umami" in
+  t)
+    echo "dumping database umami"
+    docker exec "$DB_CID" pg_dump -U rust -d umami --no-password --format=custom --compress=9       > "${STAGING}/postgres/umami.dump"
+    databases='["marreq","umami","globals"]'
+    ;;
+  f) echo "umami database absent; continuing" ;;
+  *) echo "error: could not determine whether database umami exists" >&2; exit 1 ;;
+esac
 echo "dumping PostgreSQL globals"
 docker exec "${DB_CID}" pg_dumpall -U rust --globals-only --no-password \
   > "${STAGING}/postgres/globals.sql"
@@ -133,7 +134,7 @@ cat > "${STAGING}/backup-meta.json" <<EOF
   "created_at": "$(date --iso-8601=seconds)",
   "host": "$(hostname -f 2>/dev/null || hostname)",
   "compose_project": "${COMPOSE_PROJECT}",
-  "databases": ["marreq", "umami", "globals"]
+  "databases": ${databases}
 }
 EOF
 
@@ -141,14 +142,26 @@ EOF
 STAGING=""
 echo "published ${FINAL}"
 
-"$TOOLBOX/backup-retention.sh" prune "$BACKUP_ROOT" daily- "$KEEP_DAILY" "$KEEP_WEEKLY" backup-meta.json
-
 if [[ -n "${OFFSITE_CMD}" ]]; then
   echo "running configured off-site backup command"
   # Intentionally opaque: operator supplies a local wrapper; credentials stay off-repo.
   bash -c "${OFFSITE_CMD}" -- "${FINAL}"
 else
   echo "off-site backup not configured (set MARREQ_BACKUP_OFFSITE_CMD); local retention only"
+fi
+
+prune_marker="$BACKUP_ROOT/.last-successful-prune"
+last_prune=0
+if [[ -e "$prune_marker" || -L "$prune_marker" ]]; then
+  [[ -f "$prune_marker" && ! -L "$prune_marker" && -O "$prune_marker" ]] ||
+    { echo "error: invalid cleanup marker" >&2; exit 1; }
+  last_prune=$(<"$prune_marker")
+  [[ "$last_prune" =~ ^(0|[1-9][0-9]{0,11})$ ]] ||
+    { echo "error: invalid cleanup timestamp" >&2; exit 1; }
+fi
+if (( $(date +%s) - last_prune >= 7 * 86400 )); then
+  "$TOOLBOX/backup-retention.sh" prune "$BACKUP_ROOT" daily- "$KEEP_DAILY" "$KEEP_WEEKLY" backup-meta.json
+  date +%s | "$TOOLBOX/publish-file.sh" "$(realpath -- "$prune_marker")" 0600
 fi
 
 echo "backup OK ${FINAL}"

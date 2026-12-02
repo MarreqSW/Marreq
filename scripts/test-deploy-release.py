@@ -231,10 +231,13 @@ class DeployReleaseTests(unittest.TestCase):
         manifest = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
         with mock.patch.object(deploy, "changed_services", return_value=[]), mock.patch.object(
             deploy, "verify_runtime", side_effect=deploy.DeployError("runtime drift"),
+        ), mock.patch.object(deploy, "compose_deployment", return_value="reconciled") as applied, mock.patch.object(
+            deploy, "verify_persistence"
         ), mock.patch.object(deploy, "record_installed") as recorded, self.assertRaisesRegex(
             deploy.DeployError, "runtime drift",
         ):
             deploy.deploy_from_manifest(ctx, manifest)
+        applied.assert_called_once_with(ctx, manifest, "apply", [], {"services": {}})
         recorded.assert_not_called()
 
     def test_only_backend_update_requires_schema_gate(self):
@@ -300,7 +303,7 @@ class DeployReleaseTests(unittest.TestCase):
 
     def test_incorrect_postgres_cluster(self):
         ctx = self.ctx()
-        with mock.patch.object(deploy, "postgres_cluster_id", return_value="1"), self.assertRaisesRegex(
+        with mock.patch.object(deploy, "postgres_container", side_effect=deploy.DeployError("cluster identity mismatch")), self.assertRaisesRegex(
             deploy.DeployError, "cluster identity mismatch"
         ):
             deploy.verify_persistence(ctx)
@@ -342,10 +345,38 @@ class DeployReleaseTests(unittest.TestCase):
         write_json(ctx.previous_dir / "installed-state.json", {"product_tag": "v0.2.0"})
         write_json(ctx.current_dir / "installed-state.json", {"product_tag": "v0.2.0"})
         retained = ctx.previous_dir / "docker-compose.release.yml"
-        retained.write_text("verified")
+        write_json(retained, {"services": {"frontend": {"image": "verified"}}})
         write_json(ctx.compose_files[-1], {"services": {"frontend": {"image": "candidate"}}})
         deploy.retain_previous(ctx)
-        self.assertEqual(retained.read_text(), "verified")
+        self.assertEqual(json.loads(retained.read_text())["services"]["frontend"]["image"], "verified")
+        self.assertFalse((ctx.previous_dir / "rollback.json").exists())
+
+    @unittest.skipUnless(os.environ.get("MARREQ_TEST_DEVOPS"), "requires the explicit DevOps fixture")
+    def test_rollback_after_override_publication(self):
+        ctx = self.ctx(tag="v0.2.2")
+        ctx.toolbox = Path(os.environ["MARREQ_TEST_DEVOPS"]) / "scripts"
+        old = deploy.validate_manifest(self.repo / "releases" / "v0.2.1")
+        verified_override = {"services": {"frontend": {"init": True}}}
+        write_json(ctx.compose_files[-1], verified_override)
+        ctx.tag = "v0.2.1"
+        deploy.record_installed(ctx, old, [])
+        ctx.tag = "v0.2.2"
+        deploy.retain_previous(ctx)
+        snapshot = ctx.previous_dir / "rollback.json"
+        previous = snapshot.read_bytes()
+        write_json(ctx.compose_files[-1], {"services": {"frontend": {"image": "candidate"}}})
+        deploy.retain_previous(ctx)
+        self.assertEqual(snapshot.read_bytes(), previous)
+        ctx.rollback = True
+        with mock.patch.object(deploy, "verify_persistence"), mock.patch.object(
+            deploy, "migration_pending", return_value=False
+        ) as gate, mock.patch.object(deploy, "changed_services", return_value=[]), mock.patch.object(
+            deploy, "compose_deployment", return_value="reconciled"
+        ) as applied, mock.patch.object(deploy, "verify_runtime"):
+            self.assertEqual(deploy.rollback(ctx), 0)
+        gate.assert_called_once()
+        applied.assert_called_once_with(ctx, old, "apply", [], verified_override)
+
 
     def test_safe_rollback_requires_previous(self):
         ctx = self.ctx(rollback=True)

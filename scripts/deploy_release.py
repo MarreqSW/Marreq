@@ -14,12 +14,17 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+from contextvars import ContextVar
 from pathlib import Path
+
+DEPLOY_SECONDS = 1500
+DEADLINE: ContextVar[float | None] = ContextVar("deployment_deadline", default=None)
 
 PRODUCT_TAG = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 DIGEST = re.compile(r"^sha256:(?!0{64}$)[0-9a-f]{64}$")
@@ -80,18 +85,54 @@ class DeployContext:
         self.tag = args.tag
 
 
+def time_left() -> float:
+    deadline = DEADLINE.get()
+    remaining = DEPLOY_SECONDS if deadline is None else deadline - time.monotonic()
+    if remaining <= 0:
+        raise DeployError("deployment time budget exhausted")
+    return remaining
+
+
+def signal_group(process: subprocess.Popen, sig: int) -> None:
+    try:
+        os.killpg(process.pid, sig)
+    except ProcessLookupError:
+        pass
+
+
+def stop_child(process: subprocess.Popen) -> None:
+    signal_group(process, signal.SIGTERM)
+    try:
+        process.communicate(timeout=7)
+    except subprocess.TimeoutExpired:
+        signal_group(process, signal.SIGKILL)
+        # A detached descendant may keep a pipe open. Reap the supervised
+        # process without waiting indefinitely for that pipe to reach EOF.
+        process.wait()
+    finally:
+        signal_group(process, signal.SIGKILL)
+
+
 def run(cmd: list[str], *, check: bool = True, capture: bool = True, env: dict | None = None,
         input_text: str | None = None, timeout: int | None = 120, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    result = subprocess.run(
+    remaining = time_left()
+    limit = remaining if timeout is None else min(timeout, remaining)
+    with subprocess.Popen(
         cmd,
-        check=False,
-        capture_output=capture,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture else None,
+        stdin=subprocess.PIPE if input_text is not None else None,
         text=True,
         env=env or os.environ.copy(),
-        input=input_text,
-        timeout=timeout,
         cwd=cwd,
-    )
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(input_text, timeout=limit)
+        except BaseException:
+            stop_child(process)
+            raise
+        result = subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
     if check and result.returncode != 0:
         stderr = (result.stderr or "").strip()
         stdout = (result.stdout or "").strip()
@@ -128,7 +169,7 @@ def acquire_lock(ctx: DeployContext) -> None:
         require(stat.S_ISREG(os.fstat(fd).st_mode), "operation lock must be a regular file")
         result = subprocess.run(
             [str(ctx.toolbox / "operation-lock.sh"), "--fd", str(fd)],
-            check=False, pass_fds=(fd,), capture_output=True, timeout=5,
+            check=False, pass_fds=(fd,), capture_output=True, timeout=min(5, time_left()),
         )
         require(result.returncode == 0, f"could not acquire operations lock {ctx.lock_path}")
     except BaseException:
@@ -293,39 +334,22 @@ def verify_evidence_tools(evidence: Path) -> None:
         log("marreq-contracts unavailable on host; relying on retained release-gate compatibility assets")
 
 
-def postgres_cluster_id(ctx: DeployContext) -> str:
-    result = run(
-        [
-            "docker",
-            "exec",
-            f"{ctx.project}-db-1",
-            "psql",
-            "-U",
-            "rust",
-            "-d",
-            "postgres",
-            "-Atc",
-            "SELECT system_identifier FROM pg_control_system();",
-        ]
-    )
-    value = result.stdout.strip()
-    require(value.isdigit(), f"unexpected PostgreSQL cluster identity: {value!r}")
-    return value
+def postgres_container(ctx: DeployContext) -> str:
+    helper = Path(__file__).resolve().with_name("resolve-postgres.sh")
+    files = [str(file) for file in ctx.compose_files if file.exists()]
+    result = run([str(helper), ctx.expected_cluster, ctx.project, *files])
+    return result.stdout.strip()
 
 
 def verify_persistence(ctx: DeployContext) -> None:
-    cluster = postgres_cluster_id(ctx)
-    require(
-        cluster == ctx.expected_cluster,
-        f"PostgreSQL cluster identity mismatch: observed {cluster}, expected {ctx.expected_cluster}",
-    )
+    database = postgres_container(ctx)
     inspect = run(
         [
             "docker",
             "inspect",
             "--format",
             "{{json .Mounts}}",
-            f"{ctx.project}-db-1",
+            database,
         ]
     )
     mounts = json.loads(inspect.stdout)
@@ -360,8 +384,11 @@ def compose_deployment(ctx: DeployContext, manifest: dict, operation: str,
         service: manifest["components"][component]["reference"]
         for component, service in COMPONENT_SERVICES.items()
     }
+    remaining = int(time_left()) - 8
+    require(remaining > 0, "deployment time budget exhausted before Compose")
     request = {
         "project": ctx.project,
+        "timeout_seconds": remaining,
         "compose_files": [str(path) for path in ctx.compose_files],
         "services": [{"name": service, "image": references[service]} for service in SERVICE_ORDER],
     }
@@ -369,7 +396,7 @@ def compose_deployment(ctx: DeployContext, manifest: dict, operation: str,
         request.update(expected=changed, override=override)
     return run(
         [str(ctx.toolbox / "compose-deploy.sh"), operation],
-        input_text=json.dumps(request), cwd=ctx.repo, timeout=2800 if operation == "apply" else 300,
+        input_text=json.dumps(request), cwd=ctx.repo, timeout=None,
     ).stdout.strip()
 
 
@@ -406,25 +433,42 @@ def load_existing_release_override(path: Path) -> dict:
     return data
 
 
+def rollback_snapshot(ctx: DeployContext) -> tuple[dict, dict] | None:
+    snapshot = ctx.previous_dir / "rollback.json"
+    if snapshot.is_file():
+        bundle = load_json(snapshot)
+        state, override = bundle.get("installed_state"), bundle.get("override")
+        require(isinstance(state, dict) and isinstance(override, dict), "invalid retained rollback snapshot")
+        return state, override
+    legacy_state = ctx.previous_dir / "installed-state.json"
+    legacy_override = ctx.previous_dir / "docker-compose.release.yml"
+    if legacy_state.is_file() and legacy_override.is_file():
+        return load_json(legacy_state), load_existing_release_override(legacy_override)
+    return None
+
+
+def state_identity(state: dict) -> tuple:
+    components = state.get("components", {})
+    return (
+        state.get("product_tag"), state.get("source_sha"),
+        tuple(components.get(component, {}).get("reference") for component in COMPONENT_SERVICES),
+    )
+
+
 def retain_previous(ctx: DeployContext) -> None:
-    if ctx.dry_run:
+    state = read_installed_state(ctx)
+    if state is None:
         return
-    installed = installed_state_path(ctx)
-    retained = ctx.previous_dir / "installed-state.json"
-    # A retry after a partial update must keep the last verified rollback target.
-    if installed.is_file() and retained.is_file() and load_json(installed) == load_json(retained):
+    retained = rollback_snapshot(ctx)
+    if retained is not None and state_identity(state) == state_identity(retained[0]):
         return
+    override = load_existing_release_override(ctx.compose_files[-1])
     ctx.previous_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
     os.chmod(ctx.previous_dir, 0o700)
-    current_override = ctx.compose_files[2]
-    if current_override.is_file():
-        shutil.copy2(current_override, ctx.previous_dir / "docker-compose.release.yml")
-    state = installed_state_path(ctx)
-    if state.is_file():
-        shutil.copy2(state, ctx.previous_dir / "installed-state.json")
-    current_evidence = ctx.current_dir / "release-manifest.json"
-    if current_evidence.is_file():
-        shutil.copy2(current_evidence, ctx.previous_dir / "release-manifest.json")
+    run(
+        [str(ctx.toolbox / "publish-file.sh"), str(ctx.previous_dir / "rollback.json"), "0600"],
+        input_text=json.dumps({"installed_state": state, "override": override}, sort_keys=True) + "\n",
+    )
 
 
 def record_installed(ctx: DeployContext, manifest: dict, changed: list[str]) -> None:
@@ -599,7 +643,7 @@ def verify_runtime(ctx: DeployContext, manifest: dict, services: list[str]) -> N
 
 
 def deploy_from_manifest(ctx: DeployContext, manifest: dict,
-                         rollback_override: Path | None = None) -> int:
+                         rollback_override: dict | None = None) -> int:
     changed = changed_services(ctx, manifest)
     if ctx.dry_run:
         operation = "roll back" if ctx.rollback else "deploy"
@@ -608,21 +652,26 @@ def deploy_from_manifest(ctx: DeployContext, manifest: dict,
             log("dry-run: candidate schema compatibility is unverified and must pass before apply")
         return 0
 
-    if changed:
-        if not ctx.rollback and "marreq-server" in changed and migration_pending(ctx, manifest):
-            raise DeployError(
-                "pending database migrations detected. Automatic apply is disabled. "
-                "Stop writers, create a coherent recovery bundle, rehearse restore, "
-                "apply migrations with docker-compose.migrate.yml, then re-run this deploy."
-            )
-        override = load_existing_release_override(rollback_override or ctx.compose_files[-1])
-        if not ctx.rollback:
+    if not ctx.rollback and "marreq-server" in changed and migration_pending(ctx, manifest):
+        raise DeployError(
+            "pending database migrations detected. Automatic apply is disabled. "
+            "Stop writers, create a coherent recovery bundle, rehearse restore, "
+            "apply migrations with docker-compose.migrate.yml, then re-run this deploy."
+        )
+    override = rollback_override if rollback_override is not None else load_existing_release_override(ctx.compose_files[-1])
+    if not ctx.rollback:
+        installed = read_installed_state(ctx)
+        target = {
+            "product_tag": ctx.tag,
+            "source_sha": manifest["product"]["source_sha"],
+            "components": manifest["components"],
+        }
+        if installed is not None and state_identity(installed) != state_identity(target):
             retain_previous(ctx)
-        log(compose_deployment(ctx, manifest, "apply", changed, override))
-        verify_persistence(ctx)
-    else:
-        log(f"installed state already matches {ctx.tag}; no-op")
+    log(compose_deployment(ctx, manifest, "apply", changed, override))
+    verify_persistence(ctx)
     verify_runtime(ctx, manifest, changed)
+    time_left()
     record_installed(ctx, manifest, changed)
     if changed:
         log(f"deployed {ctx.tag}; updated services: {', '.join(changed)}")
@@ -630,11 +679,9 @@ def deploy_from_manifest(ctx: DeployContext, manifest: dict,
 
 
 def rollback(ctx: DeployContext) -> int:
-    previous_override = ctx.previous_dir / "docker-compose.release.yml"
-    previous_state = ctx.previous_dir / "installed-state.json"
-    require(previous_override.is_file(), "no retained previous release override")
-    require(previous_state.is_file(), "no retained previous installed-state")
-    state = load_json(previous_state)
+    retained = rollback_snapshot(ctx)
+    require(retained is not None, "no retained previous release override and state")
+    state, previous_override = retained
     previous_tag = state.get("product_tag")
     require(isinstance(previous_tag, str), "previous installed-state missing product_tag")
     validate_tag(previous_tag)
@@ -692,8 +739,18 @@ def execute(ctx: DeployContext) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    ctx = DeployContext(args)
+    token = DEADLINE.set(time.monotonic() + DEPLOY_SECONDS)
+    ctx = None
+
+    def interrupt(signum, _frame):
+        for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_IGN)
+        raise DeployError(f"deployment interrupted by signal {signum}")
+
+    handlers = {sig: signal.signal(sig, interrupt)
+                for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
     try:
+        ctx = DeployContext(args)
         validate_tag(ctx.tag)
         path = run([str(Path(__file__).resolve().parent / "require-devops.sh"), str(ctx.repo)])
         ctx.toolbox = Path(path.stdout.strip())
@@ -707,7 +764,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     finally:
-        release_lock(ctx)
+        if ctx is not None:
+            release_lock(ctx)
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+        DEADLINE.reset(token)
 
 
 if __name__ == "__main__":

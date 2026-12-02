@@ -653,4 +653,5 @@ jobs:
           python3 scripts/test-deploy-release.py
           bash devops/tests/operations.sh devops/scripts
           bash devops/tests/storage.sh devops/scripts
+          python3 scripts/test-production-backup.py
           bash scripts/test-provision-devops.sh

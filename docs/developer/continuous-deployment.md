@@ -196,8 +196,9 @@ Compose layout, PostgreSQL identity, attachment mount and disk space. It
 supplies the service order, absolute Compose paths and digest references to
 DevOps. DevOps compares the running containers, validates the proposed
 override, pulls changed digests, writes the override atomically, then updates
-and verifies services in sequence. The product adapter checks runtime build
-identity and persistence before recording installed state. PostgreSQL, Adminer
+and verifies services in sequence. An empty plan still reconciles the override
+without recreating containers. Marreq checks runtime identity and persistence
+before recording installed state. PostgreSQL, Adminer
 and Umami are outside this service list.
 
 Dry run inspects running services and reports the planned changes. Uncached
@@ -208,10 +209,18 @@ as unverified. Apply enforces the schema gate before any application update.
 
 Changed services are updated with `--no-deps --no-build --pull never --wait`.
 Installed state is retained under `releases/current/` and the last verified
-rollback target under `releases/previous/`. When an update fails partway, the
-tool reports the failed service and which services it verified. Follow the
-runbook to review state and re-run the plan. A retry keeps the previously
-verified rollback target.
+rollback target under `releases/previous/rollback.json`. The latter atomically
+stores the installed state and its override, and both files from earlier
+installations are accepted as a fallback. A retry keeps the last verified
+rollback target. A failed operation leaves the desired override available for
+diagnosis if it was already published. Check the reported phase, service and
+verified services, then re-plan before retrying or rolling back.
+
+The VPS shares a 25-minute budget across validation, plan, application and
+postflight. The protected runner bounds the SSH session to 27 minutes inside
+its 30-minute job. Interruption stops the active Compose client while the
+host holds the operations lock. A request accepted by Docker before the
+interruption may have changed runtime state. Re-plan to observe what finished.
 
 ### Migrations
 
@@ -264,8 +273,10 @@ approval before any data-loss recovery.
 
 Routine online backups use
 [`scripts/marreq-production-backup.sh`](../../scripts/marreq-production-backup.sh).
-Marreq selects databases, attachments, timing and retention. The pinned toolbox
-holds the shared lock and checksums and publishes the completed snapshot.
+Marreq selects the single running Compose database and checks its system
+identifier against `MARREQ_EXPECTED_PG_CLUSTER_ID` before any dump. Marreq
+selects databases, attachments, timing and retention. The pinned toolbox holds
+the shared lock and checksums and publishes the completed snapshot.
 Provision the toolbox before updating a checkout consumed by an existing timer.
 
 Install on the VPS:
@@ -283,9 +294,15 @@ Defaults:
 | Contents | `marreq` + `umami` dumps, PostgreSQL globals, attachments |
 | Checksums | SHA-256 generated and verified before publish |
 | Lock | `/home/marreq/.marreq-operations.lock` |
-| Retention | 7 daily + 4 weekly |
+| Retention | 7 verified daily + 4 verified weekly |
+| Cleanup | Every seven days after a successful backup and any configured off-site transfer |
 
-These online backups are **not** coherent pre-migration recovery bundles.
+The last successful cleanup is recorded in `.last-successful-prune` under the
+private backup root. A failed cleanup is retried after the next successful
+backup. Corrupt snapshots are reported and preserved for investigation. If the
+verified copies cannot fill both quotas, cleanup skips deletion.
+
+Ordinary deploys use the daily backup policy.
 Application writes may continue during dump/copy. For schema releases, stop
 writers and use `marreq-backup`.
 

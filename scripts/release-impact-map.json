@@ -117,7 +117,7 @@
       "infrastructure": ["deployment"]
     },
     {
-      "paths": ["scripts/((require-devops|devops-toolbox|provision-devops|test-provision-devops)\\.sh|check-deployment-provenance|record-published-artifact|test-deployment-provenance\\.py|test-artifact-image\\.py|deploy-release\\.sh|deploy_release\\.py|production-deploy-entry\\.sh|marreq-production-backup\\.sh|install-production-backup\\.sh|install-production-cd\\.sh|test-deploy-release\\.py)"],
+      "paths": ["scripts/((require-devops|devops-toolbox|provision-devops|test-provision-devops)\\.sh|check-deployment-provenance|record-published-artifact|test-deployment-provenance\\.py|test-artifact-image\\.py|deploy-release\\.sh|deploy_release\\.py|production-deploy-entry\\.sh|marreq-production-backup\\.sh|install-production-backup\\.sh|install-production-cd\\.sh|test-deploy-release\\.py|test-production-backup\\.py|resolve-postgres\\.sh)"],
       "checks": ["deployment", "release_pipeline"],
       "infrastructure": ["release", "deployment"]
     },

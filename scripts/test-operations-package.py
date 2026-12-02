@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
 
 

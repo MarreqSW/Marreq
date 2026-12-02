@@ -752,8 +752,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ctx = DeployContext(args)
         validate_tag(ctx.tag)
-        path = run([str(Path(__file__).resolve().parent / "require-devops.sh"), str(ctx.repo)])
-        ctx.toolbox = Path(path.stdout.strip())
+        packaged_toolbox = os.environ.get("MARREQ_VERIFIED_TOOLBOX")
+        if packaged_toolbox:
+            ctx.toolbox = Path(packaged_toolbox)
+            require(ctx.toolbox.is_absolute(), "verified toolbox path must be absolute")
+        else:
+            path = run([str(Path(__file__).resolve().parent / "require-devops.sh"), str(ctx.repo)])
+            ctx.toolbox = Path(path.stdout.strip())
         if ctx.dry_run:
             with tempfile.TemporaryDirectory(prefix="marreq-deploy-plan-") as work:
                 ctx.scratch = Path(work)

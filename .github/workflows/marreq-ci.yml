@@ -655,3 +655,4 @@ jobs:
           bash devops/tests/storage.sh devops/scripts
           python3 scripts/test-production-backup.py
           bash scripts/test-provision-devops.sh
+          python3 scripts/test-operations-package.py

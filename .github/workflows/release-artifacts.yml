@@ -132,6 +132,8 @@ jobs:
           MARREQ_BOOTSTRAP_TAG: ${{ vars.MARREQ_BOOTSTRAP_TAG }}
           RELEASE_WORK: ${{ runner.temp }}/release-validation
         run: devops/scripts/coordinated-release.sh plan
+      - name: Package the pinned host operations scripts
+        run: python3 scripts/build-operations-package.py "$RUNNER_TEMP/release-validation/assets/marreq-operations.tar.gz"
       - name: Audit, test and build the consumers
         run: |
           for consumer in frontend mcp-server; do
@@ -153,6 +155,7 @@ jobs:
             ${{ runner.temp }}/release-validation/plan.json
             ${{ runner.temp }}/release-validation/notes.md
             ${{ runner.temp }}/release-validation/assets/*.json
+            ${{ runner.temp }}/release-validation/assets/marreq-operations.tar.gz
           if-no-files-found: error
 
   publish:
@@ -195,6 +198,7 @@ jobs:
           MARREQ_RELEASE_POLICY_TOKEN: ${{ secrets.MARREQ_RELEASE_POLICY_TOKEN }}
           MARREQ_SOURCE_TAG_TOKEN: ${{ secrets.MARREQ_SOURCE_TAG_TOKEN }}
           RELEASE_WORK: ${{ runner.temp }}/release-publication
+          MARREQ_OPERATIONS_BUNDLE: "true"
         run: devops/scripts/coordinated-release.sh publish
 
   deploy:

@@ -46,6 +46,26 @@ describe('Project Selector', () => {
     );
   });
 
+  it.each(['//example.invalid', 'beta/%2fproject-2', 'beta/%252fproject-2', '../project-2'])(
+    'rejects malformed option slug %s',
+    (slug) => {
+      document.cookie = 'selected_project_id=1; path=/';
+      document.body.innerHTML = `
+        <select id="project-selector">
+          <option value="1" data-project-slug="alpha/project-1">Project 1</option>
+          <option value="2">Project 2</option>
+        </select>`;
+      const selector = document.getElementById('project-selector');
+      selector.options[1].dataset.projectSlug = slug;
+      initProjectSelector();
+
+      selector.value = '2';
+      selector.dispatchEvent(new Event('change'));
+      expect(window.location.assign).not.toHaveBeenCalled();
+      expect(document.cookie).toContain('selected_project_id=1');
+    },
+  );
+
   it('should set cookie on change', () => {
     document.body.innerHTML = `
       <select id="project-selector">

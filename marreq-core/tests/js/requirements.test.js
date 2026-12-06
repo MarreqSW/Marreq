@@ -337,20 +337,27 @@ describe('Requirements List Page', () => {
         </table>
         <input type="search" id="requirementsSearch" />
         <form id="requirementsFilterForm">
-          <select name="status_filter" data-filter-control="status" data-filter-label="Status">
+          <select name="category_filter" data-filter-control="category">
             <option value="">All</option>
-            <option value="1" selected>Draft</option>
+            <option value="1" selected></option>
           </select>
           <button type="button" data-action="clear-filters">Clear</button>
         </form>
         <div id="requirementsFilterChips"></div>
       `;
 
+      const control = document.querySelector('[name="category_filter"]');
+      const category = '<em data-probe>Category & label</em>';
+      const label = '<strong data-probe>Filter</strong>';
+      control.options[1].textContent = category;
+      control.dataset.filterLabel = label;
       init();
 
       const chipsContainer = document.getElementById('requirementsFilterChips');
       expect(chipsContainer.children.length).toBeGreaterThan(0);
       expect(chipsContainer.hidden).toBe(false);
+      expect(chipsContainer.textContent).toContain(`${label}: ${category}`);
+      expect(chipsContainer.querySelector('[data-probe]')).toBeNull();
     });
 
     it('should clear all filters when clicking clear button', () => {

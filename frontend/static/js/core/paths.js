@@ -97,3 +97,37 @@ export function parseProjectWorkspaceUrl(pathname) {
   }
   return null;
 }
+
+/** Match the slug alphabet used by the backend, including historical truncated slugs. */
+export function isProjectSlug(slug) {
+  return typeof slug === 'string' &&
+    /^[a-z0-9][a-z0-9-]{0,254}$/.test(slug) &&
+    !SPA_RESERVED_FIRST_SEGMENTS.has(slug);
+}
+
+/** Resource and project API IDs are positive PostgreSQL integers. */
+export function isResourceId(id) {
+  return (typeof id === 'string' || typeof id === 'number') &&
+    /^[1-9][0-9]{0,9}$/.test(String(id)) &&
+    Number(id) <= 2147483647;
+}
+
+export function projectResourcePath(project, resource, id, action = 'show') {
+  const slug = typeof project === 'number' ? String(project) : project;
+  if (!isProjectSlug(slug) || !isResourceId(id)) return null;
+  if (resource !== 'requirements' && resource !== 'verifications') return null;
+  if (action === 'edit') return `/${slug}/${resource}/${id}/edit`;
+  if (action === 'delete') return `/${slug}/${resource}/delete/${id}`;
+  if (action !== 'show') return null;
+  return resource === 'requirements'
+    ? `/${slug}/requirements/show/${id}`
+    : `/${slug}/verifications/${id}`;
+}
+
+/** Preserve a query or fragment only when the path equals a trusted route. */
+export function matchingRoute(value, expectedPath) {
+  if (typeof value !== 'string' || !expectedPath || /[\u0000-\u0020\u007f\\]/.test(value)) {
+    return null;
+  }
+  return value.split(/[?#]/, 1)[0] === expectedPath ? value : null;
+}

@@ -1,3 +1,5 @@
+import { projectResourcePath } from '../core/paths.js';
+import { initEditPanelFallback } from '../modules/editPanel.js';
 import { initTableSort } from '../modules/sortTable.js';
 import { enableInlineTextEditing, enableInlineChangeHandling } from '../modules/inlineEdit.js';
 import { bindModalForm } from '../modules/modals.js';
@@ -421,12 +423,15 @@ function initDeleteButtons() {
     const testName = deleteBtn.dataset.testName;
     const projectSlug = deleteBtn.dataset.projectSlug || deleteBtn.dataset.projectId;
 
+    const url = projectResourcePath(projectSlug, 'verifications', testId, 'delete');
+    if (!url) return;
     if (!confirm(`Are you sure you want to delete test "${testName}"?`)) {
       return;
     }
 
     try {
-      const response = await fetch(`/${projectSlug}/verifications/delete/${testId}`, {
+      const response = await fetch(url, {
+        redirect: 'error',
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json',
@@ -491,111 +496,6 @@ function initFilterClear() {
   });
 }
 
-function getProjectIdFromPage() {
-  const page = document.querySelector('.marreq-requirements-page[data-project-id]');
-  const id = page?.getAttribute('data-project-id');
-  return id != null ? id.trim() : '';
-}
-
-function getProjectSlugFromPage() {
-  const page = document.querySelector('.marreq-requirements-page[data-project-slug]');
-  const slug = page?.getAttribute('data-project-slug');
-  return slug != null ? slug.trim() : '';
-}
-
-function initEditPanel() {
-  const panelEl = document.getElementById('test-edit-panel');
-  if (!panelEl) return;
-
-  document.addEventListener('click', (e) => {
-    const openBtn = e.target.closest('[data-action="open-edit-panel"]');
-    if (openBtn) {
-      e.preventDefault();
-      const testId = openBtn.getAttribute('data-test-id');
-      const projectSlug =
-        openBtn.getAttribute('data-project-slug') || getProjectSlugFromPage();
-      if (!testId || !projectSlug) return;
-      openEditPanel(panelEl, projectSlug, testId);
-    }
-
-    const closeBtn = e.target.closest('[data-action="close-edit-panel"]');
-    if (closeBtn) {
-      closeEditPanel(panelEl);
-    }
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && panelEl && !panelEl.hasAttribute('hidden')) {
-      closeEditPanel(panelEl);
-    }
-  });
-
-  panelEl.addEventListener('submit', (e) => {
-    const form = e.target.closest('[data-test-edit-panel-form]');
-    if (!form) return;
-    e.preventDefault();
-    const formData = new FormData(form);
-    const params = new URLSearchParams();
-    for (const [k, v] of formData.entries()) {
-      params.append(k, v);
-    }
-    fetch(form.action, {
-      method: 'POST',
-      body: params,
-      redirect: 'manual',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    })
-      .then((res) => {
-        if (res.type === 'opaqueredirect' || res.status === 302 || res.status === 303) {
-          closeEditPanel(panelEl);
-          window.location.reload();
-        } else {
-          return res.text().then((text) => {
-            showNotification('Save failed. Try the full edit page.', 'error');
-            console.error('Test edit panel save:', res.status, text);
-          });
-        }
-      })
-      .catch((err) => {
-        showNotification('Save failed. Try the full edit page.', 'error');
-        console.error('Test edit panel save error:', err);
-      });
-  });
-}
-
-function openEditPanel(panelEl, projectSlug, testId) {
-  const url = `/${projectSlug}/verifications/edit-panel/${testId}`;
-  panelEl.innerHTML = '<p class="marreq-requirements-edit-panel__loading">Loading…</p>';
-  panelEl.removeAttribute('hidden');
-  panelEl.setAttribute('aria-hidden', 'false');
-
-  fetch(url, { headers: { Accept: 'text/html' } })
-    .then((res) => {
-      if (!res.ok) throw new Error(res.statusText);
-      return res.text();
-    })
-    .then((html) => {
-      panelEl.innerHTML = html;
-      const firstFocusable = panelEl.querySelector(
-        'button, [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
-      );
-      if (firstFocusable) firstFocusable.focus();
-    })
-    .catch(() => {
-      panelEl.innerHTML =
-        '<p class="marreq-requirements-edit-panel__loading">Failed to load. <a href="' +
-        url +
-        '">Open full edit page</a>.</p>';
-    });
-}
-
-function closeEditPanel(panelEl) {
-  if (!panelEl) return;
-  panelEl.setAttribute('hidden', '');
-  panelEl.setAttribute('aria-hidden', 'true');
-  panelEl.innerHTML = '';
-}
-
 export function init() {
   initTestTable();
   initCreateTestModal();
@@ -605,5 +505,5 @@ export function init() {
   initDeleteButtons();
   initRowDetails();
   initFilterClear();
-  initEditPanel();
+  initEditPanelFallback('test-edit-panel', 'verifications', 'testId');
 }

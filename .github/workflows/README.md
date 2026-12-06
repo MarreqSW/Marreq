@@ -1,5 +1,7 @@
 # Marreq CI/CD Workflows
 
+CodeQL runs through GitHub Default Setup. See the [security scanning guide](../../docs/developer/security-scanning.md) for query coverage, fixture triage, and repository settings.
+
 Marreq owns the workflows, triggers, artifact configuration and quality gates
 in this directory. Ordinary jobs run from a Marreq checkout. Release, API
 contract and advanced deployment jobs obtain the DevOps toolbox at the

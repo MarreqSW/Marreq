@@ -14,6 +14,11 @@ describe('Project resource routes', () => {
     (id) => expect(projectResourcePath('flight', 'verifications', id, 'edit')).toBeNull(),
   );
 
+  it('bounds numeric project IDs while supporting numeric text slugs', () => {
+    expect(projectResourcePath(2147483648, 'requirements', 1)).toBeNull();
+    expect(projectResourcePath('2147483648', 'requirements', 1)).toBe('/2147483648/requirements/show/1');
+  });
+
   it('builds current workspace routes and retains search and fragment', () => {
     const path = projectResourcePath('flight-ops', 'requirements', '23', 'edit');
     expect(path).toBe('/flight-ops/requirements/23/edit');

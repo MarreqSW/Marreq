@@ -115,13 +115,17 @@ export function isResourceId(id) {
 export function projectResourcePath(project, resource, id, action = 'show') {
   const slug = typeof project === 'number' ? String(project) : project;
   if (!isProjectSlug(slug) || !isResourceId(id)) return null;
+  if (typeof project === 'number' && !isResourceId(project)) return null;
   if (resource !== 'requirements' && resource !== 'verifications') return null;
-  if (action === 'edit') return `/${slug}/${resource}/${id}/edit`;
-  if (action === 'delete') return `/${slug}/${resource}/delete/${id}`;
+
+  const prefix = `/${encodeURIComponent(slug)}/${resource}`;
+  const resourceId = Number(id);
+  if (action === 'edit') return `${prefix}/${resourceId}/edit`;
+  if (action === 'delete') return `${prefix}/delete/${resourceId}`;
   if (action !== 'show') return null;
   return resource === 'requirements'
-    ? `/${slug}/requirements/show/${id}`
-    : `/${slug}/verifications/${id}`;
+    ? `${prefix}/show/${resourceId}`
+    : `${prefix}/${resourceId}`;
 }
 
 /** Preserve a query or fragment only when the path equals a trusted route. */

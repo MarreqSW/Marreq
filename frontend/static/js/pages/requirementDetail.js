@@ -910,26 +910,26 @@ function initEditApprovedHandler(canonical) {
   const project = canonical.project_slug || canonical.project_id;
   const requirementId = canonical.requirement?.id;
   const editPath = projectResourcePath(project, 'requirements', requirementId, 'edit');
-  const getDestination = () => matchingRoute(link.getAttribute('data-edit-href'), editPath);
+  if (!editPath) {
+    link.removeAttribute('href');
+    confirmEl.removeAttribute('href');
+    return;
+  }
+
+  link.setAttribute('href', editPath);
+  confirmEl.setAttribute('href', editPath);
 
   link.addEventListener('click', (e) => {
     e.preventDefault();
-    const href = getDestination();
-    if (!href) {
-      confirmEl.removeAttribute('href');
-      return;
-    }
     if (typeof bootstrap !== 'undefined') {
-      confirmEl.setAttribute('href', href);
       bootstrap.Modal.getOrCreateInstance(modalEl).show();
     } else {
-      window.location.assign(href);
+      window.location.assign(editPath);
     }
   });
 
   confirmEl.addEventListener('click', (e) => {
     e.preventDefault();
-    const href = getDestination();
-    if (href) window.location.assign(href);
+    window.location.assign(editPath);
   });
 }

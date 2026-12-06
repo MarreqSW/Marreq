@@ -150,7 +150,7 @@ npm install
 npm run dev   # http://localhost:5173 — proxies /api → http://127.0.0.1:8000
 ```
 
-Demo admin user **`alice`** / **`ChangeMe123!`** (change after first login).
+The historical demo account is available only on a disposable instance with the explicit runtime opt-in. For production administrator provisioning, follow the [database migration runbook](docs/developer/database-migrations.md).
 
 For the full setup matrix (**`marreq-server`** vs **`marreq-cloud`**, Docker vs local), see the [setup guide](docs/developer/setup.md). For database-only details (automated, manual, reset, verification), see the [database setup guide](docs/developer/database-setup.md).
 
@@ -525,9 +525,9 @@ MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-server
 ```
 
 #### Login Issues
-- **Default credentials**: Seeded admin `alice` has password `ChangeMe123!` (change after first login).
-- **Available users**: alice, dr_smith, eng_jones, tech_lee, qa_wilson, admin
-- **Reset passwords**: Update database directly or re-run setup script
+
+- For a disposable demo database, use the historical demo credentials with the explicit runtime opt-in.
+- For a real deployment, follow the [administrator credential rotation procedure](docs/developer/database-migrations.md) if startup reports an active historical demo hash.
 
 ### Performance Issues
 

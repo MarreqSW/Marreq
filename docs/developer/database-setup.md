@@ -68,11 +68,11 @@ cp .env.example .env
    ```
 5. (Optional) Load demo/test data:
    ```bash
-   ./marreq-core/scripts/db_seed.sh
+   ./marreq-core/scripts/db_seed.sh --demo
    ```
 6. Start the application:
    ```bash
-   cargo run -p marreq-server
+   MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-server
    ```
 7. Access the app at `http://localhost:8000` and log in with seeded users (password: `ChangeMe123!`).
 
@@ -88,7 +88,7 @@ cp .env.example .env
    ```
 3. Seed sample data:
    ```bash
-   docker compose -f docker/docker-compose.yml exec -T db psql -U rust -d marreq < marreq-core/scripts/init_complete.sql
+   docker compose -f docker/docker-compose.yml exec -T db psql -U rust -d marreq -v marreq_demo_seed=true < marreq-core/scripts/init_complete.sql
    ```
 
 > For the full scripts reference, see [marreq-core/scripts/README.md](../../marreq-core/scripts/README.md).

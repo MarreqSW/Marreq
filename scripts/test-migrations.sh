@@ -60,6 +60,13 @@ second=$!
 wait "$first"; wait "$second"
 DATABASE_URL="postgres://postgres:disposable@127.0.0.1:$port/concurrent_cli" "$runner" check
 "$runner" dev-init
+# Demo SQL must fail before any data is written unless the operator opts in.
+if psql -X "$DATABASE_URL" -f marreq-core/scripts/init_complete.sql > "$work/unguarded-seed.log" 2>&1; then
+  echo 'demo seed accepted a missing opt-in' >&2
+  exit 1
+fi
+grep -q 'Demo seed requires' "$work/unguarded-seed.log"
+test "$(psql -XAt "$DATABASE_URL" -c 'SELECT count(*) FROM public.projects')" = 0
 # Real content-addressed blob and database reference.
 export MARREQ_ATTACHMENTS_DIR="$work/blobs" TMPDIR="$work"
 blob=$(printf 'migration recovery fixture' | sha256sum); blob=${blob%% *}
@@ -122,7 +129,7 @@ for variant in server cloud; do
     MARREQ_PUBLIC_BASE_URL="$app_url" MARREQ_MCP_PUBLIC_URL="$app_url/mcp" \
     MARREQ_MCP_AUDIT_SECRET=disposable-recovery-smoke-audit-secret \
     MARREQ_ATTACHMENTS_DIR="$MARREQ_ATTACHMENTS_DIR" CSRF_ALLOWED_ORIGINS="$app_url" \
-    MARREQ_UI_MODE=api_only "$binary_root/marreq-$variant") > "$work/$variant.log" 2>&1 &
+    MARREQ_ALLOW_DEMO_CREDENTIALS=true MARREQ_UI_MODE=api_only "$binary_root/marreq-$variant") > "$work/$variant.log" 2>&1 &
   app_pid=$!
   ready=false
   for attempt in {1..60}; do

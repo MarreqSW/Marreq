@@ -48,7 +48,7 @@ Federated login and Server OIDC configuration are documented in [authentication.
 ### What the shared setup gives you
 
 - `db_setup.sh` creates the `marreq` database if needed and runs Diesel migrations.
-- On a fresh empty database, the baseline migration creates a default admin user: **`alice` / `ChangeMe123!`**.
+- The frozen baseline migration creates a historical demo administrator on a fresh database. Use the demo credentials only on disposable instances. Production operators must rotate or disable them before startup. See the [migration runbook](database-migrations.md).
 - `--seed` adds the rest of the demo users, projects, requirements, verifications, and sample matrix data.
 
 For database internals, reset flows, and manual migration commands, see [database-setup.md](database-setup.md).
@@ -64,7 +64,7 @@ Use this when you want the standard self-hosted stack with the bundled frontend 
    ```
 2. Start the stack:
    ```bash
-   docker compose -f docker/docker-compose.yml up -d
+   MARREQ_ALLOW_DEMO_CREDENTIALS=true docker compose -f docker/docker-compose.yml up -d
    ```
 3. Open the SPA at **`http://localhost:8080`**.
 4. Log in with **`alice` / `ChangeMe123!`** or your own admin account.
@@ -73,7 +73,7 @@ Notes:
 
 - The Docker frontend proxies `/api` to `marreq-server`.
 - The backend is also reachable directly on **`http://127.0.0.1:8000/api`**.
-- If you do not want demo data, omit `--seed`; the baseline admin `alice` is still present on a brand-new empty database.
+- If you do not want demo data, omit `--seed`; a fresh database still contains the historical demo admin.
 
 For container-level details, service names, health checks, and direct image builds, see [../../docker/README.md](../../docker/README.md).
 
@@ -88,7 +88,7 @@ Use this when you want to run Rocket directly from your checkout.
    ```
 3. Start the server binary:
    ```bash
-   cargo run -p marreq-server
+   MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-server
    ```
 4. Either:
    - open Rocket directly at **`http://127.0.0.1:8000`**, or
@@ -103,7 +103,7 @@ Use this when you want to run Rocket directly from your checkout.
 Notes:
 
 - The Vite dev proxy already targets **`http://127.0.0.1:8000`**, so it works with the default `marreq-server` port.
-- If you skip `--seed`, a brand-new empty database still includes the default admin `alice`.
+- If you skip `--seed`, a fresh database still contains the historical demo admin.
 
 ## `marreq-cloud` with Docker
 
@@ -124,7 +124,7 @@ Use this when you want the hosted/SaaS deployment binary in containers.
    ```
 4. Start the cloud binary:
    ```bash
-   docker compose -f docker/docker-compose.yml --profile cloud up -d marreq-cloud mcp-cloud frontend-cloud
+   MARREQ_ALLOW_DEMO_CREDENTIALS=true docker compose -f docker/docker-compose.yml --profile cloud up -d marreq-cloud mcp-cloud frontend-cloud
    ```
 5. Open the SPA at **`http://localhost:8082`**.
 
@@ -146,7 +146,7 @@ Use this when you want the simplest local cloud-mode setup with the React SPA.
    ```
 3. Start the cloud binary:
    ```bash
-   cargo run -p marreq-cloud
+   MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-cloud
    ```
 4. Optional but recommended: run the SPA locally:
    ```bash
@@ -163,7 +163,7 @@ Notes:
 - The default Vite proxy target is **`http://127.0.0.1:8000`**, so local `marreq-cloud` works with the SPA without extra proxy changes as long as you keep the default Rocket port.
 - If you need to run `marreq-server` and `marreq-cloud` side by side outside Docker, start one of them on another port, for example:
   ```bash
-  ROCKET_PORT=8001 cargo run -p marreq-cloud
+  ROCKET_PORT=8001 MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-cloud
   ```
   In that case, update your SPA proxy or other client configuration to match.
 - Without SMTP, the cloud site admin can still be bootstrapped, but end-user email verification and password-reset delivery will not work.

@@ -7,7 +7,7 @@ set -euo pipefail
 #
 # Typical workflow after this script:
 #   ./marreq-core/scripts/db_setup.sh        # re-apply schema via Diesel
-#   ./marreq-core/scripts/db_seed.sh         # optionally reload demo/test data
+#   ./marreq-core/scripts/db_seed.sh --demo         # optionally reload demo/test data
 #
 # Prerequisites:
 #   • Docker running with the 'db' service up.

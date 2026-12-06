@@ -139,8 +139,8 @@ For a fully initialized database with pre-configured users and sample data, use 
 Typical flow:
 - Start database: `docker compose -f docker/docker-compose.yml up -d db`
 - Initialize DB schema: `./marreq-core/scripts/db_setup.sh`
-- Load sample data (optional): `./marreq-core/scripts/db_seed.sh`
-- Start API (self-hosted mode): `cargo run -p marreq-server` — serves **http://127.0.0.1:8000** with JSON under **`/api`**.
+- Load sample data (optional): `./marreq-core/scripts/db_seed.sh --demo`
+- Start API (self-hosted mode): `MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-server` — serves **http://127.0.0.1:8000** with JSON under **`/api`**.
 
 For the **full browser UI** locally, run the SPA against that API:
 
@@ -521,7 +521,7 @@ lsof -i :8000
 kill <PID>
 
 # Start application (self-hosted mode)
-cargo run -p marreq-server
+MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-server
 ```
 
 #### Login Issues

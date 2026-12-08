@@ -481,7 +481,7 @@ Run ./marreq-core/scripts/db_reset.sh && ./marreq-core/scripts/db_setup.sh --see
     exit 1
 fi
 
-bash "${SCRIPT_DIR}/db_seed.sh"
+bash "${SCRIPT_DIR}/db_seed.sh" --demo
 
 print_success "Database setup complete"
 

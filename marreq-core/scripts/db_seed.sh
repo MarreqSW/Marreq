@@ -12,7 +12,7 @@ set -euo pipefail
 # ⚠  FOR TESTING AND DEMO ENVIRONMENTS ONLY — do not run against production data.
 #
 # Usage:
-#   ./marreq-core/scripts/db_seed.sh
+#   ./marreq-core/scripts/db_seed.sh --demo
 #
 # Prerequisites:
 #   • Database schema already applied (./marreq-core/scripts/db_setup.sh)
@@ -30,6 +30,8 @@ info()    { echo -e "${BLUE}ℹ  $*${NC}"; }
 success() { echo -e "${GREEN}✅ $*${NC}"; }
 warn()    { echo -e "${YELLOW}⚠  $*${NC}"; }
 error()   { echo -e "${RED}❌ $*${NC}" >&2; exit 1; }
+
+[[ "$#" == 1 && "$1" == "--demo" ]] || error "Use --demo only for a disposable database."
 
 echo -e "${YELLOW}"
 echo "==========================================="
@@ -69,10 +71,10 @@ if [[ "${USE_DOCKER}" == "true" ]]; then
   DB_CID=$(cd "${REPO_ROOT}" && ${DC} ps -q db || true)
   [[ -z "${DB_CID}" ]] && error "The 'db' Docker service is not running. Start it with: ${DC} up -d db"
   docker exec -i "${DB_CID}" psql -U "${DB_USER}" -d "${DB_NAME}" \
-    -v ON_ERROR_STOP=1 < "${SEED_SQL}"
+    -v marreq_demo_seed=true < "${SEED_SQL}"
 else
   command -v psql &>/dev/null || error "psql not found. Install PostgreSQL client tools."
-  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${SEED_SQL}"
+  psql "${DATABASE_URL}" -v marreq_demo_seed=true -f "${SEED_SQL}"
 fi
 
 echo ""

@@ -1,7 +1,7 @@
 import { jsonFetch, postJson, patchJson } from '../core/net.js';
 import { showNotification } from '../modules/notifications.js';
 import { searchTree, filterTree, initTreeControls } from '../modules/tree.js';
-import { initCustomDropdowns } from '../modules/customDropdown.js';
+import { initEditPanelFallback } from '../modules/editPanel.js';
 import { init as initSemanticSearch } from './semanticSearch.js';
 
 const state = {
@@ -682,7 +682,7 @@ function renderFilterChips(form) {
   const container = document.getElementById('requirementsFilterChips');
   if (!form || !container) return;
 
-  container.innerHTML = '';
+  container.replaceChildren();
 
   form.querySelectorAll('[data-filter-control]').forEach((control) => {
     const value = control.value;
@@ -700,33 +700,27 @@ function renderFilterChips(form) {
     chip.className = 'marreq-requirements-filter-chip';
     chip.dataset.filterKey = control.name;
     chip.dataset.action = 'remove-filter';
-    chip.innerHTML = `${prefix}: ${optionLabel} <span aria-hidden="true">×</span><span class="u-visually-hidden">Clear ${prefix}: ${optionLabel}</span>`;
+    const label = `${prefix}: ${optionLabel}`;
+    const close = document.createElement('span');
+    close.setAttribute('aria-hidden', 'true');
+    close.textContent = '×';
+    const accessibleLabel = document.createElement('span');
+    accessibleLabel.className = 'u-visually-hidden';
+    accessibleLabel.textContent = `Clear ${label}`;
+    chip.append(document.createTextNode(`${label} `), close, accessibleLabel);
+    chip.addEventListener('click', () => {
+      control.value = '';
+      renderFilterChips(form);
+      if (typeof form.requestSubmit === 'function') {
+        form.requestSubmit();
+      } else {
+        form.submit();
+      }
+    });
     container.appendChild(chip);
   });
 
-  const hasChips = container.childElementCount > 0;
-  container.hidden = !hasChips;
-
-  if (hasChips) {
-    container.querySelectorAll('[data-action="remove-filter"]').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const key = chip.dataset.filterKey;
-        if (!key) return;
-        const control = form.querySelector(`[name="${key}"]`);
-        if (control) {
-          control.value = '';
-          renderFilterChips(form);
-          
-          // Use native form submission
-          if (typeof form.requestSubmit === 'function') {
-            form.requestSubmit();
-          } else {
-            form.submit();
-          }
-        }
-      });
-    });
-  }
+  container.hidden = container.childElementCount === 0;
 }
 
 function buildDuplicateTitle(title) {
@@ -1317,224 +1311,8 @@ export function init() {
   initFiltersForm(filtersForm, searchInput);
   initKeyboardShortcuts({ searchInput, newRequirementButton });
   initDuplicateForm();
-  initEditPanel();
+  initEditPanelFallback('requirement-edit-panel', 'requirements', 'requirementId');
 
   // Initialize semantic search
   initSemanticSearch();
-}
-
-function getProjectIdFromPage() {
-  const page = document.querySelector('.marreq-requirements-page[data-project-id]');
-  const id = page?.getAttribute('data-project-id');
-  if (id) return id.trim();
-  const config = document.getElementById('semanticSearchConfig');
-  if (config?.textContent) {
-    try {
-      const data = JSON.parse(config.textContent.trim());
-      if (data.projectId != null) return String(data.projectId);
-    } catch (_) {}
-  }
-  return '';
-}
-
-function getProjectSlugFromPage() {
-  const page = document.querySelector('.marreq-requirements-page[data-project-slug]');
-  const slug = page?.getAttribute('data-project-slug');
-  return slug != null ? slug.trim() : '';
-}
-
-function initEditPanel() {
-  const panelEl = document.getElementById('requirement-edit-panel');
-  if (!panelEl) return;
-
-  document.addEventListener('click', (e) => {
-    const openBtn = e.target.closest('[data-action="open-edit-panel"]');
-    if (openBtn) {
-      e.preventDefault();
-      const requirementId = openBtn.getAttribute('data-requirement-id');
-      const projectSlug =
-        openBtn.getAttribute('data-project-slug') || getProjectSlugFromPage();
-      if (!requirementId || !projectSlug) return;
-      openEditPanel(panelEl, projectSlug, requirementId);
-    }
-
-    const closeBtn = e.target.closest('[data-action="close-edit-panel"]');
-    if (closeBtn) {
-      closeEditPanel(panelEl);
-    }
-
-    const createVerificationBtn = e.target.closest('[data-action="create-verification"]');
-    if (createVerificationBtn && panelEl.contains(createVerificationBtn)) {
-      e.preventDefault();
-      e.stopPropagation();
-      const dropdown = createVerificationBtn.closest('[data-dropdown="verification"]');
-      if (dropdown) {
-        const menu = dropdown.querySelector('[data-role="dropdown-menu"]');
-        const trigger = dropdown.querySelector('[data-role="dropdown-trigger"]');
-        if (menu) menu.hidden = true;
-        if (trigger) trigger.setAttribute('aria-expanded', 'false');
-      }
-      const modal = document.getElementById('verificationModal');
-      if (modal && window.bootstrap?.Modal) {
-        const inlineForm = document.getElementById('inlineVerificationForm');
-        if (inlineForm) inlineForm.reset();
-        new window.bootstrap.Modal(modal).show();
-      }
-    }
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && panelEl && !panelEl.hasAttribute('hidden')) {
-      closeEditPanel(panelEl);
-    }
-  });
-
-  panelEl.addEventListener('submit', (e) => {
-    const form = e.target.closest('[data-requirement-edit-panel-form]');
-    if (!form) return;
-    e.preventDefault();
-    syncPanelCustomFieldValues(form);
-    const formData = new FormData(form);
-    const body = new URLSearchParams([...formData.entries()]);
-    fetch(form.action, {
-      method: 'POST',
-      body,
-      redirect: 'manual',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    })
-      .then((res) => {
-        if (res.type === 'opaqueredirect' || res.status === 302 || res.status === 303) {
-          closeEditPanel(panelEl);
-          window.location.reload();
-        } else {
-          return res.text().then((text) => {
-            showNotification('Save failed. Try the full edit page.', 'error');
-            console.error('Edit panel save:', res.status, text);
-          });
-        }
-      })
-      .catch((err) => {
-        showNotification('Save failed. Try the full edit page.', 'error');
-        console.error('Edit panel save error:', err);
-      });
-  });
-
-  initPanelInlineVerificationForm(panelEl);
-}
-
-function initPanelInlineVerificationForm(panelEl) {
-  const modalForm = document.getElementById('inlineVerificationForm');
-  const modal = document.getElementById('verificationModal');
-  if (!modalForm || !modal || !window.bootstrap) return;
-
-  modalForm.addEventListener('submit', async (e) => {
-    const form = panelEl.querySelector('[data-requirement-edit-panel-form]');
-    if (!form || panelEl.hasAttribute('hidden')) return;
-    const projectSlug =
-      form.getAttribute('data-project-slug') || form.getAttribute('data-project-id');
-    if (!projectSlug) return;
-
-    e.preventDefault();
-    const fd = new FormData(modalForm);
-    const payload = {
-      title: (fd.get('title') || '').toString().trim(),
-      description: (fd.get('description') || '').toString().trim(),
-      tag: (fd.get('tag') || '').toString().trim(),
-    };
-
-    const submitBtn = modalForm.querySelector('button[type="submit"]');
-    try {
-      if (submitBtn) submitBtn.setAttribute('disabled', 'disabled');
-      const data = await postJson(
-        `/${projectSlug}/requirements/inline/verification`,
-        payload
-      );
-
-      const select = form.querySelector('#verification_method_ids');
-      const dropdown = form.querySelector('[data-dropdown="verification"]');
-      if (select) {
-        const option = document.createElement('option');
-        option.value = String(data.id);
-        option.textContent = data.label;
-        option.selected = true;
-        select.append(option);
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-      if (dropdown) {
-        const list = dropdown.querySelector('[data-role="dropdown-list"]');
-        if (list) {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'c-custom-dropdown__item c-custom-dropdown__item--selected';
-          button.setAttribute('data-value', String(data.id));
-          button.setAttribute('data-multi-item', '');
-          button.textContent = data.label;
-          list.append(button);
-        }
-        initCustomDropdowns(dropdown);
-        const valueDisplay = dropdown.querySelector('[data-role="dropdown-value"]');
-        if (valueDisplay && select) {
-          const selectedCount = select.selectedOptions.length;
-          valueDisplay.textContent = selectedCount === 1
-            ? select.selectedOptions[0].textContent.trim()
-            : `${selectedCount} selected`;
-          valueDisplay.classList.remove('c-custom-dropdown__value--placeholder');
-        }
-      }
-
-      const bsModal = window.bootstrap.Modal.getInstance(modal);
-      if (bsModal) bsModal.hide();
-      modalForm.reset();
-      showNotification('Verification method created', 'success', { duration: 3500 });
-    } catch (err) {
-      showNotification(err?.message || 'Unable to create verification method', 'error');
-    } finally {
-      if (submitBtn) submitBtn.removeAttribute('disabled');
-    }
-  });
-}
-
-function syncPanelCustomFieldValues(form) {
-  const hidden = form.querySelector('#panel_custom_field_values');
-  if (!hidden) return;
-  const inputs = form.querySelectorAll('.c-reqform-field__custom-value');
-  const values = [];
-  inputs.forEach((el) => {
-    const fieldId = parseInt(el.getAttribute('data-field-id'), 10);
-    if (Number.isNaN(fieldId)) return;
-    const value = el.value != null ? el.value : '';
-    values.push({ field_id: fieldId, value: value || null });
-  });
-  hidden.value = JSON.stringify(values);
-}
-
-function openEditPanel(panelEl, projectSlug, requirementId) {
-  const url = `/${projectSlug}/requirements/edit-panel/${requirementId}`;
-  panelEl.innerHTML = '<p class="marreq-requirements-edit-panel__loading">Loading…</p>';
-  panelEl.removeAttribute('hidden');
-  panelEl.setAttribute('aria-hidden', 'false');
-
-  fetch(url, { headers: { Accept: 'text/html' } })
-    .then((res) => {
-      if (!res.ok) throw new Error(res.statusText);
-      return res.text();
-    })
-    .then((html) => {
-      panelEl.innerHTML = html;
-      initCustomDropdowns(panelEl);
-      const firstFocusable = panelEl.querySelector(
-        'button, [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
-      );
-      if (firstFocusable) firstFocusable.focus();
-    })
-    .catch(() => {
-      panelEl.innerHTML = '<p class="marreq-requirements-edit-panel__loading">Failed to load. <a href="' + url + '">Open full edit page</a>.</p>';
-    });
-}
-
-function closeEditPanel(panelEl) {
-  if (!panelEl) return;
-  panelEl.setAttribute('hidden', '');
-  panelEl.setAttribute('aria-hidden', 'true');
-  panelEl.innerHTML = '';
 }

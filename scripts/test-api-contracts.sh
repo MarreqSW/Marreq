@@ -50,7 +50,7 @@ for mode in server cloud; do
     ROCKET_DATABASES="$ROCKET_DATABASES" MARREQ_PUBLIC_BASE_URL="$MARREQ_PUBLIC_BASE_URL" \
     MARREQ_MCP_PUBLIC_URL="$MARREQ_MCP_PUBLIC_URL" MARREQ_MCP_AUDIT_SECRET="$MARREQ_MCP_AUDIT_SECRET" \
     CSRF_ALLOWED_ORIGINS="$MARREQ_CONTRACT_BACKEND_URL" \
-    MARREQ_AUTO_SEED=false MARREQ_UI_MODE=api_only "$executable") > "$work/backend.log" 2>&1 &
+    MARREQ_ALLOW_DEMO_CREDENTIALS=true MARREQ_UI_MODE=api_only "$executable") > "$work/backend.log" 2>&1 &
   backend_pid=$!
   ready=false
   for attempt in {1..60}; do

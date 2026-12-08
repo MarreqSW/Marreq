@@ -246,3 +246,25 @@ fn missing_core_structure_is_rejected_despite_complete_history() {
         .unwrap();
     assert!(check(&mut conn).is_err());
 }
+
+#[test]
+#[ignore = "requires disposable PostgreSQL"]
+fn startup_blocks_historical_demo_credential_without_explicit_opt_in() {
+    let db = Database::new();
+    let mut conn = db.conn();
+    apply(&mut conn, true).unwrap();
+
+    let error = check_startup(&mut conn, false).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("legacy demo password is enabled")
+    );
+    check_startup(&mut conn, true).unwrap();
+    assert!(apply(&mut conn, false).is_err());
+
+    conn.batch_execute("UPDATE public.users SET password_hash=NULL WHERE username='alice'")
+        .unwrap();
+    check_startup(&mut conn, false).unwrap();
+    apply(&mut conn, false).unwrap();
+}

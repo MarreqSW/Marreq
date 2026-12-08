@@ -20,6 +20,12 @@ if docker run --rm --network "$name" "${env_args[@]}" "$image" > "$work/unprepar
 test "$(docker exec "$name-db" psql -U postgres -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")" = 0
 if docker run --rm --network "$name" "${env_args[@]}" --entrypoint marreq-migrations "$image" apply; then echo 'production apply accepted missing recovery' >&2; exit 1; fi
 docker run --rm --network "$name" "${env_args[@]}" --entrypoint marreq-migrations "$image" dev-init
+if timeout 30s docker run --rm --name "$name-app" --network "$name" "${env_args[@]}" "$image" > "$work/demo.log" 2>&1; then
+  echo 'backend accepted historical demo credentials without opt-in' >&2
+  exit 1
+fi
+grep -q 'legacy demo password is enabled' "$work/demo.log"
+env_args+=(-e MARREQ_ALLOW_DEMO_CREDENTIALS=true)
 # Additive schema fixture: retained SQL must remain operational; unknown history needs approval.
 docker exec "$name-db" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER TABLE projects ADD COLUMN expansion_fixture text; INSERT INTO __diesel_schema_migrations(version) VALUES ('20990101000001')" >/dev/null
 if docker run --rm --network "$name" "${env_args[@]}" "$image" > "$work/unreviewed.log" 2>&1; then echo 'unreviewed schema accepted' >&2; exit 1; fi

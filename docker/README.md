@@ -12,7 +12,7 @@ docker compose -f docker/docker-compose.light.yml up -d db
 docker compose -f docker/docker-compose.light.yml build marreq-server
 docker compose -f docker/docker-compose.light.yml run --rm \
   --entrypoint /usr/local/bin/marreq-migrations marreq-server dev-init
-docker compose -f docker/docker-compose.light.yml up -d --build
+MARREQ_ALLOW_DEMO_CREDENTIALS=true docker compose -f docker/docker-compose.light.yml up -d --build
 ```
 
 

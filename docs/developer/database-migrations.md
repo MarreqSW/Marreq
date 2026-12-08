@@ -31,12 +31,24 @@ prefix of bundled identities. Unknown versions, holes, and missing history on a
 nonempty public schema fail closed. Do not reconstruct history automatically.
 Diesel does not checksum historical SQL: committed checksums freeze the 30
 existing migrations in CI. Never edit/reorder/squash released files. All historical
-migrations remain unchanged, including their existing bootstrap users. Production
-`apply` blocks release progression while the exact historical public bootstrap
-password hash is enabled. After fresh initialization, provision a secure admin and
-explicitly rotate/disable that bootstrap credential, then rerun `apply`. This guard
-also runs on no-pending production reruns; it is not a general password-strength
-audit. Keep traffic closed until remediation and smoke checks succeed.
+migrations remain unchanged, including their bootstrap data. Production
+`apply` and both backend entry points block while any account has the exact
+historical demo hash stored by the released migrations or sample-data SQL.
+After fresh initialization, provision a secure administrator and rotate or disable
+the historical credential with the database under operator control. Rerun
+`apply`, start the backend, and complete authenticated smoke checks before
+opening traffic. The same guard runs on an already-prepared database.
+
+For a previously exposed instance, rotate or disable every affected account and
+revoke its existing sessions, API tokens, and delegated grants. Review audit logs
+for unexpected logins, users, roles, and credentials. A password change alone
+cannot invalidate a credential minted before rotation. The startup gate detects
+the known stored hash, so include copies of the public password with different
+hashes in the operator review.
+
+Use `MARREQ_ALLOW_DEMO_CREDENTIALS=true` only for a disposable local runtime.
+Production Compose sets it to false, and production `apply` always checks the
+credential regardless of the runtime setting.
 
 Only supported runner commands serialize; direct Diesel/psql writes can bypass
 advisory locks. Restrict the migration owner credential to operators/jobs; ordinary
@@ -54,13 +66,13 @@ Export `DATABASE_URL` (or use a private `.env`), then from the repository:
 ```sh
 cargo run --locked -p marreq-migrations -- dev-init
 cargo run --locked -p marreq-migrations -- check
-cargo run -p marreq-server
+MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-server
 ```
 
 `marreq-core/scripts/db_setup.sh [--seed]` still creates a local database and now
 uses `dev-init`; development Compose does likewise before `cargo run`.
 `db_migrate.sh dev-init` is the equivalent wrapper. Demo seeding is an explicit
-`db_seed.sh` operation; `MARREQ_AUTO_SEED` defaults to false and true is rejected
+`db_seed.sh --demo` operation; `MARREQ_AUTO_SEED` defaults to false and true is rejected
 by the container entrypoint. Production Compose also pins false.
 
 `dev-init` is explicitly for disposable/local development and skips the recovery

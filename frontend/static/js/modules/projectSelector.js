@@ -1,29 +1,6 @@
+import { isProjectSlug, isResourceId, SPA_RESERVED_FIRST_SEGMENTS } from '../core/paths.js';
+
 const COOKIE_NAME = 'selected_project_id';
-const RESERVED_ROOTS = new Set([
-  'admin',
-  'api',
-  'cache',
-  'change_password',
-  'change-password',
-  'cleanup_logs',
-  'error',
-  'export_logs',
-  'forgot-password',
-  'groups',
-  'log_analytics',
-  'login',
-  'logout',
-  'logs',
-  'new_project',
-  'profile',
-  'projects',
-  'register',
-  'reset-password',
-  'static',
-  'status',
-  'user',
-  'verify-email',
-]);
 const PROJECT_CHILD_SEGMENTS = new Set([
   'admin',
   'baselines',
@@ -36,6 +13,7 @@ const PROJECT_CHILD_SEGMENTS = new Set([
   'requirements',
   'settings',
   'traceability',
+  'use-cases',
   'verifications',
 ]);
 
@@ -43,33 +21,24 @@ function setCookie(name, value) {
   document.cookie = `${name}=${value}; path=/; max-age=86400`;
 }
 
-function getProjectSlugFromPath() {
-  const segments = window.location.pathname
-    .split('/')
-    .filter(Boolean)
-    .map((segment) => decodeURIComponent(segment));
-
-  if (segments.length < 1) {
+function getWorkspacePath(pathname) {
+  const segments = pathname.slice(1).replace(/\/+$/, '').split('/');
+  const [first, second] = segments;
+  if (!pathname.startsWith('/') || SPA_RESERVED_FIRST_SEGMENTS.has(first) ||
+      !segments.every((part) => /^[A-Za-z0-9_-]+$/.test(part))) {
     return null;
   }
 
-  const first = segments[0];
-  if (!first || RESERVED_ROOTS.has(first)) {
+  const slugIndex = second && !PROJECT_CHILD_SEGMENTS.has(second) ? 1 : 0;
+  const slug = segments[slugIndex];
+  const rest = segments.slice(slugIndex + 1);
+  if (!isProjectSlug(slug) || (rest.length && !PROJECT_CHILD_SEGMENTS.has(rest[0]))) {
     return null;
   }
-
-  const second = segments[1];
-  if (second && second !== '-' && !PROJECT_CHILD_SEGMENTS.has(second)) {
-    return second;
-  }
-
-  return first;
+  return { slug, rest };
 }
 
-function resolveProjectId(explicit) {
-  if (explicit) {
-    return explicit;
-  }
+function resolveProjectId() {
   const cookie = document.cookie
     .split(';')
     .map((part) => part.trim())
@@ -88,12 +57,17 @@ function projectSlugForId(selector, projectId) {
 }
 
 /** Workspace URLs carry the project slug alone, so drop any legacy group prefix. */
-function workspaceSlug(slug) {
-  return (slug || '').split('/').filter(Boolean).pop() || null;
+function workspaceSlug(value) {
+  const parts = (value || '').split('/');
+  if (parts.length > 2 || (parts.length === 2 && !/^[A-Za-z0-9_-]+$/.test(parts[0]))) {
+    return null;
+  }
+  const slug = parts.at(-1);
+  return isProjectSlug(slug) ? slug : null;
 }
 
 function resolveProjectIdFromCurrentPath(selector) {
-  const currentPathSegment = getProjectSlugFromPath();
+  const currentPathSegment = getWorkspacePath(window.location.pathname)?.slug;
   if (!currentPathSegment) {
     return null;
   }
@@ -111,23 +85,18 @@ function resolveProjectIdFromCurrentPath(selector) {
 }
 
 function navigateToProject(projectId, selector) {
-  if (!projectId) return;
-  const projectSlug = projectSlugForId(selector, projectId);
-  if (!projectSlug) return;
+  if (!isResourceId(projectId)) return;
+  const nextSlug = workspaceSlug(projectSlugForId(selector, projectId));
+  if (!nextSlug) return;
 
-  const path = window.location.pathname;
-  const segments = path.split('/').filter(Boolean);
-  const nextSlug = workspaceSlug(projectSlug);
-  if (!nextSlug || !getProjectSlugFromPath()) {
+  setCookie(COOKIE_NAME, projectId);
+  const workspace = getWorkspacePath(window.location.pathname);
+  if (!workspace) {
     window.location.reload();
     return;
   }
 
-  const rest =
-    segments.length >= 2 && !PROJECT_CHILD_SEGMENTS.has(segments[1])
-      ? segments.slice(2)
-      : segments.slice(1);
-  const newPath = `/${[nextSlug, ...rest].join('/')}`;
+  const newPath = `/${[nextSlug, ...workspace.rest].join('/')}`;
   const suffix = window.location.search + window.location.hash;
   window.location.assign(`${newPath}${suffix}`);
 }
@@ -143,7 +112,6 @@ export function initProjectSelector() {
     if (!projectId) {
       return;
     }
-    setCookie(COOKIE_NAME, projectId);
     navigateToProject(projectId, selector);
   });
 
@@ -156,7 +124,6 @@ export function initProjectSelector() {
     const firstOption = Array.from(selector.options).find((o) => o.value);
     if (firstOption) {
       selector.value = firstOption.value;
-      setCookie(COOKIE_NAME, firstOption.value);
       navigateToProject(firstOption.value, selector);
     }
   } else {

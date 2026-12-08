@@ -103,20 +103,6 @@ describe('Semantic Search Module', () => {
     });
   });
 
-  describe('escapeHtml', () => {
-    it('should escape HTML special characters', () => {
-      expect(_internal.escapeHtml('<script>alert("xss")</script>')).toBe(
-        '&lt;script&gt;alert("xss")&lt;/script&gt;'
-      );
-    });
-
-    it('should handle empty strings', () => {
-      expect(_internal.escapeHtml('')).toBe('');
-      expect(_internal.escapeHtml(null)).toBe('');
-      expect(_internal.escapeHtml(undefined)).toBe('');
-    });
-  });
-
   describe('Search Functionality', () => {
     beforeEach(() => {
       document.body.innerHTML = `
@@ -299,13 +285,15 @@ describe('Semantic Search Module', () => {
     });
 
     it('should call ask endpoint for question queries', async () => {
+      const markup = '<em data-probe>Safety</em>';
       const searchResponse = {
         enabled: true,
         results: [
           {
             id: 1,
             reference_code: 'REQ-SAF-001',
-            title: 'Safety Requirement',
+            title: markup,
+            lexical_rank: markup,
             description: 'Desc',
             snippet: 'Snippet',
             score: 0.9,
@@ -322,7 +310,8 @@ describe('Semantic Search Module', () => {
       const askResponse = {
         answer: 'Based on [REQ-SAF-001], the safety requirements include...',
         citations: [
-          { requirement_id: 1, reference_code: 'REQ-SAF-001', title: 'Safety Requirement' },
+          { requirement_id: 1, reference_code: markup },
+          { requirement_id: '%2f1', reference_code: 'Invalid' },
         ],
         results: searchResponse.results,
       };
@@ -336,6 +325,17 @@ describe('Semantic Search Module', () => {
         '/api/projects/1/requirements/ask',
         expect.objectContaining({ query: 'What are the safety requirements?' })
       );
+      const list = document.getElementById('semanticSearchResultsList');
+      expect(list.querySelector('a').getAttribute('href')).toBe('/1/requirements/show/1');
+      expect(list.textContent).toContain(markup);
+      expect(list.querySelector('[data-probe]')).toBeNull();
+
+      const citations = document.getElementById('semanticSearchCitations');
+      expect(citations.querySelectorAll('a')).toHaveLength(1);
+      expect(citations.querySelector('a').getAttribute('href')).toBe('/1/requirements/show/1');
+      expect(citations.querySelector('a').textContent).toBe(`[${markup}]`);
+      expect(citations.textContent).toContain('[Invalid]');
+      expect(citations.querySelector('[data-probe]')).toBeNull();
     });
   });
 

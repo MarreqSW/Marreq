@@ -49,10 +49,10 @@ changes go through `marreq-core/migrations/` (run `diesel` from `marreq-core/`).
 ./marreq-core/scripts/db_setup.sh
 
 # 2. (Optional) Load demo/test data
-./marreq-core/scripts/db_seed.sh
+./marreq-core/scripts/db_seed.sh --demo
 
 # 3. Start Marreq
-cargo run -p marreq-server
+MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-server
 ```
 
 `db_setup.sh` will:

@@ -1,3 +1,4 @@
+import { matchingRoute, projectResourcePath } from '../core/paths.js';
 import { buildRequirementViewModel } from '../presenters/requirement.js';
 import { verificationPercent, verificationBadge } from '../presenters/requirement.js';
 import { initDiffModal } from '../modules/diffModal.js';
@@ -178,7 +179,12 @@ function renderAttachments(root, attachments = []) {
   attachments.forEach((att) => {
     const li = document.createElement('li');
     const a = document.createElement('a');
-    a.href = att.href || '#';
+    try {
+      const url = new URL(att.href);
+      if (url.protocol === 'https:' || url.protocol === 'http:') a.href = url.href;
+    } catch {
+      // Keep the label visible for a missing or malformed evidence URL.
+    }
     a.rel = 'noopener noreferrer';
     a.target = '_blank';
     a.textContent = att.label || 'Link';
@@ -276,7 +282,8 @@ function renderRelationships(root, view, projectId, linkedTests = []) {
 
       const link = document.createElement('a');
       link.className = 'fw-semibold flex-grow-1';
-      link.href = `/${projectId}/requirements/show/${pl.target.id}`;
+      const href = projectResourcePath(projectId, 'requirements', pl.target.id);
+      if (href) link.href = href;
       link.textContent = `${pl.target.reference} · ${pl.target.title}`;
 
       item.append(typeBadge, link);
@@ -294,7 +301,8 @@ function renderRelationships(root, view, projectId, linkedTests = []) {
 
     const link = document.createElement('a');
     link.className = 'fw-semibold';
-    link.href = `/${projectId}/requirements/show/${view.parent.id}`;
+    const href = projectResourcePath(projectId, 'requirements', view.parent.id);
+    if (href) link.href = href;
     link.textContent = `${view.parent.reference} · ${view.parent.title}`;
 
     const status = document.createElement('span');
@@ -324,7 +332,8 @@ function renderRelationships(root, view, projectId, linkedTests = []) {
 
       const link = document.createElement('a');
       link.className = 'fw-semibold flex-grow-1';
-      link.href = `/${projectId}/requirements/show/${child.id}`;
+      const href = projectResourcePath(projectId, 'requirements', child.id);
+      if (href) link.href = href;
       link.textContent = `${child.reference} · ${child.title}`;
 
       const status = document.createElement('span');
@@ -354,7 +363,8 @@ function renderRelationships(root, view, projectId, linkedTests = []) {
 
       const link = document.createElement('a');
       link.className = 'fw-semibold';
-      link.href = `/${projectId}/verifications/show/${test.id}`;
+      const href = projectResourcePath(projectId, 'verifications', test.id);
+      if (href) link.href = href;
       link.textContent = `${test.reference_code || `Test #${test.id}`} · ${test.name || ''}`.trim() || `Test #${test.id}`;
 
       item.appendChild(link);
@@ -448,7 +458,8 @@ function renderVerification(root, view, canonical) {
     row.setAttribute('data-status-id', String(test.test_status_id ?? test.status_id ?? ''));
 
     const link = document.createElement('a');
-    link.href = `/${projectSlug}/verifications/show/${test.id}`;
+    const href = projectResourcePath(projectSlug, 'verifications', test.id);
+    if (href) link.href = href;
     link.className = 'text-decoration-none text-body flex-grow-1 me-2';
     link.style.minWidth = '0';
 
@@ -653,7 +664,7 @@ function initRequirementDetailsToggle() {
   target.addEventListener('shown.bs.collapse', () => setExpandedState(true));
 }
 
-function initCopyRequirementLink() {
+function initCopyRequirementLink(canonical) {
   const trigger = document.querySelector('[data-action="copy-requirement-link"]');
   if (!trigger) {
     return;
@@ -671,7 +682,10 @@ function initCopyRequirementLink() {
   };
 
   trigger.addEventListener('click', async () => {
-    const relativeUrl = trigger.getAttribute('data-requirement-url');
+    const expectedPath = projectResourcePath(
+      canonical.project_slug || canonical.project_id, 'requirements', canonical.requirement?.id,
+    );
+    const relativeUrl = matchingRoute(trigger.getAttribute('data-requirement-url'), expectedPath);
     if (!relativeUrl) {
       return;
     }
@@ -755,7 +769,7 @@ export function init() {
 
   hydratePage(view, canonical);
   initRequirementDetailsToggle();
-  initCopyRequirementLink();
+  initCopyRequirementLink(canonical);
   initCommentsForm(canonical);
 
   initDiffModal({
@@ -893,22 +907,29 @@ function initEditApprovedHandler(canonical) {
   const confirmEl = document.getElementById('editApprovedConfirm');
   if (!modalEl || !confirmEl) return;
 
+  const project = canonical.project_slug || canonical.project_id;
+  const requirementId = canonical.requirement?.id;
+  const editPath = projectResourcePath(project, 'requirements', requirementId, 'edit');
+  if (!editPath) {
+    link.removeAttribute('href');
+    confirmEl.removeAttribute('href');
+    return;
+  }
+
+  link.setAttribute('href', editPath);
+  confirmEl.setAttribute('href', editPath);
+
   link.addEventListener('click', (e) => {
     e.preventDefault();
     if (typeof bootstrap !== 'undefined') {
-      const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-      const href = link.getAttribute('data-edit-href');
-      if (href) confirmEl.setAttribute('href', href);
-      modal.show();
+      bootstrap.Modal.getOrCreateInstance(modalEl).show();
     } else {
-      const href = link.getAttribute('data-edit-href');
-      if (href) window.location.href = href;
+      window.location.assign(editPath);
     }
   });
 
   confirmEl.addEventListener('click', (e) => {
     e.preventDefault();
-    const href = confirmEl.getAttribute('href');
-    if (href) window.location.href = href;
+    window.location.assign(editPath);
   });
 }

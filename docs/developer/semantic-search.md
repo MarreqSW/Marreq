@@ -32,7 +32,7 @@ Manual equivalent:
 ```bash
 docker exec -i $(docker compose -f docker/docker-compose.yml ps -q db) psql -U rust -d postgres -c "CREATE DATABASE marreq;"
 DATABASE_URL='postgres://rust:rust@localhost:5432/Marreq' cargo run --locked -p marreq-migrations -- dev-init
-docker exec -i $(docker compose -f docker/docker-compose.yml ps -q db) psql -U rust -d marreq < marreq-core/scripts/init_complete.sql
+docker exec -i $(docker compose -f docker/docker-compose.yml ps -q db) psql -U rust -d marreq -v marreq_demo_seed=true < marreq-core/scripts/init_complete.sql
 ```
 
 ### 3) Install and run Ollama
@@ -66,7 +66,7 @@ RAG_MODEL=llama3.2
 ### 6) Start Marreq
 
 ```bash
-cargo run -p marreq-server
+MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-server
 ```
 
 ### 7) One-time reindex (for existing requirements)

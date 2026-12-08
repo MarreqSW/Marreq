@@ -11,8 +11,21 @@
 --
 -- Usage:
 --   diesel migration run
---   psql "$DATABASE_URL" -f scripts/init_complete.sql
+--   psql "$DATABASE_URL" -v marreq_demo_seed=true -f scripts/init_complete.sql
 -- =============================================================================
+
+-- Require host-side opt-in before any demo accounts or projects can be written.
+\set ON_ERROR_STOP on
+\if :{?marreq_demo_seed}
+\else
+    \set marreq_demo_seed false
+\endif
+\if :marreq_demo_seed
+\else
+    DO $$ BEGIN
+        RAISE EXCEPTION 'Demo seed requires -v marreq_demo_seed=true on a disposable database';
+    END $$;
+\endif
 
 -- =============================================================================
 -- PREFLIGHT CHECKS

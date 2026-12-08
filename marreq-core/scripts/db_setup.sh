@@ -154,7 +154,7 @@ success "All migrations applied"
 # ── Optionally seed demo/test data ───────────────────────────────────────────
 if [[ "${SEED}" == "true" ]]; then
   echo ""
-  bash "${SCRIPT_DIR}/db_seed.sh"
+  bash "${SCRIPT_DIR}/db_seed.sh" --demo
 fi
 
 # ── Summary ───────────────────────────────────────────────────────────────────
@@ -165,7 +165,7 @@ echo "  Connection configured (credentials omitted)"
 echo ""
 echo "Next steps:"
 if [[ "${SEED}" == "false" ]]; then
-  echo "  Load demo/test data : ./marreq-core/scripts/db_seed.sh"
+  echo "  Load demo/test data : ./marreq-core/scripts/db_seed.sh --demo"
 fi
 echo "  Start Marreq        : cargo run -p marreq-server (from repo root) or cargo run -p marreq-cloud"
 echo "  Apply future updates: ./marreq-core/scripts/db_migrate.sh up"

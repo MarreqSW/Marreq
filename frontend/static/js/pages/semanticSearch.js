@@ -6,6 +6,7 @@
  * - Optional RAG answer generation with citations
  */
 
+import { isResourceId, projectResourcePath } from '../core/paths.js';
 import { jsonFetch, postJson } from '../core/net.js';
 import { showNotification } from '../modules/notifications.js';
 
@@ -26,6 +27,8 @@ let elements = {};
  */
 export function init() {
   // Get configuration from page
+  state.projectId = null;
+  state.projectSlug = null;
   const configEl = document.getElementById('semanticSearchConfig');
   if (configEl) {
     try {
@@ -37,7 +40,7 @@ export function init() {
     }
   }
 
-  if (!state.projectId) {
+  if (!isResourceId(state.projectId)) {
     return; // No project context, disable semantic search
   }
 
@@ -191,6 +194,7 @@ function openModal() {
  * Perform semantic search.
  */
 async function performSearch() {
+  if (!isResourceId(state.projectId)) return;
   const query = elements.queryInput?.value?.trim();
   if (!query) {
     showNotification('Please enter a search query', 'warning');
@@ -331,7 +335,7 @@ function renderResults(results, total) {
 
   // Clear previous results
   if (elements.resultsList) {
-    elements.resultsList.innerHTML = '';
+    elements.resultsList.replaceChildren();
 
     // Render each result
     results.forEach((result, index) => {
@@ -343,62 +347,68 @@ function renderResults(results, total) {
   elements.results?.classList.remove('d-none');
 }
 
-/**
- * Create a result item element.
- */
+function element(tag, classes, value) {
+  const node = document.createElement(tag);
+  node.className = classes;
+  if (value != null) node.textContent = value;
+  return node;
+}
+
 function createResultItem(result, rank) {
-  const item = document.createElement('a');
-  item.href = `/${state.projectSlug || state.projectId}/requirements/show/${result.id}`;
-  item.className = 'list-group-item list-group-item-action';
+  const href = projectResourcePath(state.projectSlug || state.projectId, 'requirements', result.id);
+  const item = element(href ? 'a' : 'div', 'list-group-item list-group-item-action');
+  if (href) item.href = href;
   item.setAttribute('role', 'listitem');
 
-  // Score badge color based on rank
-  const scoreBadgeClass = rank <= 3 ? 'bg-success' : rank <= 10 ? 'bg-primary' : 'bg-secondary';
+  const layout = element('div', 'd-flex w-100 justify-content-between align-items-start');
+  const content = element('div', 'flex-grow-1 me-3');
+  const heading = element('div', 'd-flex align-items-center mb-1');
+  heading.append(
+    element('span', 'badge bg-light text-dark me-2 font-monospace', result.reference_code),
+    element('h6', 'mb-0', result.title),
+  );
+  const tags = element('div', 'd-flex flex-wrap gap-1 mt-2');
+  for (const label of [result.status, result.category, result.verification]) {
+    tags.append(element('span', 'badge bg-light text-dark', label));
+  }
+  content.append(heading, element('p', 'mb-1 text-muted small', result.snippet), tags);
 
-  item.innerHTML = `
-    <div class="d-flex w-100 justify-content-between align-items-start">
-      <div class="flex-grow-1 me-3">
-        <div class="d-flex align-items-center mb-1">
-          <span class="badge bg-light text-dark me-2 font-monospace">${escapeHtml(result.reference_code)}</span>
-          <h6 class="mb-0">${escapeHtml(result.title)}</h6>
-        </div>
-        <p class="mb-1 text-muted small">${escapeHtml(result.snippet)}</p>
-        <div class="d-flex flex-wrap gap-1 mt-2">
-          <span class="badge bg-light text-dark">${escapeHtml(result.status)}</span>
-          <span class="badge bg-light text-dark">${escapeHtml(result.category)}</span>
-          <span class="badge bg-light text-dark">${escapeHtml(result.verification)}</span>
-        </div>
-      </div>
-      <div class="text-end">
-        <span class="badge ${scoreBadgeClass}" title="Match rank">#${rank}</span>
-        ${result.lexical_rank ? `<div class="small text-muted mt-1">Lexical: #${result.lexical_rank}</div>` : ''}
-        ${result.vector_rank ? `<div class="small text-muted">Vector: #${result.vector_rank}</div>` : ''}
-      </div>
-    </div>
-  `;
-
+  const ranks = element('div', 'text-end');
+  const color = rank <= 3 ? 'bg-success' : rank <= 10 ? 'bg-primary' : 'bg-secondary';
+  const score = element('span', `badge ${color}`, `#${rank}`);
+  score.title = 'Match rank';
+  ranks.append(score);
+  if (result.lexical_rank) {
+    ranks.append(element('div', 'small text-muted mt-1', `Lexical: #${result.lexical_rank}`));
+  }
+  if (result.vector_rank) {
+    ranks.append(element('div', 'small text-muted', `Vector: #${result.vector_rank}`));
+  }
+  layout.append(content, ranks);
+  item.append(layout);
   return item;
 }
 
-/**
- * Render RAG answer.
- */
 function renderAnswer(answer, citations) {
   if (!answer || !elements.answer) return;
+  if (elements.answerText) elements.answerText.textContent = answer;
 
-  if (elements.answerText) {
-    elements.answerText.textContent = answer;
-  }
-
-  if (elements.citations && citations && citations.length > 0) {
-    elements.citations.innerHTML = `
-      <strong>Citations:</strong> 
-      ${citations.map(c => 
-        `<a href="/${state.projectSlug || state.projectId}/requirements/show/${c.requirement_id}" class="badge bg-light text-primary text-decoration-none me-1">[${escapeHtml(c.reference_code)}]</a>`
-      ).join('')}
-    `;
-  } else if (elements.citations) {
-    elements.citations.innerHTML = '';
+  if (elements.citations) {
+    elements.citations.replaceChildren();
+    if (citations?.length) {
+      const project = state.projectSlug || state.projectId;
+      elements.citations.append(element('strong', '', 'Citations:'), ' ');
+      for (const citation of citations) {
+        const href = projectResourcePath(project, 'requirements', citation.requirement_id);
+        const label = element(
+          href ? 'a' : 'span',
+          'badge bg-light text-primary text-decoration-none me-1',
+          `[${citation.reference_code ?? ''}]`,
+        );
+        if (href) label.href = href;
+        elements.citations.append(label);
+      }
+    }
   }
 
   elements.answer.classList.remove('d-none');
@@ -413,7 +423,7 @@ function resetState() {
     elements.queryInput.value = '';
   }
   if (elements.resultsList) {
-    elements.resultsList.innerHTML = '';
+    elements.resultsList.replaceChildren();
   }
 }
 
@@ -432,21 +442,10 @@ function debounceSearch() {
   }, 300);
 }
 
-/**
- * Escape HTML to prevent XSS.
- */
-function escapeHtml(str) {
-  if (!str) return '';
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-
 // Export for testing
 export const _internal = {
   state,
   performSearch,
   renderResults,
   isQuestionQuery,
-  escapeHtml,
 };

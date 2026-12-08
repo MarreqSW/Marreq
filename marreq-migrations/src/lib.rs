@@ -117,19 +117,23 @@ pub fn lock(conn: &mut PgConnection, timeout: Duration) -> Result<()> {
     }
 }
 
+fn require_rotated_bootstrap(conn: &mut PgConnection) -> Result<()> {
+    // Match the exact public fixture hash used by the frozen migrations and demo SQL.
+    let bootstrap: Flag = diesel::sql_query("SELECT EXISTS(SELECT 1 FROM public.users WHERE password_hash=$1) AS value")
+        .bind::<diesel::sql_types::Text, _>("$argon2id$v=19$m=19456,t=2,p=1$3o6cC/67ksnBxHCCF9rGHA$oWCATKyiKRCdDgWucvrMHinlWvzZNhqoUUvnpyCgOW0")
+        .get_result(conn)?;
+    ensure!(
+        !bootstrap.value,
+        "legacy demo password is enabled; rotate or disable affected credentials before serving traffic"
+    );
+    Ok(())
+}
+
 pub fn apply(conn: &mut PgConnection, development: bool) -> Result<()> {
     apply_plan(conn, development, MIGRATIONS, expected())?;
     check(conn)?;
     if !development {
-        // Historical files are immutable, including their bootstrap user. Block release
-        // progression until an operator explicitly rotates/disables that public credential.
-        let bootstrap: Flag = diesel::sql_query("SELECT EXISTS(SELECT 1 FROM public.users WHERE password_hash=$1) AS value")
-            .bind::<diesel::sql_types::Text, _>("$argon2id$v=19$m=19456,t=2,p=1$3o6cC/67ksnBxHCCF9rGHA$oWCATKyiKRCdDgWucvrMHinlWvzZNhqoUUvnpyCgOW0")
-            .get_result(conn)?;
-        ensure!(
-            !bootstrap.value,
-            "legacy bootstrap password is enabled; schema is prepared but release is blocked: rotate/disable the bootstrap account, then rerun apply"
-        );
+        require_rotated_bootstrap(conn)?;
     }
     Ok(())
 }
@@ -182,10 +186,22 @@ fn apply_plan<S: diesel::migration::MigrationSource<diesel::pg::Pg>>(
     Ok(())
 }
 
+fn check_startup(conn: &mut PgConnection, allow_demo: bool) -> Result<()> {
+    check(conn)?;
+    if !allow_demo {
+        require_rotated_bootstrap(conn)?;
+    }
+    Ok(())
+}
+
 pub fn startup_or_exit() {
-    if let Err(error) = connect().and_then(|mut conn| check(&mut conn)) {
-        eprintln!("Schema preflight failed: {error}");
+    let allow_demo = std::env::var("MARREQ_ALLOW_DEMO_CREDENTIALS").as_deref() == Ok("true");
+    if let Err(error) = connect().and_then(|mut conn| check_startup(&mut conn, allow_demo)) {
+        eprintln!("Database preflight failed: {error}");
         std::process::exit(2);
+    }
+    if allow_demo {
+        eprintln!("Public demo credentials are permitted for this disposable instance");
     }
 }
 

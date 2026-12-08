@@ -98,6 +98,27 @@ describe('Requirement Detail Page', () => {
     });
   });
 
+  it('derives the approved edit route from canonical project and requirement IDs', async () => {
+    const { buildRequirementViewModel } = await import('@presenters/requirement.js');
+    buildRequirementViewModel.mockReturnValue({});
+    document.body.innerHTML = `
+      <script id="requirement-detail-data" type="application/json">
+        {"requirement":{"id":17},"project_slug":"flight"}
+      </script>
+      <a data-action="edit-approved-requirement">Edit</a>
+      <div id="editApprovedWarningModal"></div>
+      <a id="editApprovedConfirm">Confirm</a>`;
+    const trigger = document.querySelector('[data-action="edit-approved-requirement"]');
+    const confirm = document.getElementById('editApprovedConfirm');
+    trigger.dataset.editHref = '//example.invalid/elsewhere';
+    confirm.setAttribute('href', 'https://example.invalid/elsewhere');
+
+    init();
+
+    expect(trigger.getAttribute('href')).toBe('/flight/requirements/17/edit');
+    expect(confirm.getAttribute('href')).toBe('/flight/requirements/17/edit');
+  });
+
   describe('Page Hydration', () => {
     it('should render reference field', async () => {
       const { buildRequirementViewModel } = await import('@presenters/requirement.js');

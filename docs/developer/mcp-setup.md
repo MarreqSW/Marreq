@@ -171,7 +171,7 @@ Set these before starting the MCP server (e.g. in a `.env` file or your shell):
 |------|-----|--------|
 | **Core read** | `MARREQ_MODE=read_only` (default) | Requirements (get/list/versions/diff), trace up/down, coverage report, baseline get + baseline diff |
 | **Extended read** | `MARREQ_MODE=read_extended` **or** `draft_write` | Core read **plus**: list/get verifications, list baselines, requirement/verification audit activity, requirement comments (list), verification matrix (read), project catalog (categories, applicability, statuses, methods, custom fields), diff baseline vs current requirement |
-| **Draft write** | `MARREQ_MODE=draft_write` | Extended read **plus**: create/patch requirement, set version approval, create baseline, create requirement comment |
+| **Draft write** | `MARREQ_MODE=draft_write` | Extended read **plus**: create/patch requirement, set version approval, create baseline, create requirement comment, create/update categories and applicability |
 | **Trace / matrix write** | `MARREQ_TRACE_WRITE=true` (any mode) | `put_verification_matrix`, `clear_suspect` — still requires matching API permissions (`EditRequirements`, etc.) |
 
 `draft_write` implies extended read tools (same as `read_extended` for read surface).
@@ -284,6 +284,8 @@ For Phase 2 requirement/baseline writes, set `MARREQ_MODE=draft_write`. For trac
 
 | Tool | Description |
 |------|-------------|
+| `create_category`, `create_applicability` | Create a project catalog entry and return its numeric `id`. Requires a persistent idempotency key |
+| `update_category`, `update_applicability` | Patch the supplied fields of a project catalog entry and return its updated record |
 | `create_requirement` | Create a requirement, including structured parent links; requires a persistent idempotency key in remote mode |
 | `create_verification` | Create a project-scoped verification with persistent idempotency |
 | `update_verification` | Update a project-scoped verification (status changes retain reviewer rules) |
@@ -300,6 +302,58 @@ For Phase 2 requirement/baseline writes, set `MARREQ_MODE=draft_write`. For trac
 | `create_use_case_comment` | Comment on a use case, a version or a step; idempotent |
 | `discard_use_case_draft` | Discard the shared draft of a use case (destructive hint) |
 | `set_verification_field` | Change one field of a verification without resending the rest |
+
+### Manage a project's category and applicability catalog
+
+Catalog writes require the project's `manage_project_configuration` permission
+and an unarchived project. In remote MCP, pass `project_id` on each call and
+request delegated OAuth scope `configuration:write` through consent. A grant
+with `requirements:write` still needs explicit consent for the new capability.
+OAuth grants apply to projects where the user currently has the required
+permission. A project-scoped personal API token is limited to its assigned
+project, including in remote MCP. In stdio, set `MARREQ_MODE=draft_write` and
+`MARREQ_PROJECT_ID`. A supplied `project_id` must match that configuration.
+The read-only and extended-read stdio modes exclude catalog mutations.
+
+1. Call `list_project_catalog` to discover existing entries and a suitable
+   requirement status. Remote OAuth uses `requirements:read` for discovery.
+2. Call `create_category` with
+   `{"project_id":7,"tag":"SAF","title":"Safety","description":"Safety requirements","idempotency_key":"catalog-safety-v1"}`.
+   Use `create_applicability` with its own fields and key. Each response
+   includes `status: "ok"` and the numeric `id`. Both entries are available
+   immediately through `list_project_catalog`.
+3. Supply the returned IDs as `category_id` and `applicability_id` on
+   `create_requirement` or `patch_requirement`, which use `requirements:write`
+   for delegated OAuth.
+4. To rename an entry, call the corresponding update tool with
+   `{"project_id":7,"id":12,"title":"Operational safety"}`, using its actual
+   `id`. Omitted fields keep their values. The response includes `id`,
+   `project_id`, `tag`, `title` and `description`.
+
+Both create tools require an `idempotency_key` of 1–200 ASCII letters, digits,
+periods, underscores or hyphens. Keep the key and fields across retries,
+including after a timeout. The same credential principal, project, operation,
+key and payload replay the original ID. A reused key with different values or
+an existing tag in the same project and catalog returns a conflict. An
+unauthorized project returns a permission error, and an entry outside the
+authorized project is reported as missing. Fields are trimmed. The title is
+2–100 UTF-8 bytes, the description is 1–500 bytes, and the tag is 1–50 ASCII
+letters, digits or underscores. Tags retain case and use the existing
+case-sensitive uniqueness rules.
+
+Catalog updates keep the stable IDs referenced by current and historical
+requirements. Requirement versions, approvals and baseline version references
+are preserved. Views that resolve labels from the live catalog, such as the
+requirement version comparison, display the current title for historical IDs.
+The ReqIF baseline export uses captured requirement versions and its existing
+attribute mapping. A catalog edit produces a domain audit event independently
+of the MCP invocation log. Replay produces an invocation log and reuses the
+original domain mutation.
+
+MCP catalog deletion is deferred. Requirements retain references to these
+entries across versions and baselines. A deletion workflow would need separate
+destructive authorization and verified, transactionally enforced reference
+checks covering historical and baseline data.
 
 Use case approval is not exposed to agents. The use case tools need the `use_cases:read` / `use_cases:write` scopes in remote mode ([use-cases-api.md](use-cases-api.md)).
 
@@ -343,7 +397,8 @@ Reference: shared route list in `marreq-core/src/api/mod.rs` (plus deployment-sp
 | `clear_suspect` | **Yes** (`MARREQ_TRACE_WRITE`) |
 | Baselines: list/get/bundle/diff/diff_vs_current | **Yes** list/get bundle/diff/diff_vs_current; create via draft_write |
 | Use cases: list/get/diff/links, create/edit draft/publish/link | **Yes** read in every mode, writes in draft_write; versions, comments, link delete and draft discard are **Yes**; approval and deleting a use case are **not** exposed |
-| Categories, applicability, statuses, methods, custom fields | **Read** via `list_project_catalog`; **CRUD** | **No** |
+| Categories and applicability | **Read** via `list_project_catalog`; **create and update** in draft write |
+| Statuses, methods and custom fields | **Read** via `list_project_catalog` |
 | Reviewers, my permissions | **Yes** (`list_reviewers`, `get_my_permissions`) |
 | Members | **No** |
 | Users, groups, projects (admin) | **No** |

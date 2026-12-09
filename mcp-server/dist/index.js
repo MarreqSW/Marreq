@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { buildInfo } from "./build-info.js";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -7,6 +8,10 @@ import { z } from "zod";
 import { contextAllowsReadExtended, loadContext } from "./context.js";
 import { MarreqAuthenticationError, MarreqClient } from "./client.js";
 import { loadTransportConfig, startRemoteServer } from "./remote.js";
+import { registerGapTools } from "./gap-tools.js";
+import { paginate, paginationFields } from "./pagination.js";
+import { registerResources } from "./resources.js";
+import { registerPrompts } from "./prompts.js";
 /** Requirement statements and verification descriptions use "Marreq statement Markdown" (marreq-core/src/rich_text.rs). */
 const DESCRIPTION_FORMAT = "Verification description in Marreq statement Markdown: paragraphs separated by a blank line, '- ' bulleted and '1. ' numbered lists, **bold**, *italic*, `code`, [label](https://...) links (http/https/mailto only). Max 2000 bytes including markup.";
 const STATEMENT_FORMAT = "Requirement statement in Marreq statement Markdown: paragraphs separated by a blank line, '- ' bulleted and '1. ' numbered lists, **bold**, *italic*, `code`, [label](https://...) links (http/https/mailto only). Max 2000 bytes including markup.";
@@ -64,7 +69,7 @@ export function createMarreqServer(ctx) {
     };
     const server = new McpServer({
         name: "marreq-mcp-server",
-        version: "0.1.0",
+        version: buildInfo.version,
     });
     // MCP SDK 1.x does not yet model ChatGPT's top-level `securitySchemes`
     // extension. Decorate only the public tools/list handler result so the wire
@@ -100,6 +105,10 @@ export function createMarreqServer(ctx) {
         get_requirement_activity: ["requirements:read"],
         list_requirement_comments: ["requirements:read"],
         list_project_catalog: ["requirements:read"],
+        create_category: ["configuration:write"],
+        update_category: ["configuration:write"],
+        create_applicability: ["configuration:write"],
+        update_applicability: ["configuration:write"],
         create_requirement: ["requirements:write"],
         patch_requirement: ["requirements:write"],
         create_requirement_comment: ["requirements:write"],
@@ -129,6 +138,31 @@ export function createMarreqServer(ctx) {
         edit_use_case_draft: ["use_cases:write"],
         publish_use_case_draft: ["use_cases:write"],
         link_use_case_element: ["use_cases:write"],
+        // Tool gaps (issue #416)
+        list_requirement_link_types: ["traceability:read"],
+        list_requirement_links: ["traceability:read"],
+        link_requirements: ["traceability:write"],
+        unlink_requirements: ["traceability:write"],
+        unlink_use_case_element: ["use_cases:write"],
+        clear_use_case_link_suspect: ["use_cases:write"],
+        list_linked_use_cases: ["use_cases:read"],
+        ask_requirements: ["requirements:read"],
+        list_reviewers: ["projects:read"],
+        get_my_permissions: ["projects:read"],
+        list_saved_views: ["requirements:read"],
+        list_attachments: ["requirements:read", "verifications:read"],
+        get_attention: ["projects:read"],
+        list_use_case_versions: ["use_cases:read"],
+        list_use_case_comments: ["use_cases:read"],
+        create_use_case_comment: ["use_cases:write"],
+        discard_use_case_draft: ["use_cases:write"],
+        get_close_out: ["requirements:read"],
+        impacted_tests: ["requirements:read", "verifications:read"],
+        list_verification_snapshots: ["verifications:read"],
+        compare_verification_snapshots: ["verifications:read"],
+        set_verification_field: ["verifications:write"],
+        get_baseline_contents: ["baselines:read"],
+        diff_baseline_verification_vs_current: ["verifications:read", "baselines:read"],
     };
     const originalRegisterTool = server.registerTool.bind(server);
     const unsafeRegisterTool = originalRegisterTool;
@@ -142,6 +176,8 @@ export function createMarreqServer(ctx) {
             "create_verification",
             "create_use_case",
             "publish_use_case_draft",
+            "link_requirements",
+            "create_use_case_comment",
         ].includes(name);
         const annotations = {
             readOnlyHint: !mutating,
@@ -172,11 +208,11 @@ export function createMarreqServer(ctx) {
     });
     server.registerTool("list_projects", {
         description: "List only projects accessible to the authenticated Marreq user.",
-        inputSchema: z.object({}),
+        inputSchema: z.object({ ...paginationFields }),
         annotations: { readOnlyHint: true },
-    }, async () => {
+    }, async (args) => {
         const out = await withAudit(client, "list_projects", "{}", false, () => client.listProjects());
-        return { content: [jsonContent(out)] };
+        return { content: [jsonContent(paginate(out, args ?? {}))] };
     });
     server.registerTool("get_requirement", {
         description: "Get a requirement by id (project-scoped, with trace summary)",
@@ -188,21 +224,35 @@ export function createMarreqServer(ctx) {
         return { content: [jsonContent(out)] };
     });
     server.registerTool("list_requirements", {
-        description: "List requirements in the project with optional filters (approval_state, has_tests)",
+        description: "List requirements in the project with optional filters (approval_state, has_tests, status_id, category_id, free-text q, a saved view_id from list_saved_views) and sorting (sort_column, sort_dir). Pass limit (and cursor from next_cursor) to page; without them the whole list is returned.",
         inputSchema: z.object({
             ...projectField,
             filter: z
                 .object({
                 approval_state: z.enum(["draft", "reviewed", "approved"]).optional(),
                 has_tests: z.boolean().optional(),
+                status_id: z.number().int().positive().optional(),
+                category_id: z.number().int().positive().optional(),
+                q: z.string().optional().describe("Text to find in code, title or statement"),
+                view_id: z.number().int().positive().optional().describe("Saved view id (list_saved_views)"),
             })
                 .optional(),
+            sort_column: z.string().optional(),
+            sort_dir: z.enum(["asc", "desc"]).optional(),
+            ...paginationFields,
         }),
     }, async (args) => {
         const f = args?.filter;
         const toolClient = forProject(args?.project_id);
-        const out = await withAudit(toolClient, "list_requirements", JSON.stringify(args ?? {}), false, () => toolClient.listRequirements(f?.approval_state, f?.has_tests));
-        return { content: [jsonContent(out)] };
+        const out = await withAudit(toolClient, "list_requirements", JSON.stringify(args ?? {}), false, () => toolClient.listRequirements(f?.approval_state, f?.has_tests, {
+            status_id: f?.status_id,
+            category_id: f?.category_id,
+            q: f?.q,
+            view_id: f?.view_id,
+            sort_column: args?.sort_column,
+            sort_dir: args?.sort_dir,
+        }));
+        return { content: [jsonContent(paginate(out, args ?? {}))] };
     });
     server.registerTool("get_versions", {
         description: "Get version history for a requirement",
@@ -311,11 +361,12 @@ export function createMarreqServer(ctx) {
             q: z.string().optional().describe("Filter on code, title or actor"),
             approval_state: z.enum(["draft", "reviewed", "approved", "unpublished"]).optional(),
             has_suspect: z.boolean().optional().describe("Only use cases with suspect links"),
+            ...paginationFields,
         }),
-    }, async ({ project_id, q, approval_state, has_suspect }) => {
+    }, async ({ project_id, q, approval_state, has_suspect, limit, cursor }) => {
         const toolClient = forProject(project_id);
         const out = await withAudit(toolClient, "list_use_cases", JSON.stringify({ q, approval_state, has_suspect }), false, () => toolClient.listUseCases({ q, approval_state, has_suspect }));
-        return { content: [jsonContent(out)] };
+        return { content: [jsonContent(paginate(out, { limit, cursor }))] };
     });
     server.registerTool("get_use_case", {
         description: "Get a use case: its current version (or version_id) as a marreq.use-case.v1 document with computed labels (1, 2, A3, A3.1, E4), and the shared draft (document, labels, revision) when one exists. Element ids such as s_… and b_… are stable; labels are not.",
@@ -347,21 +398,21 @@ export function createMarreqServer(ctx) {
     });
     server.registerTool("list_use_case_links", {
         description: "Requirements and verifications linked to a use case or to one of its steps, with suspect flags (a linked requirement changed since the link was made or cleared).",
-        inputSchema: z.object({ ...projectField, use_case_id: z.number().int().positive() }),
-    }, async ({ project_id, use_case_id }) => {
+        inputSchema: z.object({ ...projectField, use_case_id: z.number().int().positive(), ...paginationFields }),
+    }, async ({ project_id, use_case_id, limit, cursor }) => {
         const toolClient = forProject(project_id);
         const out = await withAudit(toolClient, "list_use_case_links", JSON.stringify({ use_case_id }), false, () => toolClient.listUseCaseLinks(use_case_id));
-        return { content: [jsonContent(out)] };
+        return { content: [jsonContent(paginate(out, { limit, cursor }))] };
     });
     // read_extended / draft_write: extra read tools (catalog, verifications, audit, matrix read, …)
     if (contextAllowsReadExtended(ctx)) {
         server.registerTool("list_verifications", {
             description: "List verifications (tests) in the project. Requires MARREQ_MODE=read_extended or draft_write.",
-            inputSchema: z.object({ ...projectField }),
-        }, async ({ project_id }) => {
+            inputSchema: z.object({ ...projectField, ...paginationFields }),
+        }, async ({ project_id, limit, cursor }) => {
             const toolClient = forProject(project_id);
             const out = await withAudit(toolClient, "list_verifications", "{}", false, () => toolClient.listVerificationsByProject());
-            return { content: [jsonContent(out)] };
+            return { content: [jsonContent(paginate(out, { limit, cursor }))] };
         });
         server.registerTool("get_verification", {
             description: "Get one verification by id. The record must belong to MARREQ_PROJECT_ID. Requires read_extended or draft_write mode.",
@@ -381,11 +432,11 @@ export function createMarreqServer(ctx) {
         });
         server.registerTool("list_baselines", {
             description: "List baselines for the project (metadata only). Use get_baseline for full snapshot.",
-            inputSchema: z.object({ ...projectField }),
-        }, async ({ project_id }) => {
+            inputSchema: z.object({ ...projectField, ...paginationFields }),
+        }, async ({ project_id, limit, cursor }) => {
             const toolClient = forProject(project_id);
             const out = await withAudit(toolClient, "list_baselines", "{}", false, () => toolClient.listBaselinesByProject());
-            return { content: [jsonContent(out)] };
+            return { content: [jsonContent(paginate(out, { limit, cursor }))] };
         });
         server.registerTool("get_requirement_activity", {
             description: "Audit log entries for a requirement (create/update history with field summaries).",
@@ -411,12 +462,13 @@ export function createMarreqServer(ctx) {
                 ...projectField,
                 requirement_id: z.string(),
                 requirement_version_id: z.number().optional(),
+                ...paginationFields,
             }),
-        }, async ({ project_id, requirement_id, requirement_version_id }) => {
+        }, async ({ project_id, requirement_id, requirement_version_id, limit, cursor }) => {
             const id = parseInt(requirement_id, 10);
             const toolClient = forProject(project_id);
             const out = await withAudit(toolClient, "list_requirement_comments", JSON.stringify({ requirement_id, requirement_version_id }), false, () => toolClient.listRequirementComments(id, requirement_version_id ?? null));
-            return { content: [jsonContent(out)] };
+            return { content: [jsonContent(paginate(out, { limit, cursor }))] };
         });
         server.registerTool("get_verification_matrix", {
             description: "Requirement ids linked to a verification in the traceability matrix (read).",
@@ -451,6 +503,59 @@ export function createMarreqServer(ctx) {
     }
     // Phase 2: draft_write tools (only when MARREQ_MODE=draft_write)
     if (ctx.mode === "draft_write") {
+        const catalogId = z.number().int().positive().max(2_147_483_647);
+        const catalogProject = { project_id: ctx.remote ? catalogId : catalogId.optional() };
+        const catalogFields = {
+            title: z.string().trim().min(2).max(100),
+            description: z.string().trim().min(1).max(500),
+            tag: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9_]+$/),
+        };
+        const catalogClient = (projectId) => {
+            if (!ctx.remote && projectId !== undefined && projectId !== ctx.projectId) {
+                throw new Error("project_id must match MARREQ_PROJECT_ID in stdio mode");
+            }
+            return forProject(projectId);
+        };
+        for (const kind of ["category", "applicability"]) {
+            const label = kind === "category" ? "category" : "applicability value";
+            const createTool = `create_${kind}`;
+            const updateTool = `update_${kind}`;
+            server.registerTool(createTool, {
+                description: `Create a project ${label} and return its numeric id for requirement assignment. Requires draft_write and manage_project_configuration; delegated OAuth requires configuration:write. Reuse the same idempotency_key and fields when retrying.`,
+                inputSchema: z.strictObject({
+                    ...catalogProject,
+                    ...catalogFields,
+                    idempotency_key: z.string().min(1).max(200).regex(/^[A-Za-z0-9_.-]+$/),
+                }),
+                outputSchema: z.object({ status: z.literal("ok"), id: catalogId }),
+                annotations: { idempotentHint: true },
+            }, async ({ project_id, idempotency_key, ...entry }) => {
+                const toolClient = catalogClient(project_id);
+                const out = await withAudit(toolClient, createTool, JSON.stringify({ tag: entry.tag }), true, () => kind === "category"
+                    ? toolClient.createCategory(entry, idempotency_key)
+                    : toolClient.createApplicability(entry, idempotency_key));
+                return { content: [jsonContent(out)], structuredContent: out };
+            });
+            server.registerTool(updateTool, {
+                description: `Update supplied fields of an existing project ${label}. Returns its updated record and stable id. Requires draft_write and manage_project_configuration; delegated OAuth requires configuration:write.`,
+                inputSchema: z.strictObject({
+                    ...catalogProject,
+                    id: catalogId,
+                    title: catalogFields.title.optional(),
+                    description: catalogFields.description.optional(),
+                    tag: catalogFields.tag.optional(),
+                }).refine(({ title, description, tag }) => title !== undefined || description !== undefined || tag !== undefined, "At least one catalog field is required"),
+                outputSchema: z.object({
+                    id: catalogId, project_id: catalogId, title: z.string(), description: z.string(), tag: z.string(),
+                }),
+            }, async ({ project_id, id, ...patch }) => {
+                const toolClient = catalogClient(project_id);
+                const out = await withAudit(toolClient, updateTool, JSON.stringify({ id }), true, () => kind === "category"
+                    ? toolClient.updateCategory(id, patch)
+                    : toolClient.updateApplicability(id, patch));
+                return { content: [jsonContent(out)], structuredContent: out };
+            });
+        }
         server.registerTool("create_requirement", {
             description: "Create a new draft requirement. reference_code is the persistent idempotency identity: retry with the same reference, title, and description returns the existing requirement; conflicting content is rejected.",
             inputSchema: z.object({
@@ -531,6 +636,7 @@ export function createMarreqServer(ctx) {
                     reviewer_id: z.number().optional(),
                     category_id: z.number().optional(),
                     applicability_id: z.number().optional(),
+                    justification: z.string().optional().describe("Why the requirement exists; an empty string clears it."),
                     custom_fields: z
                         .array(z.object({ field_id: z.number(), value: z.string() }))
                         .optional(),
@@ -708,6 +814,18 @@ export function createMarreqServer(ctx) {
             return { content: [jsonContent(out)] };
         });
     }
+    registerGapTools({
+        server: server,
+        ctx,
+        client,
+        forProject,
+        projectField,
+        operationKey,
+        withAudit,
+        jsonContent,
+    });
+    registerResources(server, { ctx, client, withAudit });
+    registerPrompts(server);
     return server;
 }
 async function main() {

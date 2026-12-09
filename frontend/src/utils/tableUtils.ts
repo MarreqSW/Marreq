@@ -1,7 +1,14 @@
 /** Escapes a string for inclusion in a CSV cell. */
-export function escapeCsv(s: string): string {
-  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+export function escapeCsv(s: string, forceQuotes = false): string {
+  if (forceQuotes || /[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
+}
+
+/** Escapes a CSV cell and marks formula-like values as spreadsheet text. */
+export function escapeSpreadsheetCsv(s: string): string {
+  // Spreadsheet importers can ignore leading whitespace and control characters.
+  const formulaLike = /^[\s\p{Cc}\p{Cf}]*[=+@＝＋－＠\t\r\n-]/u.test(s);
+  return formulaLike ? escapeCsv(`'${s}`, true) : escapeCsv(s);
 }
 
 /** Builds a compact page list: 1 2 3 4 5 … 50 style. */

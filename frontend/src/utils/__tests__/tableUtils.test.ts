@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { downloadCsv, escapeCsv, paginationItems } from '../tableUtils';
+import { downloadCsv, escapeCsv, escapeSpreadsheetCsv, paginationItems } from '../tableUtils';
 
 describe('escapeCsv', () => {
   it('returns plain strings unchanged', () => {
@@ -11,13 +11,34 @@ describe('escapeCsv', () => {
     expect(escapeCsv('a,b')).toBe('"a,b"');
   });
 
-  it('quotes strings containing newlines', () => {
-    expect(escapeCsv('line1\nline2')).toBe('"line1\nline2"');
+  it.each(['\n', '\r\n', '\r'])('quotes strings containing %j line breaks', (lineBreak) => {
+    const text = `line1${lineBreak}line2`;
+    expect(escapeCsv(text)).toBe(`"${text}"`);
   });
 
   it('quotes and doubles embedded quotes', () => {
     expect(escapeCsv('say "hi"')).toBe('"say ""hi"""');
   });
+
+  it('leaves spreadsheet text markers to callers that opt in', () => {
+    expect(escapeCsv('=1+1')).toBe('=1+1');
+  });
+});
+
+describe('escapeSpreadsheetCsv', () => {
+  it.each([
+    '=1+1', '+1', '-1', '@value', '\ttext', '\rtext', '\ntext',
+    '  =1', ' \ttext', '\u00a0+1', '\u200b-1', '\u0001@value', '\ufeff＝1',
+    '＋1', '－1', '＠value',
+  ])('quotes and adds an apostrophe before %j', (text) => {
+    expect(escapeSpreadsheetCsv(text)).toBe(`"'${text}"`);
+  });
+
+  it.each(['', '  plain text', 'naïve 🔧', '# Markdown', "It's text", 'ratio=1'])(
+    'preserves ordinary cell content %j', (text) => {
+      expect(escapeSpreadsheetCsv(text)).toBe(text);
+    },
+  );
 });
 
 describe('paginationItems', () => {

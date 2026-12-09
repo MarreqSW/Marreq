@@ -2,7 +2,7 @@ import { StrictMode, useState } from 'react';
 import { Link, MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Requirement, SavedView } from '@/api/types';
 import RequirementsTable from '../RequirementsTable';
 import RequirementsPage from '@/pages/RequirementsPage';
@@ -69,6 +69,48 @@ const parent: Requirement = {
   approval_state: 'draft',
   verification_method_ids: [],
 };
+
+const csvHeaders = [
+  'Key', 'Title', 'Category', 'Parent ids', 'Status', 'Approval',
+  'Verification method ids', 'Modified', 'Author', 'Description', 'Rationale',
+];
+
+function parseCsv(csv: string): string[][] {
+  const field = /(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r\n|\r|\n|$)/y;
+  const records: string[][] = [];
+  let record: string[] = [];
+
+  while (true) {
+    const match = field.exec(csv);
+    if (!match) throw new Error('Malformed CSV download');
+    const [, quoted, unquoted, separator] = match;
+    record.push(quoted === undefined ? unquoted : quoted.replaceAll('""', '"'));
+    if (separator === ',') continue;
+    records.push(record);
+    if (!separator) return records;
+    record = [];
+  }
+}
+
+async function downloadRequirementsCsv() {
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:requirements');
+  const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const clicked = vi.fn<(anchor: HTMLAnchorElement) => void>();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    clicked(this);
+  });
+
+  await userEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  expect(clicked).toHaveBeenCalledTimes(1);
+  expect(clicked.mock.calls[0][0].download).toBe('requirements-project-5.csv');
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:requirements');
+  const [blob] = createObjectURL.mock.calls[0];
+  if (!(blob instanceof Blob)) throw new Error('Expected a CSV Blob');
+  expect(blob.type).toBe('text/csv;charset=utf-8');
+  return parseCsv(await blob.text());
+}
 
 function Harness({ search = '', globalSearch = '' }: { search?: string; globalSearch?: string }) {
   return (
@@ -228,6 +270,117 @@ describe('RequirementsTable views', () => {
       is_project_reviewer: true,
     });
     vi.mocked(api.listSavedViews).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('downloads complete version text after the existing columns, regardless of column visibility', async () => {
+    const description = '# Límits 🔧\nUse "primary", then fallback.\r\n' + 'Engineering detail. '.repeat(2_000);
+    const rationale = 'Retain the **original** text.\rReason two.';
+    const update_date = new Date(2026, 8, 20, 12).toISOString();
+    vi.mocked(api.listRequirements).mockResolvedValue([
+      { ...alpha, current_version_id: 12, description, justification: rationale, update_date },
+      { ...parent, description: '', justification: null, update_date },
+    ]);
+
+    render(<Harness />);
+    await screen.findByRole('button', { name: alpha.title });
+    await userEvent.click(screen.getByText('Columns'));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Author' }));
+    expect(screen.queryByRole('columnheader', { name: 'Author' })).not.toBeInTheDocument();
+
+    expect(await downloadRequirementsCsv()).toEqual([
+      csvHeaders,
+      ['REQ-SYS-042', alpha.title, 'Security', '9', 'Ready for review', 'approved',
+        '4;5', '2026-09-20 12:00', 'Alice (alice)', description, rationale],
+      ['REQ-SYS-010', parent.title, 'Security', '', 'Ready for review', 'draft',
+        '', '2026-09-20 12:00', 'Alice (alice)', '', ''],
+    ]);
+    expect(api.listRequirements).toHaveBeenCalledTimes(1);
+    expect(api.patchRequirementByProject).not.toHaveBeenCalled();
+  });
+
+  it('exports both fields from the new API version after returning to Requirements', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValueOnce([
+      { ...alpha, justification: 'Original rationale' },
+    ]).mockResolvedValueOnce([
+      { ...alpha, current_version_id: 12, title: 'Revised requirement',
+        description: 'Revised description', justification: 'Revised rationale' },
+    ]);
+    const original = render(<Harness />);
+    await screen.findByRole('button', { name: alpha.title });
+    original.unmount();
+
+    render(<Harness />);
+    await screen.findByRole('button', { name: 'Revised requirement' });
+    const [headers, ...rows] = await downloadRequirementsCsv();
+    expect(headers).toEqual(csvHeaders);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].slice(9)).toEqual(['Revised description', 'Revised rationale']);
+    expect(api.listRequirements).toHaveBeenCalledTimes(2);
+  });
+
+  it('exports all filtered rows in sort order across page boundaries', async () => {
+    const matching = paginatedRequirements.slice(0, 26).map((req) => ({
+      ...req,
+      description: `Statement ${req.id}`,
+      justification: `Reason ${req.id}`,
+    }));
+    vi.mocked(api.listRequirements).mockResolvedValue([
+      ...matching,
+      { ...parent, id: 100, approval_state: 'approved' },
+      { ...parent, id: 101, title: 'Requirement excluded by approval' },
+    ]);
+    render(<Harness search="?approval=approved" globalSearch="Requirement" />);
+    await screen.findByRole('button', { name: 'Requirement 001' });
+    await userEvent.selectOptions(screen.getByLabelText('Sort requirements'), 'title');
+    await userEvent.click(screen.getByTitle('Toggle sort direction'));
+    await screen.findByRole('button', { name: 'Requirement 026' });
+    expect(screen.queryByRole('button', { name: 'Requirement 001' })).not.toBeInTheDocument();
+
+    const [headers, ...rows] = await downloadRequirementsCsv();
+    expect(headers).toEqual(csvHeaders);
+    expect(rows.map((row) => [row[1], ...row.slice(9)])).toEqual(
+      [...matching].reverse().map((req) => [req.title, req.description, req.justification]),
+    );
+  });
+
+  it('downloads a header-only CSV when search excludes every requirement', async () => {
+    render(<Harness globalSearch="unmatched phrase" />);
+    await screen.findByText('No requirements match filters.');
+    expect(await downloadRequirementsCsv()).toEqual([csvHeaders]);
+  });
+
+  it('neutralizes formula-like values throughout the downloaded row without splitting cells', async () => {
+    const title = '  +1,"literal"\r\n=2';
+    vi.mocked(api.listRequirements).mockResolvedValue([
+      { ...alpha, reference_code: '=1+1', title, description: '\tplain', justification: '\n@value' },
+    ]);
+    vi.mocked(api.listCategories).mockResolvedValue([
+      { id: 3, title: '-123', description: '', tag: 'SEC', project_id: 5 },
+    ]);
+    vi.mocked(api.listRequirementStatuses).mockResolvedValue([
+      {
+        id: 2, title: '\uFEFF@value', description: '', tag: 'review', project_id: 5,
+        is_system: false, tag_color: '#22c55e',
+      },
+    ]);
+    vi.mocked(api.listProjectMembers).mockResolvedValue([
+      { user_id: 7, role: 1, role_label: 'Editor', username: 'alice', name: '@Alice' },
+    ]);
+    render(<Harness />);
+    await screen.findByRole('table');
+
+    const [headers, ...rows] = await downloadRequirementsCsv();
+    expect(headers).toEqual(csvHeaders);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveLength(csvHeaders.length);
+    expect(rows[0].slice(0, 7)).toEqual([
+      "'=1+1", `'${title}`, "'-123", '9', "'\uFEFF@value", 'approved', '4;5',
+    ]);
+    expect(rows[0].slice(8)).toEqual(["'@Alice (alice)", "'\tplain", "'\n@value"]);
   });
 
   it('restores a directly opened page and displays its rows', async () => {

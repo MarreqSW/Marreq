@@ -571,9 +571,10 @@ has its own link (<code>?saved_view=&lt;id&gt;</code>).</li>
 <li><strong>Columns</strong> (Table only): show or hide Key, Title,
 Category, Parents, Status, Approval, Verification, Modified, Author and
 Actions.</li>
-<li><strong>Downloads</strong>: <strong>CSV</strong> with the rows shown
-(after filters and search) and <strong>Excel</strong> with the whole
-project (<a href="#92-exporting-requirements-to-excel">§9.2</a>).</li>
+<li><strong>Downloads</strong>: <strong>CSV</strong> with all matching
+rows across pages in the current sort order and <strong>Excel</strong>
+with the whole project (<a
+href="#92-exporting-requirements-to-excel">§9.2</a>).</li>
 <li>The number of requirements found, and <strong>Show rows</strong>
 (25, 50 or 100 per page).</li>
 </ul>
@@ -1648,8 +1649,17 @@ the <strong>Excel</strong> button on the Requirements list.</li>
 <li>The workbook (<code>.xlsx</code>) contains every requirement in the
 project with all configured fields, and a <strong>Comments</strong>
 sheet when there are comments.</li>
-<li>The <strong>CSV</strong> button next to it downloads only the rows
-currently shown (after filters and Global Search).</li>
+<li>The <strong>CSV</strong> button exports all requirements that match
+the active filters and Global Search, across all pages in the current
+sort order. It includes the full <strong>Description</strong> and
+<strong>Rationale</strong> from the listed requirement version,
+regardless of which table columns are visible. Rationale is stored as
+<code>justification</code> in the API and exports as an empty cell when
+unset. Markdown is exported as source text.</li>
+<li>The requirements CSV prefixes formula-like cells with an apostrophe
+so spreadsheet importers can treat them as text. CSV parsers read the
+apostrophe as part of the cell value. Spreadsheet behavior can vary,
+especially after saving the file again.</li>
 </ul>
 <h3 id="93-exporting-verifications-to-excel">9.3 Exporting Verifications
 to Excel</h3>

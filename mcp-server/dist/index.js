@@ -505,9 +505,13 @@ export function createMarreqServer(ctx) {
     if (ctx.mode === "draft_write") {
         const catalogId = z.number().int().positive().max(2_147_483_647);
         const catalogProject = { project_id: ctx.remote ? catalogId : catalogId.optional() };
+        const catalogText = (minBytes, maxBytes) => z.string().trim().min(1).max(maxBytes).refine((value) => {
+            const bytes = Buffer.byteLength(value, "utf8");
+            return !value.includes("\0") && bytes >= minBytes && bytes <= maxBytes;
+        }, `Use ${minBytes}–${maxBytes} UTF-8 bytes without null characters`);
         const catalogFields = {
-            title: z.string().trim().min(2).max(100),
-            description: z.string().trim().min(1).max(500),
+            title: catalogText(2, 100),
+            description: catalogText(1, 500),
             tag: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9_]+$/),
         };
         const catalogClient = (projectId) => {

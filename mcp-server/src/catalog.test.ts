@@ -53,7 +53,7 @@ describe("catalog MCP tools", () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       if (String(url).endsWith("/api/mcp/audit")) return json({ status: "ok" });
       if (init?.method === "POST") return json({ status: "ok", id: 12 }, 201);
-      return json({ ...fields, title: "Renamed", id: 12, project_id: 7 });
+      return json({ ...fields, title: "é", id: 12, project_id: 7 });
     });
     const client = await connect(context);
     try {
@@ -63,6 +63,7 @@ describe("catalog MCP tools", () => {
       for (const [name, invalid] of [
         ["create_category", fields],
         ["create_category", { ...args, tag: "invalid tag" }],
+        ["create_category", { ...args, title: "é".repeat(51) }],
         ["create_category", { ...args, project_id: 8 }],
         ["update_category", { id: 1 }],
         ["update_applicability", { id: 0, tag: "NEW" }],
@@ -74,7 +75,7 @@ describe("catalog MCP tools", () => {
       const create = await client.callTool({ name: "create_category", arguments: args });
       expect(create.content).toEqual([{ type: "text", text: JSON.stringify({ status: "ok", id: 12 }, null, 2) }]);
       expect(create.structuredContent).toEqual({ status: "ok", id: 12 });
-      const updated = await client.callTool({ name: "update_applicability", arguments: { id: 12, title: "Renamed" } });
+      const updated = await client.callTool({ name: "update_applicability", arguments: { id: 12, title: "é" } });
       expect(updated.isError).toBeUndefined();
       expect(fetch).toHaveBeenNthCalledWith(1, "http://localhost:8000/api/projects/7/categories", expect.objectContaining({
         method: "POST",
@@ -85,7 +86,7 @@ describe("catalog MCP tools", () => {
         body: expect.stringContaining('"tool_name":"create_category"'),
       }));
       expect(fetch).toHaveBeenNthCalledWith(3, "http://localhost:8000/api/projects/7/applicability/12", expect.objectContaining({
-        method: "PATCH", body: '{"title":"Renamed"}',
+        method: "PATCH", body: '{"title":"é"}',
       }));
     } finally {
       await client.close();

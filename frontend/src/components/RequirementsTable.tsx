@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useDashboard } from '@/context/DashboardContext';
-import { escapeCsv, downloadCsv } from '@/utils/tableUtils';
+import { escapeSpreadsheetCsv, downloadCsv } from '@/utils/tableUtils';
 import { formatUserLabel } from '@/utils/userLabel';
 import { preventEditNavigationIfUnconfirmed } from '@/utils/confirmEditApprovedRequirement';
 import { Pagination } from '@/components/table/Pagination';
@@ -574,20 +574,24 @@ export default function RequirementsTable({
       'Verification method ids',
       'Modified',
       'Author',
+      'Description',
+      'Rationale',
     ];
     const rows = filtered.map((req) => {
       const st = statusById.get(req.status_id);
       return [
-        escapeCsv(req.reference_code || `#${req.id}`),
-        escapeCsv(req.title),
-        escapeCsv(categoryById.get(req.category_id) ?? ''),
-        escapeCsv(parentRequirementIdsForDisplay(req).join(';')),
-        escapeCsv(st?.title ?? ''),
-        escapeCsv(req.approval_state),
-        escapeCsv((req.verification_method_ids ?? []).join(';')),
-        escapeCsv(formatModified(req.update_date)),
-        escapeCsv(userLabel(req.author_id)),
-      ];
+        req.reference_code || `#${req.id}`,
+        req.title,
+        categoryById.get(req.category_id) ?? '',
+        parentRequirementIdsForDisplay(req).join(';'),
+        st?.title ?? '',
+        req.approval_state,
+        (req.verification_method_ids ?? []).join(';'),
+        formatModified(req.update_date),
+        userLabel(req.author_id),
+        req.description,
+        req.justification ?? '',
+      ].map(escapeSpreadsheetCsv);
     });
     downloadCsv(`requirements-project-${projectId}.csv`, headers, rows);
   }, [filtered, statusById, categoryById, userLabel, projectId]);

@@ -244,7 +244,7 @@ Above the list:
 - **Filters**: **Status**, **Category** and **Approval** (All, Draft, Reviewed, Approved), plus a **Sort** field with a ↑/↓ direction toggle. **Reset Filters** clears them. To search by text, use **Global Search** in the top bar.
 - **Saved views**: save the current filters and sort as a named view with **Save current as…**, either **Private** or **Shared** with the project. Pick a saved view to apply it, **Update** it with the current settings, or **Delete** it. A view used by a baseline is marked *locked* and cannot be changed. A saved view has its own link (`?saved_view=<id>`).
 - **Columns** (Table only): show or hide Key, Title, Category, Parents, Status, Approval, Verification, Modified, Author and Actions.
-- **Downloads**: **CSV** with the rows shown (after filters and search) and **Excel** with the whole project ([§9.2](#92-exporting-requirements-to-excel)).
+- **Downloads**: **CSV** with all matching rows across pages in the current sort order and **Excel** with the whole project ([§9.2](#92-exporting-requirements-to-excel)).
 - The number of requirements found, and **Show rows** (25, 50 or 100 per page).
 
 Table and List keep the selected page in the URL (for example, `?page=3`), so you can reload or bookmark it. If that page is no longer available, the view opens the last available page.
@@ -695,7 +695,8 @@ You see:
 
 - **Reports & exports → Requirements (.xlsx)**, or the **Excel** button on the Requirements list.
 - The workbook (`.xlsx`) contains every requirement in the project with all configured fields, and a **Comments** sheet when there are comments.
-- The **CSV** button next to it downloads only the rows currently shown (after filters and Global Search).
+- The **CSV** button exports all requirements that match the active filters and Global Search, across all pages in the current sort order. It includes the full **Description** and **Rationale** from the listed requirement version, regardless of which table columns are visible. Rationale is stored as `justification` in the API and exports as an empty cell when unset. Markdown is exported as source text.
+- The requirements CSV prefixes formula-like cells with an apostrophe so spreadsheet importers can treat them as text. CSV parsers read the apostrophe as part of the cell value. Spreadsheet behavior can vary, especially after saving the file again.
 
 ### 9.3 Exporting Verifications to Excel
 

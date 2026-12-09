@@ -2,6 +2,7 @@
 // it provides an isolated fixture DB and loopback-only Rocket process.
 import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
+import { smokeCatalog } from '../mcp-server/scripts/smoke-catalog.mjs';
 import { MarreqClient } from '../mcp-server/dist/client.js';
 import { fetchJson } from '../frontend/src/api/transport.ts';
 import { getCsrfToken, loginJson, getMe, logoutJson, getConnectedIdentities,
@@ -79,3 +80,9 @@ assert.equal(detail.id, created.id);
 await assert.rejects(() => reader.createUseCase({ title: 'Denied write' }, `network-contract-denied-key-${mode}`), (error) => error.status === 403 && error.challenge?.includes('use_cases:write'));
 await assert.rejects(() => reader.withProject(2).listUseCases(), (error) => error.status === 403 || /403/.test(error.message));
 console.log('Real frontend transport and MCP HTTP read/write/scope/project-boundary checks passed.');
+
+const protectedResource = await fetchJson('/.well-known/oauth-protected-resource/mcp');
+assert.ok(discovery.scopes_supported.includes('configuration:write'));
+assert.ok(protectedResource.scopes_supported.includes('configuration:write'));
+await smokeCatalog(base, mode);
+console.log('Real MCP catalog discovery, assignment, update, replay and OAuth checks passed.');

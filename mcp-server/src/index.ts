@@ -26,12 +26,12 @@ function jsonContent(data: unknown) {
   return { type: "text" as const, text };
 }
 
-async function withAudit(
+async function withAudit<T>(
   client: MarreqClient,
   toolName: string,
   paramsSummary: string,
   isWrite: boolean,
-  fn: () => Promise<unknown>
+  fn: () => Promise<T>
 ) {
   let resultSummary: string;
   try {
@@ -120,6 +120,10 @@ export function createMarreqServer(ctx: SessionContext) {
     get_requirement_activity: ["requirements:read"],
     list_requirement_comments: ["requirements:read"],
     list_project_catalog: ["requirements:read"],
+    create_category: ["configuration:write"],
+    update_category: ["configuration:write"],
+    create_applicability: ["configuration:write"],
+    update_applicability: ["configuration:write"],
     create_requirement: ["requirements:write"],
     patch_requirement: ["requirements:write"],
     create_requirement_comment: ["requirements:write"],
@@ -789,6 +793,76 @@ export function createMarreqServer(ctx: SessionContext) {
 
   // Phase 2: draft_write tools (only when MARREQ_MODE=draft_write)
   if (ctx.mode === "draft_write") {
+    const catalogId = z.number().int().positive().max(2_147_483_647);
+    const catalogProject = { project_id: ctx.remote ? catalogId : catalogId.optional() };
+    const catalogText = (minBytes: number, maxBytes: number) =>
+      z.string().trim().min(1).max(maxBytes).refine((value) => {
+        const bytes = Buffer.byteLength(value, "utf8");
+        return !value.includes("\0") && bytes >= minBytes && bytes <= maxBytes;
+      }, `Use ${minBytes}–${maxBytes} UTF-8 bytes without null characters`);
+    const catalogFields = {
+      title: catalogText(2, 100),
+      description: catalogText(1, 500),
+      tag: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9_]+$/),
+    };
+    const catalogClient = (projectId?: number) => {
+      if (!ctx.remote && projectId !== undefined && projectId !== ctx.projectId) {
+        throw new Error("project_id must match MARREQ_PROJECT_ID in stdio mode");
+      }
+      return forProject(projectId);
+    };
+    for (const kind of ["category", "applicability"] as const) {
+      const label = kind === "category" ? "category" : "applicability value";
+      const createTool = `create_${kind}` as const;
+      const updateTool = `update_${kind}` as const;
+      server.registerTool(
+        createTool,
+        {
+          description: `Create a project ${label} and return its numeric id for requirement assignment. Requires draft_write and manage_project_configuration; delegated OAuth requires configuration:write. Reuse the same idempotency_key and fields when retrying.`,
+          inputSchema: z.strictObject({
+            ...catalogProject,
+            ...catalogFields,
+            idempotency_key: z.string().min(1).max(200).regex(/^[A-Za-z0-9_.-]+$/),
+          }),
+          outputSchema: z.object({ status: z.literal("ok"), id: catalogId }),
+          annotations: { idempotentHint: true },
+        },
+        async ({ project_id, idempotency_key, ...entry }) => {
+          const toolClient = catalogClient(project_id);
+          const out = await withAudit(toolClient, createTool, JSON.stringify({ tag: entry.tag }), true,
+            () => kind === "category"
+              ? toolClient.createCategory(entry, idempotency_key)
+              : toolClient.createApplicability(entry, idempotency_key));
+          return { content: [jsonContent(out)], structuredContent: out };
+        }
+      );
+      server.registerTool(
+        updateTool,
+        {
+          description: `Update supplied fields of an existing project ${label}. Returns its updated record and stable id. Requires draft_write and manage_project_configuration; delegated OAuth requires configuration:write.`,
+          inputSchema: z.strictObject({
+            ...catalogProject,
+            id: catalogId,
+            title: catalogFields.title.optional(),
+            description: catalogFields.description.optional(),
+            tag: catalogFields.tag.optional(),
+          }).refine(({ title, description, tag }) => title !== undefined || description !== undefined || tag !== undefined,
+            "At least one catalog field is required"),
+          outputSchema: z.object({
+            id: catalogId, project_id: catalogId, title: z.string(), description: z.string(), tag: z.string(),
+          }),
+        },
+        async ({ project_id, id, ...patch }) => {
+          const toolClient = catalogClient(project_id);
+          const out = await withAudit(toolClient, updateTool, JSON.stringify({ id }), true,
+            () => kind === "category"
+              ? toolClient.updateCategory(id, patch)
+              : toolClient.updateApplicability(id, patch));
+          return { content: [jsonContent(out)], structuredContent: out };
+        }
+      );
+    }
+
     server.registerTool(
       "create_requirement",
       {

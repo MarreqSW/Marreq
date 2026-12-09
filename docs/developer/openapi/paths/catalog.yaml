@@ -526,3 +526,171 @@
       - cookieAuth: []
     x-marreq-authorization: ManageProjectConfiguration;not-archived
     x-marreq-csrf: session-csrf
+
+/api/projects/{project_id}/categories:
+  post:
+    operationId: categories_create_by_project
+    description: Create with a required replay key scoped to actor, credential, project and operation.
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 200, pattern: '^[A-Za-z0-9_.-]+$'}
+    requestBody:
+      required: true
+      content:
+        application/json: {schema: {$ref: ../schemas/catalog.yaml#/CreateCatalogEntry}}
+    responses:
+      '201':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/catalog.yaml#/CreatedCatalogEntry}}}
+      '400':
+        description: Field validation or invalid Idempotency-Key.
+      '401':
+        description: Authentication required.
+      '403':
+        description: Project access, permission, scope or CSRF check failed.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Malformed request fields.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: [configuration:write]
+    x-marreq-authorization: project-membership;ManageProjectConfiguration;not-archived
+    x-marreq-csrf: session-csrf
+
+/api/projects/{project_id}/categories/{id}:
+  patch:
+    operationId: categories_patch_by_project
+    description: Patch the supplied fields and return the resulting row. Catalog identifiers and ownership are immutable.
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+      - in: path
+        name: id
+        required: true
+        schema: {type: integer, minimum: 1}
+    requestBody:
+      required: true
+      content:
+        application/json: {schema: {$ref: ../schemas/catalog.yaml#/PatchCatalogEntry}}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/catalog.yaml#/Category}}}
+      '400':
+        description: Field validation or invalid Idempotency-Key.
+      '401':
+        description: Authentication required.
+      '403':
+        description: Project access, permission, scope or CSRF check failed.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Malformed request fields.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: [configuration:write]
+    x-marreq-authorization: project-membership;ManageProjectConfiguration;not-archived
+    x-marreq-csrf: session-csrf
+
+/api/projects/{project_id}/applicability:
+  post:
+    operationId: applicability_create_by_project
+    description: Create with a required replay key scoped to actor, credential, project and operation.
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 200, pattern: '^[A-Za-z0-9_.-]+$'}
+    requestBody:
+      required: true
+      content:
+        application/json: {schema: {$ref: ../schemas/catalog.yaml#/CreateCatalogEntry}}
+    responses:
+      '201':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/catalog.yaml#/CreatedCatalogEntry}}}
+      '400':
+        description: Field validation or invalid Idempotency-Key.
+      '401':
+        description: Authentication required.
+      '403':
+        description: Project access, permission, scope or CSRF check failed.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Malformed request fields.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: [configuration:write]
+    x-marreq-authorization: project-membership;ManageProjectConfiguration;not-archived
+    x-marreq-csrf: session-csrf
+
+/api/projects/{project_id}/applicability/{id}:
+  patch:
+    operationId: applicability_patch_by_project
+    description: Patch the supplied fields and return the resulting row. Catalog identifiers and ownership are immutable.
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+      - in: path
+        name: id
+        required: true
+        schema: {type: integer, minimum: 1}
+    requestBody:
+      required: true
+      content:
+        application/json: {schema: {$ref: ../schemas/catalog.yaml#/PatchCatalogEntry}}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/catalog.yaml#/Applicability}}}
+      '400':
+        description: Field validation or invalid Idempotency-Key.
+      '401':
+        description: Authentication required.
+      '403':
+        description: Project access, permission, scope or CSRF check failed.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Malformed request fields.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: [configuration:write]
+    x-marreq-authorization: project-membership;ManageProjectConfiguration;not-archived
+    x-marreq-csrf: session-csrf

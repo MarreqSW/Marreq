@@ -1,3 +1,4 @@
+import { buildInfo } from "./build-info.js";
 import { randomUUID } from "node:crypto";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
@@ -83,6 +84,7 @@ export async function startRemoteServer(config, createServer) {
     });
     const sessions = new Map();
     app.get("/healthz", (_req, res) => res.status(200).json({ status: "ok" }));
+    app.get("/build-info", (_req, res) => res.json(buildInfo));
     const idleMs = config.sessionIdleMs ?? 30 * 60_000;
     const absoluteMs = config.sessionAbsoluteMs ?? 8 * 60 * 60_000;
     const maxSessions = config.maxSessions ?? 1_000;

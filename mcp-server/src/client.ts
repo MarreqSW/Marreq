@@ -4,6 +4,11 @@ type UseCaseRow = components["schemas"]["use_cases_UseCaseRow_response"];
 type UseCaseDetail = components["schemas"]["use_cases_UseCaseDetail_response"];
 type UseCaseDraft = components["schemas"]["use_cases_DraftView_response"];
 type UseCaseDraftChange = components["schemas"]["use_cases_DraftChangeView_response"];
+type CreateCatalogEntry = components["schemas"]["CreateCatalogEntry"];
+type PatchCatalogEntry = components["schemas"]["PatchCatalogEntry"];
+type CreatedCatalogEntry = components["schemas"]["CreatedCatalogEntry"];
+type Category = components["schemas"]["Category"];
+type Applicability = components["schemas"]["Applicability"];
 import type { SessionContext } from "./context.js";
 import { currentBearer } from "./credentials.js";
 
@@ -333,6 +338,36 @@ export class MarreqClient {
   /** Aggregated catalog rows for MARREQ_PROJECT_ID (parallel GETs, filtered client-side where needed). */
   async listProjectCatalog() {
     return this.request(`/api/projects/${this.ctx.projectId}/catalog`);
+  }
+
+  async createCategory(entry: CreateCatalogEntry, key: string) {
+    return this.request<CreatedCatalogEntry>(`/api/projects/${this.ctx.projectId}/categories`, {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: JSON.stringify(entry),
+    });
+  }
+
+  async updateCategory(id: number, patch: PatchCatalogEntry) {
+    return this.request<Category>(`/api/projects/${this.ctx.projectId}/categories/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  }
+
+  async createApplicability(entry: CreateCatalogEntry, key: string) {
+    return this.request<CreatedCatalogEntry>(`/api/projects/${this.ctx.projectId}/applicability`, {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: JSON.stringify(entry),
+    });
+  }
+
+  async updateApplicability(id: number, patch: PatchCatalogEntry) {
+    return this.request<Applicability>(`/api/projects/${this.ctx.projectId}/applicability/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
   }
 
   async createRequirementComment(

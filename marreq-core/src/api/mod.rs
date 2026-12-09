@@ -280,6 +280,10 @@ pub fn routes_with_policies() -> Vec<(RoutePolicy, Route)> {
         use_cases::set_version_approval,
     );
     policy_routes!(r, ProjectManagement;
+        categories::create_by_project,
+        categories::patch_by_project,
+        applicability::create_by_project,
+        applicability::patch_by_project,
         members::set_member_role,
         members::remove_member,
         members::put_project_reviewers,

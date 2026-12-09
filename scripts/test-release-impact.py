@@ -108,6 +108,8 @@ class ReleaseImpactTest(unittest.TestCase):
             ("docs/developer/openapi/paths/auth.yaml", (), ("api_contracts",)),
             ("tools/marreq-contracts/src/contract.rs", (), ("api_contracts",)),
             ("scripts/generate-api-types.mjs", (), ("api_contracts",)),
+            ("mcp-server/scripts/smoke-catalog.mjs", (), ("api_contracts",)),
+            ("mcp-server/dist/build-info.json", (), ()),
             ("package-lock.json", (), ("api_contracts", "frontend")),
             ("frontend/src/api/generated-contract.ts", ("frontend",), ("frontend", "api_contracts")),
             ("mcp-server/compatibility.json", ("mcp",), ("mcp", "api_contracts")),

@@ -337,6 +337,7 @@ macro_rules! scoped_guard {
         }
     };
 }
+scoped_guard!(ConfigurationWrite, "configuration:write");
 scoped_guard!(ProjectsRead, "projects:read");
 scoped_guard!(RequirementsRead, "requirements:read");
 scoped_guard!(RequirementsWrite, "requirements:write");

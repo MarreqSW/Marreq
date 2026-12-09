@@ -83,3 +83,16 @@ authorization remains the security control.
 
 Avoid destructive operations. Do not attempt requirement deletion or generic
 REST calls outside the published MCP tools.
+
+
+### Managing categories and applicability
+
+Use `list_project_catalog` to discover available IDs. For an authorized
+catalog change in draft-write mode, use `create_category` or
+`create_applicability` with `tag`, `title`, `description` and a persistent
+`idempotency_key`. Keep that key and payload on retry. Both tools return a
+numeric `id` for `create_requirement` and `patch_requirement`. For edits,
+use `update_category` or `update_applicability` with the entry's `id` and
+only the fields that should change. Use the same project for catalog and
+requirement calls. Delegated OAuth requires `configuration:write` and
+Marreq checks `manage_project_configuration`. MCP catalog deletion is deferred.

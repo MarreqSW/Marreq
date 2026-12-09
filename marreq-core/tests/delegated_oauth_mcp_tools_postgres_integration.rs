@@ -12,9 +12,12 @@ use diesel::connection::SimpleConnection;
 use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use diesel::sql_types::{Array, Integer, Text};
+use marreq_core::app::AppState;
 use marreq_core::auth::delegated::hash_secret;
+use marreq_core::repository::ProjectMembersRepository;
 use rocket::http::{ContentType, Header, Status};
 use rocket::local::asynchronous::Client;
+use serde_json::{Value, json};
 
 struct TestMode;
 impl marreq_core::deployment::DeploymentMode for TestMode {
@@ -91,6 +94,7 @@ async fn status_of(
         "POST" => client.post(path.to_owned()),
         "DELETE" => client.delete(path.to_owned()),
         "PUT" => client.put(path.to_owned()),
+        "PATCH" => client.patch(path.to_owned()),
         other => panic!("unsupported method {other}"),
     }
     .header(bearer(token));
@@ -115,7 +119,8 @@ async fn status_of(
             .append(true)
             .open(output)
             .expect("contract transcript");
-        writeln!(file, "{record}").expect("record actual Rocket exchange");
+        file.write_all(format!("{record}\n").as_bytes())
+            .expect("record actual Rocket exchange");
     }
     (status, text)
 }
@@ -147,11 +152,13 @@ async fn delegated_scopes_gate_the_routes_wrapped_by_mcp_tools() {
     conn.batch_execute(
         "TRUNCATE users, projects, oauth_clients RESTART IDENTITY CASCADE;
          INSERT INTO users (id,username,name,email,password_hash,is_admin) VALUES
-           (1,'manager','Manager','manager@example.test','!',false);
+           (1,'manager','Manager','manager@example.test','!',false),
+           (2,'author','Author','author@example.test','!',false),
+           (3,'dual-admin','Dual Admin','dual-admin@example.test','!',false);
          INSERT INTO projects (id,name,description,status,owner_id,slug) VALUES
            (1,'Project A','A','active',1,'project-a'),
            (2,'Project B','B','active',NULL,'project-b');
-         INSERT INTO project_members (project_id,user_id,role) VALUES (1,1,2);
+         INSERT INTO project_members (project_id,user_id,role) VALUES (1,1,1),(1,2,3),(1,3,1),(2,3,1);
          INSERT INTO project_reviewers (project_id,user_id) VALUES (1,1);
          INSERT INTO requirement_status (id,title,description,tag,project_id,is_system) VALUES (1,'Draft','','DRAFT',1,true),(2,'Draft','','DRAFT',2,true);
          INSERT INTO categories (id,title,description,tag,project_id) VALUES (1,'General','','GEN',1),(2,'General','','GEN',2);
@@ -166,7 +173,11 @@ async fn delegated_scopes_gate_the_routes_wrapped_by_mcp_tools() {
          INSERT INTO requirement_version_links (id,source_version_id,target_version_id,link_type,project_id) VALUES (500,3,4,'DERIVES_FROM',2);
          INSERT INTO verifications (id,name,reference_code,description,source,status_id,project_id,verification_method_id,author_id,reviewer_id)
            VALUES (1,'Verification','VER-1','Description','manual',1,1,1,1,1);
-         SELECT setval(pg_get_serial_sequence('requirement_version_links','id'), 500);",
+         SELECT setval(pg_get_serial_sequence('requirement_version_links','id'), 500);
+         SELECT setval(pg_get_serial_sequence('requirements','id'), 4);
+         SELECT setval(pg_get_serial_sequence('requirement_versions','id'), 4);
+         SELECT setval(pg_get_serial_sequence('categories','id'), 2);
+         SELECT setval(pg_get_serial_sequence('applicability','id'), 2);",
     )
     .expect("seed fixtures");
     // Isolated browser-session fixture, also used by the real HTTP smoke test.
@@ -182,6 +193,18 @@ async fn delegated_scopes_gate_the_routes_wrapped_by_mcp_tools() {
         ("uc-read", vec!["use_cases:read"]),
         ("uc-write", vec!["use_cases:read", "use_cases:write"]),
         ("req-read", vec!["requirements:read"]),
+        ("req-write", vec!["requirements:write"]),
+        (
+            "catalog-write",
+            vec![
+                "requirements:read",
+                "requirements:write",
+                "configuration:write",
+                "requirements:approve",
+                "baselines:read",
+                "baselines:write",
+            ],
+        ),
         ("trace-read", vec!["traceability:read"]),
         ("trace-write", vec!["traceability:write"]),
         ("ver-read", vec!["verifications:read"]),
@@ -190,6 +213,27 @@ async fn delegated_scopes_gate_the_routes_wrapped_by_mcp_tools() {
     ] {
         insert_token(&mut conn, raw, 1, &scopes, false, false);
     }
+
+    insert_token(
+        &mut conn,
+        "catalog-author",
+        2,
+        &["configuration:write", "requirements:write"],
+        false,
+        false,
+    );
+    insert_token(
+        &mut conn,
+        "catalog-dual",
+        3,
+        &["configuration:write"],
+        false,
+        false,
+    );
+    diesel::sql_query("INSERT INTO user_api_tokens (user_id, token_hash, name, project_id) VALUES (3, $1, 'catalog-project-a', 1)")
+        .bind::<Text, _>(hash_secret("catalog-project-a"))
+        .execute(&mut conn)
+        .unwrap();
 
     marreq_core::config::AppConfig::install_from_env_or_exit();
     let rocket = marreq_core::app::build_with_auth(
@@ -206,6 +250,7 @@ async fn delegated_scopes_gate_the_routes_wrapped_by_mcp_tools() {
         let (status, _) = status_of(&client, "GET", path, "uc-read", None, None).await;
         assert_eq!(status, Status::Ok);
     }
+    catalog_workflow(&client, &mut conn).await;
     let use_cases = format!("{RES_BASE}/use-cases");
     let (status, _) = status_of(&client, "GET", &use_cases, "req-read", None, None).await;
     assert_eq!(status, Status::Forbidden);
@@ -439,4 +484,388 @@ async fn delegated_scopes_gate_the_routes_wrapped_by_mcp_tools() {
     )
     .await;
     assert_eq!(status, Status::Ok, "{body}");
+}
+
+async fn catalog_workflow(client: &Client, conn: &mut PgConnection) {
+    use marreq_core::api::{applicability, categories};
+    use marreq_core::repository::{CacheRepository, DieselRepo};
+    use std::sync::{Arc, RwLock};
+
+    // Give the second Rocket instance its own cache and lock. Both
+    // applications use the same test database through separate connections.
+    let second_state = AppState {
+        repo: Arc::new(RwLock::new(CacheRepository::new(
+            DieselRepo::new().unwrap(),
+            60,
+        ))),
+    };
+    let second_app = Arc::new(
+        Client::tracked(rocket::build().manage(second_state).mount(
+            "/api",
+            rocket::routes![
+                categories::create_by_project,
+                applicability::create_by_project
+            ],
+        ))
+        .await
+        .unwrap(),
+    );
+    let writer = "catalog-write";
+    let key = Some("catalog-persisted-key-475");
+    let payload =
+        json!({"title":"Catalog entry", "description":"  Original description  ", "tag":"ENTRY"});
+    let patch = json!({"title":"Renamed", "tag":"REVISED"});
+    let catalog_path = format!("{RES_BASE}/catalog");
+    let (status, before) = status_of(client, "GET", &catalog_path, writer, None, None).await;
+    assert_eq!(status, Status::Ok);
+    let before: Value = serde_json::from_str(&before).unwrap();
+
+    let mut ids = Vec::new();
+    for collection in ["categories", "applicability"] {
+        let path = format!("{RES_BASE}/{collection}");
+        let other_project = format!("/api/projects/2/{collection}");
+        for (request_path, token, expected) in [
+            (path.as_str(), "req-write", Status::Forbidden),
+            (path.as_str(), "catalog-author", Status::Forbidden),
+            (other_project.as_str(), writer, Status::Forbidden),
+            (
+                other_project.as_str(),
+                "catalog-project-a",
+                Status::Forbidden,
+            ),
+        ] {
+            let (status, body) = status_of(
+                client,
+                "POST",
+                request_path,
+                token,
+                Some(payload.clone()),
+                key,
+            )
+            .await;
+            assert_eq!(status, expected, "{request_path} / {token}: {body}");
+        }
+
+        // Two separate application states exercise PostgreSQL's unique key.
+        let retry = rocket::tokio::spawn({
+            let second_app = second_app.clone();
+            let path = path.clone();
+            let payload = payload.clone();
+            async move { status_of(&second_app, "POST", &path, writer, Some(payload), key).await }
+        });
+        let first = status_of(client, "POST", &path, writer, Some(payload.clone()), key).await;
+        let retry = retry.await.unwrap();
+        assert_eq!(first.0, Status::Created, "{}", first.1);
+        assert_eq!(retry, first);
+        let id = serde_json::from_str::<Value>(&first.1).unwrap()["id"]
+            .as_i64()
+            .unwrap();
+        ids.push(id);
+        assert_eq!(
+            status_of(client, "POST", &path, writer, Some(payload.clone()), key).await,
+            first
+        );
+        assert_eq!(
+            status_of(
+                client,
+                "POST",
+                &path,
+                writer,
+                Some(json!({"title":"Different", "description":"Other", "tag":"OTHER"})),
+                key
+            )
+            .await
+            .0,
+            Status::Conflict
+        );
+        assert_eq!(
+            status_of(
+                client,
+                "POST",
+                &path,
+                writer,
+                Some(payload.clone()),
+                Some("other-create-key")
+            )
+            .await
+            .0,
+            Status::Conflict,
+            "project tags are unique"
+        );
+        assert_eq!(
+            status_of(client, "POST", &path, writer, Some(payload.clone()), None)
+                .await
+                .0,
+            Status::BadRequest
+        );
+        for invalid in [
+            json!({"title":" ", "description":"Description", "tag":"BAD"}),
+            json!({"title":"Title", "description":"Description", "tag":"invalid tag"}),
+            json!({"title":"Title", "description":"x".repeat(501), "tag":"BAD"}),
+        ] {
+            assert_eq!(
+                status_of(
+                    client,
+                    "POST",
+                    &path,
+                    writer,
+                    Some(invalid),
+                    Some("invalid-create")
+                )
+                .await
+                .0,
+                Status::BadRequest
+            );
+        }
+
+        let foreign = format!("{path}/2");
+        let absent = format!("{path}/9999");
+        let foreign_result =
+            status_of(client, "PATCH", &foreign, writer, Some(patch.clone()), None).await;
+        assert_eq!(foreign_result.0, Status::NotFound);
+        assert_eq!(
+            status_of(client, "PATCH", &absent, writer, Some(patch.clone()), None).await,
+            foreign_result
+        );
+        assert_eq!(
+            status_of(
+                client,
+                "PATCH",
+                &format!("{path}/{id}"),
+                "catalog-author",
+                Some(patch.clone()),
+                None
+            )
+            .await
+            .0,
+            Status::Forbidden
+        );
+    }
+
+    let (status, visible) = status_of(client, "GET", &catalog_path, writer, None, None).await;
+    assert_eq!(status, Status::Ok);
+    let visible: Value = serde_json::from_str(&visible).unwrap();
+    let [category, applicability] = ids[..] else {
+        panic!("both catalog entries created")
+    };
+    for (collection, id) in [("categories", category), ("applicability", applicability)] {
+        assert_eq!(
+            visible[collection].as_array().unwrap().len(),
+            before[collection].as_array().unwrap().len() + 1
+        );
+        assert!(
+            visible[collection]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["id"] == id && entry["tag"] == "ENTRY")
+        );
+    }
+
+    let (status, requirement) = status_of(
+        client,
+        "POST",
+        &format!("{RES_BASE}/requirements"),
+        writer,
+        Some(json!({
+            "title":"Catalog workflow requirement", "description":"Use both catalog identifiers",
+            "reference_code":"CAT-475", "project_id":1, "author_id":1, "reviewer_id":1,
+            "status_id":1, "verification_method_ids":[1], "category_id":category, "applicability_id":applicability
+        })),
+        Some("catalog-requirement-475"),
+    )
+    .await;
+    assert_eq!(status, Status::Ok, "{requirement}");
+    let requirement = serde_json::from_str::<Value>(&requirement).unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let requirement_path = format!("{RES_BASE}/requirements/{requirement}");
+    let versions_path = format!("{requirement_path}/versions");
+    let (status, versions) = status_of(client, "GET", &versions_path, writer, None, None).await;
+    assert_eq!(status, Status::Ok);
+    let version = serde_json::from_str::<Value>(&versions).unwrap()[0]["id"]
+        .as_i64()
+        .unwrap();
+    let approval_path = format!("{versions_path}/{version}/approval");
+    for approval in ["reviewed", "approved"] {
+        let (status, body) = status_of(
+            client,
+            "PUT",
+            &approval_path,
+            writer,
+            Some(json!({"state":approval})),
+            None,
+        )
+        .await;
+        assert_eq!(status, Status::Ok, "{body}");
+    }
+    let (status, history) = status_of(client, "GET", &versions_path, writer, None, None).await;
+    assert_eq!(status, Status::Ok);
+    assert_eq!(
+        serde_json::from_str::<Value>(&history).unwrap()[0]["approval_state"],
+        "approved"
+    );
+    let (status, baseline) = status_of(
+        client,
+        "POST",
+        &format!("{RES_BASE}/baselines"),
+        writer,
+        Some(
+            json!({"name":"Catalog workflow baseline", "description":"Preserve captured version"}),
+        ),
+        Some("catalog-baseline-475"),
+    )
+    .await;
+    assert_eq!(status, Status::Ok, "{baseline}");
+    let baseline = serde_json::from_str::<Value>(&baseline).unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let snapshot_path = format!("{RES_BASE}/baselines/{baseline}/requirements");
+    let (snapshot_status, snapshot) =
+        status_of(client, "GET", &snapshot_path, writer, None, None).await;
+    assert_eq!(snapshot_status, Status::Ok);
+
+    for (collection, id) in [("categories", category), ("applicability", applicability)] {
+        let path = format!("{RES_BASE}/{collection}/{id}");
+        let (status, result) =
+            status_of(client, "PATCH", &path, writer, Some(patch.clone()), None).await;
+        assert_eq!(status, Status::Ok, "{result}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&result).unwrap(),
+            json!({
+                "project_id":1, "id":id, "tag":"REVISED", "title":"Renamed", "description":"Original description"
+            })
+        );
+        assert_eq!(
+            status_of(client, "PATCH", &path, writer, Some(patch.clone()), None).await,
+            (status, result)
+        );
+        assert_eq!(
+            status_of(client, "PATCH", &path, writer, Some(json!({})), None)
+                .await
+                .0,
+            Status::BadRequest
+        );
+        assert_eq!(
+            status_of(
+                client,
+                "PATCH",
+                &path,
+                writer,
+                Some(json!({"project_id":2, "tag":"MOVED"})),
+                None
+            )
+            .await
+            .0,
+            Status::UnprocessableEntity
+        );
+    }
+    assert_eq!(
+        status_of(client, "GET", &versions_path, writer, None, None).await,
+        (Status::Ok, history)
+    );
+    assert_eq!(status_of(client, "PATCH", &requirement_path, writer, Some(json!({
+        "category_id":category, "applicability_id":applicability, "title":"Updated requirement"
+    })), None).await.0, Status::Ok);
+    let (status, current_snapshot) =
+        status_of(client, "GET", &snapshot_path, writer, None, None).await;
+    assert_eq!(status, Status::Ok);
+    let mut expected = serde_json::from_str::<Vec<Value>>(&snapshot).unwrap();
+    // The catalog edits leave the captured row intact. The requirement PATCH
+    // moves the live pointer, which changes the baseline's dynamic comparison.
+    let captured = expected
+        .iter_mut()
+        .find(|row| row["id"] == requirement)
+        .unwrap();
+    assert_eq!(captured["category_id"], category);
+    assert_eq!(captured["applicability_id"], applicability);
+    assert_eq!(captured["approval_state"], "approved");
+    assert_eq!(captured["same_as_current"], true);
+    captured["same_as_current"] = json!(false);
+    assert_eq!(
+        serde_json::from_str::<Vec<Value>>(&current_snapshot).unwrap(),
+        expected
+    );
+
+    #[derive(QueryableByName)]
+    struct AuditEvent {
+        #[diesel(sql_type = Text)]
+        action_type: String,
+        #[diesel(sql_type = diesel::sql_types::Nullable<Text>)]
+        old_values: Option<String>,
+        #[diesel(sql_type = diesel::sql_types::Nullable<Text>)]
+        new_values: Option<String>,
+    }
+    for (entity, id) in [("CATEGORY", category), ("APPLICABILITY", applicability)] {
+        let events = diesel::sql_query(
+            "SELECT action_type,old_values,new_values FROM logs WHERE project_id=1 AND user_id=1 AND entity_type=$1 AND entity_id=$2 ORDER BY log_id",
+        )
+        .bind::<Text, _>(entity)
+        .bind::<Integer, _>(id as i32)
+        .load::<AuditEvent>(conn)
+        .unwrap();
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| event.action_type.as_str())
+                .collect::<Vec<_>>(),
+            ["CREATE", "UPDATE"]
+        );
+        let previous: Value =
+            serde_json::from_str(events[1].old_values.as_deref().unwrap()).unwrap();
+        let updated: Value =
+            serde_json::from_str(events[1].new_values.as_deref().unwrap()).unwrap();
+        assert_eq!(previous["title"], "Catalog entry");
+        assert_eq!(updated["title"], "Renamed");
+    }
+
+    // One OAuth grant can configure both projects when the user has permission
+    // in both. The same key gets an independent result in each project.
+    for project in [1, 2] {
+        let (status, body) = status_of(
+            client,
+            "POST",
+            &format!("/api/projects/{project}/categories"),
+            "catalog-dual",
+            Some(json!({"title":"Separate projects", "description":"Same key", "tag":"DUAL"})),
+            key,
+        )
+        .await;
+        assert_eq!(status, Status::Created, "{body}");
+    }
+    // A project-scoped personal token works in its project without OAuth
+    // consent. A different project still requires a different token scope.
+    let path = format!("{RES_BASE}/categories/{category}");
+    assert_eq!(
+        status_of(
+            client,
+            "PATCH",
+            &path,
+            "catalog-project-a",
+            Some(patch.clone()),
+            None
+        )
+        .await
+        .0,
+        Status::Ok
+    );
+    let state = client.rocket().state::<AppState>().unwrap();
+    state
+        .repo_write()
+        .update_project_member_role(1, 3, 3)
+        .unwrap();
+    assert_eq!(
+        status_of(
+            client,
+            "POST",
+            &format!("{RES_BASE}/categories"),
+            "catalog-dual",
+            Some(json!({"title":"Separate projects", "description":"Same key", "tag":"DUAL"})),
+            key
+        )
+        .await
+        .0,
+        Status::Forbidden,
+        "revocation must apply even when a replay exists"
+    );
 }

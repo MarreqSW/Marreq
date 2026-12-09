@@ -34,7 +34,7 @@
       "checks": ["mcp"]
     },
     {
-      "paths": ["docs/developer/openapi(/.+|\\.yaml)", "tools/marreq-contracts/(src|tests)/.+", "scripts/(bundle-openapi\\.mjs|generate-api-types\\.mjs|install-oasdiff\\.sh|check-api-compatibility\\.sh|smoke-api-consumers\\.mjs|test-api-contracts\\.sh)"],
+      "paths": ["docs/developer/openapi(/.+|\\.yaml)", "tools/marreq-contracts/(src|tests)/.+", "scripts/(bundle-openapi\\.mjs|generate-api-types\\.mjs|install-oasdiff\\.sh|check-api-compatibility\\.sh|smoke-api-consumers\\.mjs|test-api-contracts\\.sh)", "mcp-server/scripts/smoke-catalog\\.mjs"],
       "checks": ["api_contracts"]
     },
     {
@@ -141,7 +141,7 @@
       "infrastructure": ["build_and_ci"]
     },
     {
-      "paths": ["(marreq-(core|server|cloud)|docker)/README\\.md", "docker/LIGHT\\.md", "\\.github/workflows/README\\.md", "(README|INSTALL|AGENTS)\\.md", "LICENSE", "docs/.+\\.md", "docs/ReqIF/[^/]+\\.(cmof|xsd|pdf)", "docs/assets/[^/]+\\.(png|csv)", "docs/architecture/diagrams/[^/]+\\.mmd", "docs/user-manual/(index\\.html|styles\\.css|build\\.sh|build-links\\.lua|capture_screenshots\\.mjs|generated/[^/]+\\.html|screenshots/[^/]+\\.png)", "\\.github/ISSUE_TEMPLATE/[^/]+\\.yml", "\\.github/dependabot\\.yml", "\\.(gitignore|czrc|eslintrc\\.json)", "vitest\\.config\\.js", "mcp-server/dist/[^/]+\\.js"]
+      "paths": ["(marreq-(core|server|cloud)|docker)/README\\.md", "docker/LIGHT\\.md", "\\.github/workflows/README\\.md", "(README|INSTALL|AGENTS)\\.md", "LICENSE", "docs/.+\\.md", "docs/ReqIF/[^/]+\\.(cmof|xsd|pdf)", "docs/assets/[^/]+\\.(png|csv)", "docs/architecture/diagrams/[^/]+\\.mmd", "docs/user-manual/(index\\.html|styles\\.css|build\\.sh|build-links\\.lua|capture_screenshots\\.mjs|generated/[^/]+\\.html|screenshots/[^/]+\\.png)", "\\.github/ISSUE_TEMPLATE/[^/]+\\.yml", "\\.github/dependabot\\.yml", "\\.(gitignore|czrc|eslintrc\\.json)", "vitest\\.config\\.js", "mcp-server/dist/[^/]+\\.js", "mcp-server/dist/build-info\\.json"]
     }
   ]
 }

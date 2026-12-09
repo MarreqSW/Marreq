@@ -10,7 +10,6 @@ import { useDashboard } from '@/context/DashboardContext';
 import { useProjectArchived } from '@/hooks/useProjectArchived';
 import {
   buildSavedViewDefinition,
-  parseSavedViewDefinition,
   type RequirementsQueryState,
 } from '@/utils/savedViewDefinition';
 
@@ -20,7 +19,7 @@ type Props = {
   query: RequirementsQueryState;
   selectedViewId: number | null;
   onSelectView: (view: SavedView | null) => void;
-  onApplyState: (state: RequirementsQueryState) => void;
+  onApplyView: (view: SavedView) => void;
 };
 
 export default function SavedViewsToolbar({
@@ -29,7 +28,7 @@ export default function SavedViewsToolbar({
   query,
   selectedViewId,
   onSelectView,
-  onApplyState,
+  onApplyView,
 }: Props) {
   const { csrfToken } = useDashboard();
   const archived = useProjectArchived(projectId);
@@ -72,11 +71,6 @@ export default function SavedViewsToolbar({
     !selected.locked &&
     (currentUserId != null && selected.owner_id === currentUserId);
 
-  const applyView = (view: SavedView) => {
-    onSelectView(view);
-    onApplyState(parseSavedViewDefinition(view.definition));
-  };
-
   const onPick = (raw: string) => {
     if (!raw) {
       onSelectView(null);
@@ -84,7 +78,7 @@ export default function SavedViewsToolbar({
     }
     const id = Number(raw);
     const view = views.find((v) => v.id === id);
-    if (view) applyView(view);
+    if (view) onApplyView(view);
   };
 
   async function onSaveNew(e: FormEvent) {

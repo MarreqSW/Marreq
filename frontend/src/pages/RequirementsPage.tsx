@@ -36,6 +36,7 @@ export default function RequirementsPage() {
       </div>
 
       <RequirementsTable
+        key={projectId}
         projectId={projectId}
         basePath={basePath}
         globalSearch={globalSearch}

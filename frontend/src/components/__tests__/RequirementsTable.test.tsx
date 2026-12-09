@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { MemoryRouter, useSearchParams } from 'react-router-dom';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode, useState } from 'react';
+import { Link, MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Requirement } from '@/api/types';
+import type { Requirement, SavedView } from '@/api/types';
 import RequirementsTable from '../RequirementsTable';
+import RequirementsPage from '@/pages/RequirementsPage';
 
 vi.mock('@/context/DashboardContext', () => ({
   useDashboard: () => ({
@@ -77,17 +78,95 @@ function Harness({ search = '', globalSearch = '' }: { search?: string; globalSe
   );
 }
 
+const paginatedRequirements = Array.from({ length: 60 }, (_, index) => ({
+  ...alpha,
+  id: index + 1,
+  title: `Requirement ${String(index + 1).padStart(3, '0')}`,
+  parent_id: null,
+  parent_requirement_ids: [],
+}));
+
+function PaginationControls() {
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <output aria-label="Requirements URL">{pathname}{search}</output>
+      <button type="button" onClick={() => navigate(-1)}>Go back</button>
+      <button type="button" onClick={() => navigate(1)}>Go forward</button>
+    </>
+  );
+}
+
+function PaginationHarness({ search = '' }: { search?: string }) {
+  return (
+    <MemoryRouter initialEntries={['/demo/requirements' + search]}>
+      <PaginationControls />
+      <RequirementsHarness globalSearch="" />
+    </MemoryRouter>
+  );
+}
+
+function pendingResult<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((complete) => { resolve = complete; });
+  return { promise, resolve };
+}
+
+const requirementsUrl = () => screen.getByLabelText('Requirements URL').textContent!;
+
 function RequirementsHarness({ globalSearch: initialSearch }: { globalSearch: string }) {
   const [searchParams] = useSearchParams();
   const [globalSearch, setGlobalSearch] = useState(initialSearch);
   return (
-    <RequirementsTable
-      projectId={5}
-      basePath="/demo"
-      globalSearch={globalSearch}
-      setGlobalSearch={setGlobalSearch}
-      viewMode={searchParams.get('view') === 'list' ? 'list' : 'table'}
-    />
+    <>
+      <input aria-label="Global Search" value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)} />
+      <RequirementsTable
+        projectId={5}
+        basePath="/demo"
+        globalSearch={globalSearch}
+        setGlobalSearch={setGlobalSearch}
+        viewMode={searchParams.get('view') === 'list' ? 'list' : 'table'}
+      />
+    </>
+  );
+}
+
+const savedView: SavedView = {
+  id: 12,
+  project_id: 5,
+  owner_id: 7,
+  name: 'Review queue',
+  description: null,
+  visibility: 'private',
+  definition: {
+    version: 1,
+    entity: 'requirements',
+    filters: { q: 'Requirement' },
+    sort: { column: 'title', dir: 'asc' },
+    columns: ['key', 'title'],
+    ui: { view_mode: 'list', page_size: 50 },
+  },
+  locked: false,
+  locked_at: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+function ProjectHarness() {
+  const { projectSlug } = useParams();
+  const [globalSearch, setGlobalSearch] = useState('');
+  return (
+    <>
+      <Link to="/other/requirements">Other project</Link>
+      <PaginationControls />
+      <Outlet context={{
+        projectId: projectSlug === 'demo' ? 5 : 6,
+        basePath: '/' + projectSlug,
+        globalSearch,
+        setGlobalSearch,
+      }} />
+    </>
   );
 }
 
@@ -149,6 +228,197 @@ describe('RequirementsTable views', () => {
       is_project_reviewer: true,
     });
     vi.mocked(api.listSavedViews).mockResolvedValue([]);
+  });
+
+  it('restores a directly opened page and displays its rows', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
+    render(<PaginationHarness search="?page=3" />);
+
+    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Requirement 001' })).not.toBeInTheDocument();
+  });
+
+  it('restores the selected page on remount using the navigated URL', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
+    const user = userEvent.setup();
+    const registry = render(<PaginationHarness search="?approval=approved&from=dashboard" />);
+
+    await screen.findByRole('button', { name: 'Requirement 001' });
+    await user.click(screen.getByRole('button', { name: '3' }));
+    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    const url = new URL(requirementsUrl(), 'https://test.invalid');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      approval: 'approved', from: 'dashboard', page: '3',
+    });
+
+    registry.unmount();
+    render(<PaginationHarness search={url.search} />);
+    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+  });
+
+  it('pushes page navigation and restores rows with Back and Forward without refetching', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
+    const user = userEvent.setup();
+    render(<PaginationHarness />);
+
+    await screen.findByRole('button', { name: 'Requirement 001' });
+    await user.click(screen.getByRole('button', { name: '3' }));
+    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(await screen.findByRole('button', { name: 'Requirement 001' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Go forward' }));
+    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(api.listRequirements).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['0', '-1', 'nope', '2.5', '', '9007199254740993000'])(
+    'normalizes the malformed page value %j to page 1',
+    async (value) => {
+      vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
+      render(<PaginationHarness search={`?approval=approved&page=${value}`} />);
+
+      expect(await screen.findByRole('button', { name: 'Requirement 001' })).toBeVisible();
+      await waitFor(() => expect(requirementsUrl()).toBe('/demo/requirements?approval=approved'));
+    },
+  );
+
+  it('keeps the bookmarked page while requirements are loading', async () => {
+    const requirements = pendingResult<Requirement[]>();
+    vi.mocked(api.listRequirements).mockReturnValue(requirements.promise);
+    render(<PaginationHarness search="?page=3" />);
+
+    expect(screen.getByText('Loading registry…')).toBeVisible();
+    expect(requirementsUrl()).toBe('/demo/requirements?page=3');
+    await act(async () => requirements.resolve(paginatedRequirements));
+    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(requirementsUrl()).toBe('/demo/requirements?page=3');
+  });
+
+  it('clamps a bookmarked page after requirements are deleted between visits', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
+    const registry = render(<PaginationHarness search="?page=3" />);
+    await screen.findByRole('button', { name: 'Requirement 051' });
+    registry.unmount();
+
+    vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements.slice(0, 40));
+    render(<PaginationHarness search="?page=3" />);
+    expect(await screen.findByRole('button', { name: 'Requirement 026' })).toBeVisible();
+    await waitFor(() => expect(requirementsUrl()).toBe('/demo/requirements?page=2'));
+  });
+
+  it('replaces an out-of-range history entry and preserves the empty state', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/demo/requirements?from=previous', '/demo/requirements?page=500']}>
+        <PaginationControls />
+        <RequirementsHarness globalSearch="" />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('No requirements match filters.')).toBeVisible();
+    await waitFor(() => expect(requirementsUrl()).toBe('/demo/requirements'));
+    await user.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(requirementsUrl()).toBe('/demo/requirements?from=previous');
+  });
+
+  it('preserves the requested page on data load failure', async () => {
+    vi.mocked(api.listRequirements).mockRejectedValue(new Error('Registry unavailable'));
+    render(<PaginationHarness search="?page=3" />);
+
+    expect(await screen.findByText('Registry unavailable')).toBeVisible();
+    expect(requirementsUrl()).toBe('/demo/requirements?page=3');
+  });
+
+  it.each(['Filter by status', 'Sort requirements', 'Global Search'])(
+    'resets the page when the user changes %s',
+    async (label) => {
+      vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
+      const user = userEvent.setup();
+      render(<PaginationHarness search="?page=3" />);
+      await screen.findByRole('button', { name: 'Requirement 051' });
+
+      const control = screen.getByLabelText(label);
+      if (label === 'Global Search') await user.type(control, 'Requirement');
+      else await user.selectOptions(control, label === 'Filter by status' ? '2' : 'title');
+      expect(await screen.findByRole('button', { name: 'Requirement 001' })).toBeVisible();
+      expect(requirementsUrl()).toBe('/demo/requirements');
+    },
+  );
+
+  it('resets on a page-size change and restores the new page boundaries on reload', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
+    const user = userEvent.setup();
+    const registry = render(<PaginationHarness search="?page=3" />);
+    await screen.findByRole('button', { name: 'Requirement 051' });
+
+    await user.selectOptions(screen.getByLabelText('Requirements per page'), '50');
+    expect(await screen.findByRole('button', { name: 'Requirement 001' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '2' }));
+    const search = new URL(requirementsUrl(), 'https://test.invalid').search;
+    registry.unmount();
+
+    render(<PaginationHarness search={search} />);
+    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(screen.getByLabelText('Requirements per page')).toHaveValue('50');
+  });
+
+  it('resets to page one when the user applies a saved view and preserves its link', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
+    vi.mocked(api.listSavedViews).mockResolvedValue([savedView]);
+    const user = userEvent.setup();
+    render(<PaginationHarness search="?page=3&from=dashboard" />);
+    await screen.findByRole('button', { name: 'Requirement 051' });
+    const savedViews = screen.getByLabelText('Saved views');
+    await waitFor(() => expect(savedViews).toBeEnabled());
+    await user.selectOptions(savedViews, '12');
+
+    expect(await screen.findByRole('heading', { name: 'Requirement 001' })).toBeVisible();
+    expect(screen.getByLabelText('Requirements per page')).toHaveValue('50');
+    expect(requirementsUrl()).toBe('/demo/requirements?from=dashboard&saved_view=12&view=list');
+  });
+
+  it('waits for a linked saved view before fetching and preserves its page in Strict Mode', async () => {
+    const view = pendingResult<SavedView>();
+    vi.mocked(api.getSavedView).mockReturnValue(view.promise);
+    vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
+    render(
+      <StrictMode>
+        <PaginationHarness search="?saved_view=12&page=2" />
+      </StrictMode>,
+    );
+
+    expect(screen.getByText('Loading registry…')).toBeVisible();
+    expect(requirementsUrl()).toBe('/demo/requirements?saved_view=12&page=2');
+    expect(api.listRequirements).not.toHaveBeenCalled();
+    await act(async () => view.resolve(savedView));
+    expect(await screen.findByRole('heading', { name: 'Requirement 051' })).toBeVisible();
+    expect(requirementsUrl()).toBe('/demo/requirements?saved_view=12&page=2&view=list');
+    expect(api.listRequirements).toHaveBeenCalledExactlyOnceWith(5, expect.objectContaining({ view_id: 12 }));
+  });
+
+  it('uses the destination project URL and result set when switching projects', async () => {
+    vi.mocked(api.listRequirements).mockImplementation(async (id) => (
+      id === 5 ? paginatedRequirements : [{ ...alpha, project_id: 6, title: 'Other project requirement' }]
+    ));
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/demo/requirements?page=3']}>
+        <Routes>
+          <Route path="/:projectSlug" element={<ProjectHarness />}>
+            <Route path="requirements" element={<RequirementsPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole('button', { name: 'Requirement 051' });
+    await user.click(screen.getByRole('link', { name: 'Other project' }));
+    expect(await screen.findByRole('button', { name: 'Other project requirement' })).toBeVisible();
+    expect(requirementsUrl()).toBe('/other/requirements');
+    await user.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(requirementsUrl()).toBe('/demo/requirements?page=3');
   });
 
   it('defaults to the management table and does not patch an unchanged inline edit', async () => {
@@ -281,24 +551,8 @@ describe('RequirementsTable views', () => {
 
   it('restores List mode from a saved view without losing its table columns', async () => {
     vi.mocked(api.getSavedView).mockResolvedValue({
-      id: 12,
-      project_id: 5,
-      owner_id: 7,
-      name: 'Review queue',
-      description: null,
-      visibility: 'private',
-      definition: {
-        version: 1,
-        entity: 'requirements',
-        filters: {},
-        sort: { column: 'title', dir: 'asc' },
-        columns: ['key', 'title'],
-        ui: { view_mode: 'list', page_size: 50 },
-      },
-      locked: false,
-      locked_at: null,
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
+      ...savedView,
+      definition: { ...savedView.definition, filters: {} },
     });
     render(<Harness search="?saved_view=12" />);
 

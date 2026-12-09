@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- Preserve the Requirements page across browser reloads and fall back to the last available page when results shrink (#477).
+
 ## [0.2.6] - 2026-12-02
 
 ### Changed

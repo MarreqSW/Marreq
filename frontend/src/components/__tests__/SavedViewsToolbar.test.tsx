@@ -66,7 +66,7 @@ describe('SavedViewsToolbar', () => {
   it('lists views and applies selection', async () => {
     const user = userEvent.setup();
     const onSelectView = vi.fn();
-    const onApplyState = vi.fn();
+    const onApplyView = vi.fn();
     render(
       <SavedViewsToolbar
         projectId={10}
@@ -74,20 +74,21 @@ describe('SavedViewsToolbar', () => {
         query={query}
         selectedViewId={null}
         onSelectView={onSelectView}
-        onApplyState={onApplyState}
+        onApplyView={onApplyView}
       />,
     );
 
     await waitFor(() => expect(api.listSavedViews).toHaveBeenCalledWith(10));
     const select = await screen.findByLabelText('Saved views');
     await user.selectOptions(select, '2');
-    expect(onSelectView).toHaveBeenCalled();
-    expect(onApplyState).toHaveBeenCalledWith(
+    expect(onSelectView).not.toHaveBeenCalled();
+    expect(onApplyView).toHaveBeenCalledWith(
       expect.objectContaining({
-        statusFilter: 3,
-        q: 'shared-q',
-        viewMode: 'list',
-        pageSize: 50,
+        id: 2,
+        definition: expect.objectContaining({
+          filters: { status_id: 3, q: 'shared-q' },
+          ui: { view_mode: 'list', page_size: 50 },
+        }),
       }),
     );
   });
@@ -115,7 +116,7 @@ describe('SavedViewsToolbar', () => {
         query={query}
         selectedViewId={null}
         onSelectView={onSelectView}
-        onApplyState={vi.fn()}
+        onApplyView={vi.fn()}
       />,
     );
     await screen.findByLabelText('Saved views');

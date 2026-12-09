@@ -11,8 +11,10 @@ use diesel::sql_types::Text;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+mod catalog;
 mod idempotency;
 mod oauth;
+pub(crate) use catalog::{create_catalog_entry, patch_catalog_entry};
 
 define_sql_function!(fn lower(x: Text) -> Text);
 

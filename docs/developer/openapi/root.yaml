@@ -66,6 +66,14 @@ paths:
     $ref: ./paths/baselines.yaml#/~1api~1projects~1{project_id}~1baselines~1{baseline_id}~1verifications
   /api/projects/{project_id}/baselines/diff:
     $ref: ./paths/baselines.yaml#/~1api~1projects~1{project_id}~1baselines~1diff
+  /api/projects/{project_id}/applicability/{id}:
+    $ref: ./paths/catalog.yaml#/~1api~1projects~1{project_id}~1applicability~1{id}
+  /api/projects/{project_id}/applicability:
+    $ref: ./paths/catalog.yaml#/~1api~1projects~1{project_id}~1applicability
+  /api/projects/{project_id}/categories/{id}:
+    $ref: ./paths/catalog.yaml#/~1api~1projects~1{project_id}~1categories~1{id}
+  /api/projects/{project_id}/categories:
+    $ref: ./paths/catalog.yaml#/~1api~1projects~1{project_id}~1categories
   /api/projects/{project_id}/catalog:
     $ref: ./paths/projects.yaml#/~1api~1projects~1{project_id}~1catalog
   /api/categories:
@@ -479,6 +487,12 @@ components:
       $ref: ./schemas/catalog.yaml#/NewApplicability
     Category:
       $ref: ./schemas/catalog.yaml#/Category
+    CreatedCatalogEntry:
+      $ref: ./schemas/catalog.yaml#/CreatedCatalogEntry
+    PatchCatalogEntry:
+      $ref: ./schemas/catalog.yaml#/PatchCatalogEntry
+    CreateCatalogEntry:
+      $ref: ./schemas/catalog.yaml#/CreateCatalogEntry
     NewCategory:
       $ref: ./schemas/catalog.yaml#/NewCategory
     VerificationMethod:

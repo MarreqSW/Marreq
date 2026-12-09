@@ -73,6 +73,7 @@ pub mod attachment_service;
 pub mod base_service;
 pub mod baseline_service;
 pub mod cache_service;
+pub(crate) mod catalog_service;
 pub mod category_service;
 pub mod comment_service;
 pub mod custom_field_service;

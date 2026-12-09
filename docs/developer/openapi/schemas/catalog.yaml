@@ -209,3 +209,27 @@ NewVerificationStatus:
     - tag
     - project_id
   additionalProperties: true
+
+CreateCatalogEntry:
+  type: object
+  properties:
+    title: {type: string}
+    description: {type: string}
+    tag: {type: string}
+  required: [title, description, tag]
+  additionalProperties: false
+PatchCatalogEntry:
+  type: object
+  properties:
+    title: {type: string}
+    description: {type: string}
+    tag: {type: string}
+  minProperties: 1
+  additionalProperties: false
+CreatedCatalogEntry:
+  type: object
+  properties:
+    status: {type: string, const: ok}
+    id: {type: integer}
+  required: [status, id]
+  additionalProperties: false

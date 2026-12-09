@@ -291,7 +291,10 @@ pub fn authorize_page(
     .collect::<String>();
     let capabilities = scopes
         .iter()
-        .map(|s| format!("<li>{}</li>", escape(s)))
+        .map(|scope| match scope.as_str() {
+            "configuration:write" => "<li>Create and update project categories and applicability values (configuration:write)</li>".into(),
+            _ => format!("<li>{}</li>", escape(scope)),
+        })
         .collect::<String>();
     Ok(AuthorizePageResponse::Consent(RawHtml(format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><title>Authorize {name}</title></head><body><main><h1>Authorize {name}</h1><p>This name is registered metadata; the application's identity has not been independently verified.</p><p>Signed in as <strong>{user}</strong></p><p>This application requests:</p><ul>{capabilities}</ul><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{csrf}"><button name="decision" value="allow">Allow</button><button name="decision" value="deny">Deny</button></form></main></body></html>"#,

@@ -53,12 +53,18 @@ that distinction. Deployments that need a stronger client trust policy should
 pre-register approved clients at their ingress/provisioning layer.
 
 Supported scopes are `projects:read`, `requirements:read`,
-`requirements:write`, `requirements:approve`, `verifications:read`,
+`requirements:write`, `requirements:approve`, `configuration:write`, `verifications:read`,
 `verifications:write`, `traceability:read`, `traceability:write`,
 `baselines:read`, `baselines:write`, `use_cases:read`, `use_cases:write`
 and `use_cases:approve`. Scope is only a delegation ceiling:
 the authenticated Marreq user's normal membership, role, reviewer, and project
 authorization checks still run on every REST request.
+
+`configuration:write` authorizes project-scoped category and applicability
+creation and updates when the caller has `manage_project_configuration`.
+Clients request it through consent. Refreshing existing tokens preserves their
+scopes. Reconsenting with a changed scope set revokes prior access and refresh
+tokens for that grant.
 
 ## Identity model
 

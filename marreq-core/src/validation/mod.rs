@@ -179,65 +179,13 @@ pub fn validate_verification(test: &NewVerification) -> Result<(), ValidationErr
     Ok(())
 }
 
-/// Validate a category before creation or update
+/// Validate a category before creation or update.
 pub fn validate_category(category: &NewCategory) -> Result<(), ValidationError> {
-    // Validate title
-    if category.title.trim().is_empty() {
-        return Err(ValidationError::Required {
-            field: "title".to_string(),
-        });
-    }
-
-    if category.title.len() > 100 {
-        return Err(ValidationError::TooLong {
-            field: "title".to_string(),
-            max: 100,
-        });
-    }
-
-    if category.title.len() < 2 {
-        return Err(ValidationError::TooShort {
-            field: "title".to_string(),
-            min: 2,
-        });
-    }
-
-    // Validate description
-    if category.description.trim().is_empty() {
-        return Err(ValidationError::Required {
-            field: "description".to_string(),
-        });
-    }
-
-    if category.description.len() > 500 {
-        return Err(ValidationError::TooLong {
-            field: "description".to_string(),
-            max: 500,
-        });
-    }
-
-    // Validate tag
-    if category.tag.trim().is_empty() {
-        return Err(ValidationError::Required {
-            field: "tag".to_string(),
-        });
-    }
-
-    if category.tag.len() > 50 {
-        return Err(ValidationError::TooLong {
-            field: "tag".to_string(),
-            max: 50,
-        });
-    }
-
-    // Validate tag format (should be alphanumeric with underscores)
-    let tag_regex = Regex::new(r"^[A-Za-z0-9_]+$").unwrap();
-    if !tag_regex.is_match(&category.tag) {
-        return Err(ValidationError::InvalidFormat {
-            field: "tag".to_string(),
-            message: "Tag should contain only letters, numbers, and underscores".to_string(),
-        });
-    }
+    validate_catalog_fields(
+        Some(&category.title),
+        Some(&category.description),
+        Some(&category.tag),
+    )?;
 
     if category.project_id <= 0 {
         return Err(ValidationError::Custom(
@@ -245,6 +193,52 @@ pub fn validate_category(category: &NewCategory) -> Result<(), ValidationError> 
         ));
     }
 
+    Ok(())
+}
+
+/// Validate the supplied fields of a new or patched catalog entry.
+pub(crate) fn validate_catalog_fields(
+    title: Option<&str>,
+    description: Option<&str>,
+    tag: Option<&str>,
+) -> Result<(), ValidationError> {
+    for (field, value, min, max) in [
+        ("title", title, 2, 100),
+        ("description", description, 1, 500),
+        ("tag", tag, 1, 50),
+    ] {
+        let Some(value) = value else { continue };
+        if value.trim().is_empty() {
+            return Err(ValidationError::Required {
+                field: field.into(),
+            });
+        }
+        if value.contains('\0') {
+            return Err(ValidationError::InvalidFormat {
+                field: field.into(),
+                message: "Must not contain a null character".into(),
+            });
+        }
+        if value.len() > max {
+            return Err(ValidationError::TooLong {
+                field: field.into(),
+                max,
+            });
+        }
+        if value.len() < min {
+            return Err(ValidationError::TooShort {
+                field: field.into(),
+                min,
+            });
+        }
+    }
+
+    if tag.is_some_and(|tag| !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
+        return Err(ValidationError::InvalidFormat {
+            field: "tag".into(),
+            message: "Tag should contain only letters, numbers, and underscores".into(),
+        });
+    }
     Ok(())
 }
 

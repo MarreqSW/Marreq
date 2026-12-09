@@ -5,6 +5,44 @@ use crate::api::prelude::*;
 use crate::models::{Category, NewCategory};
 use crate::services::CategoryService;
 
+use crate::api::catalog::{catalog_mutation_error, catalog_service, required_catalog_key};
+use crate::api::idempotency::OptionalIdempotencyKey;
+use crate::auth::guards::ProjectConfigurationWrite;
+use crate::models::catalog::{CatalogKind, CreateCatalogEntry, PatchCatalogEntry};
+
+#[post("/projects/<project_id>/categories", data = "<payload>")]
+pub fn create_by_project(
+    access: ProjectConfigurationWrite,
+    project_id: i32,
+    key: OptionalIdempotencyKey,
+    state: &State<AppState>,
+    payload: Json<CreateCatalogEntry>,
+) -> ApiResult<(Status, Value)> {
+    let result = catalog_service(state, &access, project_id)
+        .create(
+            CatalogKind::Category,
+            &access.idempotency_principal(),
+            required_catalog_key(&key)?,
+            payload.into_inner(),
+        )
+        .map_err(catalog_mutation_error)?;
+    Ok((Status::Created, result))
+}
+
+#[patch("/projects/<project_id>/categories/<id>", data = "<payload>")]
+pub fn patch_by_project(
+    access: ProjectConfigurationWrite,
+    project_id: i32,
+    state: &State<AppState>,
+    id: i32,
+    payload: Json<PatchCatalogEntry>,
+) -> ApiResult<Json<Value>> {
+    catalog_service(state, &access, project_id)
+        .patch(CatalogKind::Category, id, payload.into_inner())
+        .map(Json)
+        .map_err(catalog_mutation_error)
+}
+
 #[get("/categories")]
 pub async fn list(user: ApiUser, state: &State<AppState>) -> ApiResult<Json<Vec<Category>>> {
     let service = CategoryService::new(state.inner());

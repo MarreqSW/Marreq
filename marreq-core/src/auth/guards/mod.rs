@@ -19,18 +19,18 @@ pub(crate) mod session;
 pub use admin::AdminOnly;
 pub use api::ApiUser;
 pub use bearer::{
-    ApiUserOrBearer, AuthenticationSource, BaselinesRead, BaselinesWrite, McpAuditAuth,
-    McpPrincipalAuth, ProjectsRead, RequirementsAndBaselinesRead, RequirementsAndTraceabilityRead,
-    RequirementsAndVerificationsRead, RequirementsApprove, RequirementsRead,
-    RequirementsVerificationsAndTraceabilityRead, RequirementsWrite, TraceabilityRead,
-    TraceabilityWrite, UseCasesApprove, UseCasesRead, UseCasesWrite, VerificationsAndBaselinesRead,
-    VerificationsRead, VerificationsWrite, request_has_valid_bearer,
+    ApiUserOrBearer, AuthenticationSource, BaselinesRead, BaselinesWrite, ConfigurationWrite,
+    McpAuditAuth, McpPrincipalAuth, ProjectsRead, RequirementsAndBaselinesRead,
+    RequirementsAndTraceabilityRead, RequirementsAndVerificationsRead, RequirementsApprove,
+    RequirementsRead, RequirementsVerificationsAndTraceabilityRead, RequirementsWrite,
+    TraceabilityRead, TraceabilityWrite, UseCasesApprove, UseCasesRead, UseCasesWrite,
+    VerificationsAndBaselinesRead, VerificationsRead, VerificationsWrite, request_has_valid_bearer,
 };
 pub use group::{HtmlGroupAccess, HtmlGroupManageAccess};
 pub use html::HtmlProjectAccess;
 pub use project::{
     ProjectAccess, ProjectAccessOrBearer, ProjectBaselinesRead, ProjectBaselinesWrite,
-    ProjectProjectsRead, ProjectRequirementsAndBaselinesRead,
+    ProjectConfigurationWrite, ProjectProjectsRead, ProjectRequirementsAndBaselinesRead,
     ProjectRequirementsAndTraceabilityRead, ProjectRequirementsAndVerificationsRead,
     ProjectRequirementsApprove, ProjectRequirementsRead,
     ProjectRequirementsVerificationsAndTraceabilityRead, ProjectRequirementsWrite,

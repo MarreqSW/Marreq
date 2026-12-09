@@ -68,6 +68,23 @@ Successful login response (200): `{ "status": "ok", "user": { ... } }` (serializ
 
 Errors from API handlers use JSON (see below). Failed login typically returns **400** with a message (e.g. invalid credentials).
 
+## Project-scoped catalog writes
+
+| Method | Path | Request and result |
+|--------|------|--------------------|
+| `POST` | `/api/projects/{project_id}/categories`, `/api/projects/{project_id}/applicability` | Body `{tag, title, description}`. Required `Idempotency-Key` header. **201** with `{status: "ok", id}` on creation and replay. |
+| `PATCH` | `/api/projects/{project_id}/categories/{id}`, `/api/projects/{project_id}/applicability/{id}` | Body with one or more of `tag`, `title`, `description`. **200** with the updated row, including `id` and `project_id`. Omitted fields are preserved. |
+
+These routes accept sessions with CSRF protection and personal API tokens.
+Delegated OAuth requires `configuration:write`. Marreq requires
+`ManageProjectConfiguration` on an unarchived project for every call. Project
+IDs come from the URL. IDs outside that project return **404**. Valid replay
+keys match `[A-Za-z0-9_.-]{1,200}`. A key is scoped to the authenticated user,
+credential principal, project and create operation. Reuse it with the same
+field values to recover the original ID. A different payload under the same
+key or a duplicate project tag returns **409**. Missing keys or invalid values
+return **400**. Unknown JSON fields or explicit nulls in a PATCH return **422**.
+
 ## Session-scoped project list
 
 | Method | Path | Description |

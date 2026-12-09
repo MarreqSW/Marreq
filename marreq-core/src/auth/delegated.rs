@@ -13,6 +13,7 @@ pub const SCOPES: &[&str] = &[
     "projects:read",
     "requirements:read",
     "requirements:write",
+    "configuration:write",
     "requirements:approve",
     "verifications:read",
     "verifications:write",
@@ -528,14 +529,75 @@ mod tests {
             .is_ok()
         );
 
+        let legacy = refresh(
+            &mut repo,
+            &tokens.refresh_token,
+            &client.client_id,
+            resource,
+            now,
+        )
+        .unwrap();
+        assert_eq!(legacy.scope, "requirements:read requirements:write");
+        assert!(
+            validate_access(
+                &repo,
+                &legacy.access_token,
+                resource,
+                Some("configuration:write"),
+                now
+            )
+            .is_err()
+        );
+        let catalog_code = authorize_with(
+            &mut repo,
+            vec![
+                "requirements:read".into(),
+                "requirements:write".into(),
+                "configuration:write".into(),
+            ],
+        );
+        assert!(
+            refresh(
+                &mut repo,
+                &legacy.refresh_token,
+                &client.client_id,
+                resource,
+                now
+            )
+            .is_err()
+        );
+        let catalog_tokens = exchange_code(
+            &mut repo,
+            &catalog_code,
+            &verifier,
+            &client.client_id,
+            redirect,
+            resource,
+            now,
+        )
+        .unwrap();
+        assert_eq!(
+            catalog_tokens.scope,
+            "configuration:write requirements:read requirements:write"
+        );
+        let catalog_refreshed = refresh(
+            &mut repo,
+            &catalog_tokens.refresh_token,
+            &client.client_id,
+            resource,
+            now,
+        )
+        .unwrap();
+        assert_eq!(catalog_refreshed.scope, catalog_tokens.scope);
+
         authorize_with(&mut repo, vec!["requirements:read".into()]);
 
         assert!(
             validate_access(
                 &repo,
-                &tokens.access_token,
+                &catalog_refreshed.access_token,
                 resource,
-                Some("requirements:write"),
+                Some("configuration:write"),
                 now,
             )
             .is_err()
@@ -543,7 +605,7 @@ mod tests {
         assert!(
             refresh(
                 &mut repo,
-                &tokens.refresh_token,
+                &catalog_refreshed.refresh_token,
                 &client.client_id,
                 resource,
                 now,

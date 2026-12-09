@@ -13,6 +13,7 @@
 //! - [`decorators`]: Enriched models with human-readable values for presentation
 //! - [`semantic_search`]: Models for RAG-powered semantic search
 
+pub mod catalog;
 pub mod decorators;
 pub mod entities;
 pub mod forms;

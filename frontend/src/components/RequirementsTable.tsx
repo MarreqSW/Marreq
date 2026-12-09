@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useDashboard } from '@/context/DashboardContext';
 import { escapeCsv, downloadCsv } from '@/utils/tableUtils';
@@ -142,7 +142,6 @@ export default function RequirementsTable({
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [verificationMethods, setVerificationMethods] = useState<VerificationMethod[]>([]);
   const [perms, setPerms] = useState<EffectivePermissions | null>(null);
-  const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [exportingXlsx, setExportingXlsx] = useState(false);
@@ -164,11 +163,32 @@ export default function RequirementsTable({
     () => defaultQueryState().columns,
   );
   const [selectedViewId, setSelectedViewId] = useState<number | null>(null);
-  const [pageSize, setPageSize] = useState(25);
-  const [page, setPage] = useState(1);
+  const [defaultPageSize, setDefaultPageSize] = useState(() => defaultQueryState().pageSize);
+  const pageSizeParam = searchParams.get('page_size');
+  const pageSize = pageSizeParam && ['25', '50', '100'].includes(pageSizeParam)
+    ? Number(pageSizeParam)
+    : defaultPageSize;
+  const pageParam = searchParams.get('page');
+  const parsedPage = pageParam && /^[1-9]\d*$/.test(pageParam) ? Number(pageParam) : 1;
+  const page = Number.isSafeInteger(parsedPage) ? parsedPage : 1;
+  const setPage = useCallback((nextPage: number, replace = false) => {
+    const nextValue = nextPage === 1 ? null : String(nextPage);
+    if (pageParam === nextValue) return;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (nextValue === null) next.delete('page');
+      else next.set('page', nextValue);
+      return next;
+    }, { replace });
+  }, [pageParam, setSearchParams]);
   const [editCell, setEditCell] = useState<RequirementTableEditCell | null>(null);
   const inlineEditRef = useRef<HTMLDivElement | null>(null);
-  const deepLinkApplied = useRef(false);
+  const q = globalSearch.trim().toLowerCase();
+  const previousSearch = useRef(q);
+  const [initialSavedViewId] = useState(() => Number(searchParams.get('saved_view')));
+  const [restoringSavedView, setRestoringSavedView] = useState(
+    () => Number.isSafeInteger(initialSavedViewId) && initialSavedViewId > 0,
+  );
 
   const queryState: RequirementsQueryState = useMemo(
     () => ({
@@ -200,23 +220,28 @@ export default function RequirementsTable({
       setStatusFilter(state.statusFilter);
       setCategoryFilter(state.categoryFilter);
       setApprovalFilter(state.approvalFilter);
+      previousSearch.current = state.q.trim().toLowerCase();
       setGlobalSearch(state.q);
       setSortColumn(state.sortColumn);
       setSortDir(state.sortDir);
       setVisibleColumns(state.columns);
-      setPageSize(state.pageSize);
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (state.viewMode === 'list') next.set('view', 'list');
-          else next.delete('view');
-          return next;
-        },
-        { replace: true },
-      );
+      setDefaultPageSize(state.pageSize);
     },
-    [setGlobalSearch, setSearchParams],
+    [setGlobalSearch],
   );
+
+  const onApplyView = (view: SavedView) => {
+    const state = parseSavedViewDefinition(view.definition);
+    setSelectedViewId(view.id);
+    applyQueryState(state);
+    const next = new URLSearchParams(searchParams);
+    next.set('saved_view', String(view.id));
+    if (state.viewMode === 'list') next.set('view', 'list');
+    else next.delete('view');
+    next.delete('page');
+    next.delete('page_size');
+    setSearchParams(next, { replace: true });
+  };
 
   const onSelectView = useCallback(
     (view: SavedView | null) => {
@@ -249,22 +274,29 @@ export default function RequirementsTable({
     });
   }, []);
 
+  const requirementsQuery = useMemo(() => ({
+    projectId,
+    options: {
+      status_id: statusFilter === 'all' ? undefined : statusFilter,
+      category_id: categoryFilter === 'all' ? undefined : categoryFilter,
+      approval_state: approvalFilter === 'all' ? undefined : approvalFilter,
+      sort_column: sortColumn ?? undefined,
+      sort_dir: sortColumn ? sortDir : undefined,
+      view_id: selectedViewId ?? undefined,
+    },
+  }), [projectId, statusFilter, categoryFilter, approvalFilter, sortColumn, sortDir, selectedViewId]);
+  const [completedQuery, setCompletedQuery] = useState<typeof requirementsQuery | null>(null);
+  const loading = restoringSavedView || completedQuery !== requirementsQuery;
+
   useEffect(() => {
+    if (restoringSavedView) return;
+    const { projectId, options } = requirementsQuery;
     let cancelled = false;
     (async () => {
-      setLoading(true);
       setErr(null);
       try {
-        const listOpts = {
-          status_id: statusFilter === 'all' ? undefined : statusFilter,
-          category_id: categoryFilter === 'all' ? undefined : categoryFilter,
-          approval_state: approvalFilter === 'all' ? undefined : approvalFilter,
-          sort_column: sortColumn ?? undefined,
-          sort_dir: sortColumn ? sortDir : undefined,
-          view_id: selectedViewId ?? undefined,
-        };
         const [reqs, st, u, cat, mem, methods, permRes] = await Promise.all([
-          listRequirements(projectId, listOpts),
+          listRequirements(projectId, options),
           listRequirementStatuses(),
           listUsersOptional(),
           listCategories(),
@@ -284,45 +316,42 @@ export default function RequirementsTable({
       } catch (e) {
         if (!cancelled) setErr(e instanceof Error ? e.message : 'Load failed');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setCompletedQuery(requirementsQuery);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [
-    projectId,
-    statusFilter,
-    categoryFilter,
-    approvalFilter,
-    sortColumn,
-    sortDir,
-    selectedViewId,
-  ]);
+  }, [requirementsQuery, restoringSavedView]);
 
-  // Deep-link: ?saved_view=<id>
+  // Restore the linked view before its filters and page size can be used to validate the page.
+  const restoreSavedView = useEffectEvent((view: SavedView) => {
+    const state = parseSavedViewDefinition(view.definition);
+    setSelectedViewId(view.id);
+    applyQueryState(state);
+    const next = new URLSearchParams(searchParams);
+    if (state.viewMode === 'list') next.set('view', 'list');
+    else next.delete('view');
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+  });
+
   useEffect(() => {
-    if (deepLinkApplied.current) return;
-    const raw = searchParams.get('saved_view');
-    if (!raw) return;
-    const id = Number(raw);
-    if (!Number.isFinite(id)) return;
-    deepLinkApplied.current = true;
+    if (!restoringSavedView) return;
     let cancelled = false;
     (async () => {
       try {
-        const view = await getSavedView(projectId, id);
-        if (cancelled) return;
-        setSelectedViewId(view.id);
-        applyQueryState(parseSavedViewDefinition(view.definition));
+        const view = await getSavedView(projectId, initialSavedViewId);
+        if (!cancelled) restoreSavedView(view);
       } catch {
         /* ignore missing / forbidden view */
+      } finally {
+        if (!cancelled) setRestoringSavedView(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [searchParams, projectId, applyQueryState]);
+  }, [initialSavedViewId, projectId, restoringSavedView]);
 
   const statusById = useMemo(() => {
     const m = new Map<number, RequirementStatus>();
@@ -398,8 +427,6 @@ export default function RequirementsTable({
     return forProject.length > 0 ? forProject : statuses;
   }, [statuses, projectId]);
 
-  const q = globalSearch.trim().toLowerCase();
-
   const filtered = useMemo(() => {
     let rows = requirements.filter((req) => {
       if (statusFilter !== 'all' && req.status_id !== statusFilter) return false;
@@ -465,12 +492,18 @@ export default function RequirementsTable({
     userLabel,
   ]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [statusFilter, categoryFilter, approvalFilter, q, pageSize, sortColumn, sortDir]);
-
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pageCount);
+
+  useEffect(() => {
+    // Global Search is owned by the project layout. Only a change after mounting resets the page.
+    if (previousSearch.current !== q) {
+      previousSearch.current = q;
+      setPage(1, true);
+    } else if (!loading && !err) {
+      setPage(safePage, true);
+    }
+  }, [q, loading, err, safePage, setPage]);
   const sliceStart = (safePage - 1) * pageSize;
   const pageRows = useMemo(
     () => filtered.slice(sliceStart, sliceStart + pageSize),
@@ -518,13 +551,17 @@ export default function RequirementsTable({
     return () => cancelAnimationFrame(id);
   }, [editCell]);
 
-  const resetFilters = useCallback(() => {
+  const resetFilters = () => {
+    if (statusFilter !== 'all' || categoryFilter !== 'all' || approvalFilter !== 'all' ||
+      sortColumn !== null || sortDir !== 'asc') {
+      setPage(1, true);
+    }
     setStatusFilter('all');
     setCategoryFilter('all');
     setApprovalFilter('all');
     setSortColumn(null);
     setSortDir('asc');
-  }, []);
+  };
 
   const exportCsv = useCallback(() => {
     const headers = [
@@ -605,7 +642,7 @@ export default function RequirementsTable({
         query={queryState}
         selectedViewId={selectedViewId}
         onSelectView={onSelectView}
-        onApplyState={applyQueryState}
+        onApplyView={onApplyView}
       />
 
       {/* Filters bar — Image 2.html */}
@@ -620,6 +657,7 @@ export default function RequirementsTable({
               onChange={(e) => {
                 const v = e.target.value;
                 setStatusFilter(v === 'all' ? 'all' : Number(v));
+                setPage(1, true);
               }}
               className="bg-transparent text-stitch-accent font-bold text-xs border-none outline-hidden cursor-pointer"
             >
@@ -639,6 +677,7 @@ export default function RequirementsTable({
               onChange={(e) => {
                 const v = e.target.value;
                 setCategoryFilter(v === 'all' ? 'all' : Number(v));
+                setPage(1, true);
               }}
               className="bg-transparent text-stitch-accent font-bold text-xs border-none outline-hidden cursor-pointer"
             >
@@ -655,7 +694,10 @@ export default function RequirementsTable({
             <select
               aria-label="Filter by approval"
               value={approvalFilter}
-              onChange={(e) => setApprovalFilter(e.target.value)}
+              onChange={(e) => {
+                setApprovalFilter(e.target.value);
+                setPage(1, true);
+              }}
               className="bg-transparent text-stitch-accent font-bold text-xs border-none outline-hidden cursor-pointer"
             >
               <option value="all">All</option>
@@ -672,6 +714,7 @@ export default function RequirementsTable({
               onChange={(e) => {
                 const v = e.target.value;
                 setSortColumn(v ? (v as Exclude<RequirementsSortColumn, null>) : null);
+                setPage(1, true);
               }}
               className="bg-transparent text-stitch-accent font-bold text-xs border-none outline-hidden cursor-pointer"
             >
@@ -687,7 +730,10 @@ export default function RequirementsTable({
             <button
               type="button"
               disabled={!sortColumn}
-              onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+              onClick={() => {
+                setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+                setPage(1, true);
+              }}
               className="text-stitch-accent font-bold disabled:opacity-40"
               title="Toggle sort direction"
             >
@@ -1174,7 +1220,12 @@ export default function RequirementsTable({
             <select
               aria-label="Requirements per page"
               value={pageSize}
-              onChange={(e) => setPageSize(Number(e.target.value))}
+              onChange={(e) => {
+                const next = new URLSearchParams(searchParams);
+                next.set('page_size', e.target.value);
+                next.delete('page');
+                setSearchParams(next, { replace: true });
+              }}
               className="bg-stitch-elevated border border-stitch-border rounded-sm text-xs py-1 px-2 text-stitch-fg focus:ring-1 focus:ring-stitch-accent outline-hidden"
             >
               <option value={25}>25</option>

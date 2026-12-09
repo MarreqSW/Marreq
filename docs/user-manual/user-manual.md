@@ -247,6 +247,8 @@ Above the list:
 - **Downloads**: **CSV** with the rows shown (after filters and search) and **Excel** with the whole project ([§9.2](#92-exporting-requirements-to-excel)).
 - The number of requirements found, and **Show rows** (25, 50 or 100 per page).
 
+Table and List keep the selected page in the URL (for example, `?page=3`), so you can reload or bookmark it. If that page is no longer available, the view opens the last available page.
+
 In the **Table** view:
 
 - Open a requirement with the **View** (eye) icon in the Actions column; **Edit** and **Duplicate** are next to it. Editing an approved requirement first asks for confirmation, because it creates a new Draft version.

@@ -1850,6 +1850,7 @@ impl RequirementsRepository for DieselRepoMock {
         parent_links: Option<&[NewRequirementVersionLink]>,
         suspect_reason: &str,
         actor_id: i32,
+        guard: Option<&RequirementUpdateGuard>,
     ) -> Result<Requirement, RepoError> {
         let requirements = self.requirements.clone();
         let requirement_versions = self.requirement_versions.clone();
@@ -1861,9 +1862,16 @@ impl RequirementsRepository for DieselRepoMock {
         let next_link_id = self.next_link_id;
 
         let result = (|| {
-            let old_version_id = self
-                .get_requirement_by_id(requirement_id)?
-                .current_version_id;
+            let current = self.get_requirement_by_id(requirement_id)?;
+            let old_version_id = current.current_version_id;
+            if current.project_id != new.project_id {
+                return Err(RepoError::CrossProjectViolation(
+                    "requirement project cannot be changed".into(),
+                ));
+            }
+            if let Some(guard) = guard {
+                guard.check(old_version_id, &current.approval_state)?;
+            }
             let updated = self.edit_requirement(new)?;
             if !updated {
                 return Err(RepoError::NotFound);

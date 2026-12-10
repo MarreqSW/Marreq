@@ -19,8 +19,8 @@ use crate::models::{
 use crate::permissions::Permission;
 use crate::repository::errors::RepoError;
 use crate::repository::{
-    CustomFieldRepository, LookupRepository, MatrixRepository, RequirementVersionLinksRepository,
-    RequirementsRepository, VerificationsRepository,
+    CustomFieldRepository, LookupRepository, MatrixRepository, RequirementUpdateGuard,
+    RequirementVersionLinksRepository, RequirementsRepository, VerificationsRepository,
 };
 use crate::services::AuditLog;
 use crate::services::semantic_search::{IndexingService, SemanticSearchConfig};
@@ -219,6 +219,11 @@ impl<'a> RequirementService<'a> {
         self.enrich_parent_id_from_version_links(&mut req);
         self.attach_custom_fields(&mut req)?;
         Ok(req)
+    }
+
+    /// Read the current pointer and approval from storage before preparing a write.
+    pub(crate) fn get_current_for_update(&self, id: i32) -> Result<Requirement, RepoError> {
+        self.repo_read().inner_repo().get_requirement_by_id(id)
     }
 
     /// List all versions for a requirement (newest first).
@@ -589,18 +594,48 @@ impl<'a> RequirementService<'a> {
         &self,
         actor: &User,
         id: i32,
-        mut payload: NewRequirement,
+        payload: NewRequirement,
         verification_method_ids: &[i32],
         custom_fields: Option<&[CustomFieldValueInput]>,
         parent_links: Option<Vec<(i32, String, Option<String>)>>,
     ) -> Result<Requirement, RepoError> {
-        let before = self.get_by_id(id)?;
+        self.update_checked(
+            actor,
+            id,
+            payload,
+            verification_method_ids,
+            custom_fields,
+            parent_links,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_checked(
+        &self,
+        actor: &User,
+        id: i32,
+        mut payload: NewRequirement,
+        verification_method_ids: &[i32],
+        custom_fields: Option<&[CustomFieldValueInput]>,
+        parent_links: Option<Vec<(i32, String, Option<String>)>>,
+        guard: Option<&RequirementUpdateGuard>,
+    ) -> Result<Requirement, RepoError> {
+        let mut before = self.get_current_for_update(id)?;
         self.require_write_access(actor, before.project_id)?;
         if payload.project_id != before.project_id {
             return Err(RepoError::CrossProjectViolation(
                 "requirement project cannot be changed".into(),
             ));
         }
+        let snapshot = RequirementUpdateGuard {
+            version_id: before.current_version_id,
+            approval_state: None,
+        };
+        let guard = guard.unwrap_or(&snapshot);
+        guard.check(before.current_version_id, &before.approval_state)?;
+        self.enrich_parent_id_from_version_links(&mut before);
+        self.attach_custom_fields(&mut before)?;
         self.prepare_payload(&mut payload)?;
         payload.id = Some(id);
         let before_verification_ids = self.get_verification_method_ids(id)?;
@@ -618,6 +653,7 @@ impl<'a> RequirementService<'a> {
                 parent_links.as_ref().map(|_| parent_link_rows.as_slice()),
                 "Requirement updated",
                 actor.id,
+                Some(guard),
             )?
         };
         let after_verification_ids = verification_method_ids.to_vec();
@@ -1155,6 +1191,7 @@ mod tests {
             }]),
             "Requirement updated",
             1,
+            None,
         );
 
         assert!(matches!(result, Err(RepoError::NotFound)));

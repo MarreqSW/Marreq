@@ -5,7 +5,7 @@ use super::{DieselRepo, map_db_error};
 use crate::models::entities::*;
 use crate::models::forms::*;
 use crate::repository::errors::RepoError;
-use crate::repository::{MatrixRepository, RequirementsRepository};
+use crate::repository::{MatrixRepository, RequirementUpdateGuard, RequirementsRepository};
 use crate::schema;
 use diesel::expression_methods::NullableExpressionMethods;
 use diesel::prelude::*;
@@ -485,6 +485,7 @@ impl RequirementsRepository for DieselRepo {
         parent_links: Option<&[NewRequirementVersionLink]>,
         suspect_reason: &str,
         actor_id: i32,
+        guard: Option<&RequirementUpdateGuard>,
     ) -> Result<Requirement, RepoError> {
         use schema::custom_field_values;
         use schema::matrix;
@@ -495,25 +496,26 @@ impl RequirementsRepository for DieselRepo {
         let mut conn = self.get_conn()?;
         conn.as_mut()
             .transaction::<Requirement, RepoError, _>(|conn| {
-                let (container, old_version): (RequirementContainer, RequirementVersion) =
-                    requirements::table
-                        .inner_join(
-                            requirement_versions::table.on(requirements::current_version_id
-                                .eq(requirement_versions::id.nullable())),
-                        )
-                        .filter(requirements::id.eq(requirement_id))
-                        .select((
-                            RequirementContainer::as_select(),
-                            RequirementVersion::as_select(),
-                        ))
-                        .get_result(conn)
-                        .map_err(|e| {
-                            if e == diesel::result::Error::NotFound {
-                                RepoError::NotFound
-                            } else {
-                                e.into()
-                            }
-                        })?;
+                // Read the pointer after taking the lock. A joined read could see
+                // the previous version while waiting for a competing writer.
+                let container = requirements::table
+                    .find(requirement_id)
+                    .for_update()
+                    .select(RequirementContainer::as_select())
+                    .first(conn)?;
+                if container.project_id != new.project_id {
+                    return Err(RepoError::CrossProjectViolation(
+                        "requirement project cannot be changed".into(),
+                    ));
+                }
+                let old_version = requirement_versions::table
+                    .find(container.current_version_id.ok_or(RepoError::NotFound)?)
+                    .for_update()
+                    .select(RequirementVersion::as_select())
+                    .first(conn)?;
+                if let Some(guard) = guard {
+                    guard.check(container.current_version_id, &old_version.approval_state)?;
+                }
                 let version = new.to_new_version(requirement_id);
                 let new_version_id: i32 = diesel::insert_into(requirement_versions::table)
                     .values(&version)

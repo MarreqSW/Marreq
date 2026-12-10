@@ -244,6 +244,32 @@ pub trait SessionRepository {
     fn purge_expired_sessions(&mut self, cutoffs: &SessionCutoffs) -> Result<usize, RepoError>;
 }
 
+/// The snapshot a writer used to prepare a new version.
+pub struct RequirementUpdateGuard {
+    pub version_id: Option<i32>,
+    pub approval_state: Option<String>,
+}
+
+impl RequirementUpdateGuard {
+    pub(crate) fn check(
+        &self,
+        version_id: Option<i32>,
+        approval_state: &str,
+    ) -> Result<(), RepoError> {
+        if self.version_id != version_id
+            || self
+                .approval_state
+                .as_deref()
+                .is_some_and(|state| !state.eq_ignore_ascii_case(approval_state))
+        {
+            return Err(RepoError::Conflict(
+                "The requirement version or approval state changed. Review the current requirement before saving again.".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 pub trait RequirementsRepository {
     fn get_requirement_by_id(&self, requirement_id: i32) -> Result<Requirement, RepoError>;
     fn get_requirements_all(&self) -> Result<Vec<Requirement>, RepoError>;
@@ -303,6 +329,7 @@ pub trait RequirementsRepository {
         parent_links: Option<&[NewRequirementVersionLink]>,
         suspect_reason: &str,
         actor_id: i32,
+        guard: Option<&RequirementUpdateGuard>,
     ) -> Result<Requirement, RepoError>;
     fn delete_requirement(&mut self, requirement_id: i32) -> Result<Requirement, RepoError>;
     fn update_requirement(&mut self, requirement_id: i32) -> Result<(), RepoError>;

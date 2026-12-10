@@ -11,9 +11,9 @@ use crate::repository::{
     ApiTokensRepository, AttachmentsRepository, BaselineRepository, CustomFieldRepository,
     ExternalIdentityRepository, LogRepository, LookupRepository, MatrixRepository,
     ProjectMembersRepository, ProjectReviewersRepository, ProjectsRepository, Repository,
-    RequirementCommentsRepository, RequirementVersionLinksRepository, RequirementsRepository,
-    SavedViewRepository, UseCasesRepository, UserRepository, VerificationControlRepository,
-    VerificationsRepository,
+    RequirementCommentsRepository, RequirementUpdateGuard, RequirementVersionLinksRepository,
+    RequirementsRepository, SavedViewRepository, UseCasesRepository, UserRepository,
+    VerificationControlRepository, VerificationsRepository,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use std::sync::Arc;
@@ -251,6 +251,7 @@ impl<R: Repository> RequirementsRepository for CacheRepository<R> {
         parent_links: Option<&[NewRequirementVersionLink]>,
         suspect_reason: &str,
         actor_id: i32,
+        guard: Option<&RequirementUpdateGuard>,
     ) -> Result<Requirement, RepoError> {
         let requirement = self.inner.update_requirement_atomic(
             requirement_id,
@@ -260,6 +261,7 @@ impl<R: Repository> RequirementsRepository for CacheRepository<R> {
             parent_links,
             suspect_reason,
             actor_id,
+            guard,
         )?;
         self.cache.invalidate_requirement(requirement_id);
         self.cache.invalidate_project(requirement.project_id);

@@ -202,7 +202,7 @@
     responses:
       '200':
         description: Success
-        content: {application/json: {schema: {type: object, properties: {success: {type: boolean}, message: {type: string}}, required: [success, message], additionalProperties: true}}}
+        content: {application/json: {schema: {type: object, properties: {success: {type: boolean}, message: {type: string}, requirement: {$ref: ../schemas/requirements.yaml#/Requirement}}, required: [success, message, requirement], additionalProperties: true}}}
       '400':
         $ref: ../components/responses.yaml#/ApiError
       '401':
@@ -218,10 +218,9 @@
       '500':
         $ref: ../components/responses.yaml#/ApiError
     description: >-
-      Audited api/requirements.rs, api/verifications.rs and models/entities.rs/forms.rs. Both variants use the
-      same serializers. Scoped routes check project boundaries and scopes; mutations require EditRequirements
-      and unarchived projects, with project-reviewer checks for status/approval transitions. Idempotent
-      creates reject conflicting payloads with 409.
+      Creates a new Draft version with the supplied field changes. The previous version
+      and its approval are preserved. Returns 409 when an expected version or approval
+      state no longer matches.
     security:
       - cookieAuth: []
       - bearerAuth: []

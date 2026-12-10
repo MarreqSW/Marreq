@@ -93,6 +93,28 @@ describe("catalog MCP tools", () => {
     }
   });
 
+  it("passes requirement version and approval preconditions to the project-scoped REST route", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/api/mcp/audit")
+        ? json({ status: "ok" })
+        : json({ message: "The requirement version or approval state changed." }, 409)
+    );
+    const client = await connect(context);
+    try {
+      const patch = { title: "Flight control", expected_version_id: 21, expected_approval_state: "draft" };
+      const result = await client.callTool({ name: "patch_requirement", arguments: { requirement_id: "12", patch } });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("The requirement version or approval state changed.");
+      expect(fetch).toHaveBeenNthCalledWith(1, "http://localhost:8000/api/projects/7/requirements/12", expect.objectContaining({
+        method: "PATCH",
+        headers: expect.objectContaining({ Authorization: "Bearer fixture-token" }),
+        body: JSON.stringify({ expected_version_id: 21, expected_approval_state: "draft", title: "Flight control" }),
+      }));
+    } finally {
+      await client.close();
+    }
+  });
+
   it("advertises delegated scopes and surfaces the backend's insufficient-scope challenge", async () => {
     vi.stubEnv("MARREQ_MCP_AUDIT_SECRET", "fixture-audit-secret-long-enough-123");
     const challenge = 'Bearer error="insufficient_scope", scope="configuration:write"';

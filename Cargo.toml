@@ -28,7 +28,7 @@ infer = { version = "0.22", default-features = false }
 lazy_static = "1.5"
 openidconnect = { version = "4.1", features = ["reqwest"] }
 oauth2 = { version = "5.0.0", features = ["reqwest"] }
-lettre = { version = "0.11.20", features = ["builder", "smtp-transport", "tokio1-native-tls"] }
+lettre = { version = "0.11.26", features = ["builder", "smtp-transport", "tokio1-native-tls"] }
 pgvector = { version = "0.4.1", features = ["diesel"] }
 printpdf = "0.12"
 quick-xml = { version = "0.42", features = ["serialize"] }

@@ -15,7 +15,8 @@ use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use marreq_core::models::{CustomFieldValueInput, NewRequirement};
 use marreq_core::repository::{
-    CustomFieldRepository, DieselRepo, RequirementsRepository, UseCasesRepository,
+    CustomFieldRepository, DieselRepo, RequirementUpdateGuard, RequirementsRepository,
+    UseCasesRepository, errors::RepoError,
 };
 
 #[test]
@@ -87,6 +88,7 @@ fn requirement_update_keeps_or_replaces_custom_field_values() {
             None,
             "Requirement updated",
             1,
+            None,
         )
         .expect("update without custom fields");
     let v2 = updated.current_version_id.expect("new version");
@@ -121,6 +123,7 @@ fn requirement_update_keeps_or_replaces_custom_field_values() {
             None,
             "Requirement updated",
             1,
+            None,
         )
         .expect("update with custom fields");
     let v3 = updated.current_version_id.expect("new version");
@@ -136,9 +139,67 @@ fn requirement_update_keeps_or_replaces_custom_field_values() {
             None,
             "Requirement updated",
             1,
+            None,
         )
         .expect("update clearing custom fields");
     assert!(values_of(&repo, updated.current_version_id.unwrap()).is_empty());
+
+    let draft_id = updated.current_version_id;
+    let draft_guard = RequirementUpdateGuard {
+        version_id: draft_id,
+        approval_state: Some("draft".into()),
+    };
+    repo.set_requirement_version_approval(draft_id.unwrap(), "reviewed", 1)
+        .expect("review current version");
+    let edit_with_guard = |repo: &mut DieselRepo, title: &str, guard: &RequirementUpdateGuard| {
+        let mut payload = edit("Budget 4");
+        payload.title = title.into();
+        repo.update_requirement_atomic(
+            1,
+            &payload,
+            &[],
+            None,
+            None,
+            "Requirement updated",
+            1,
+            Some(guard),
+        )
+    };
+    assert!(matches!(
+        edit_with_guard(&mut repo, "Cannot overwrite review", &draft_guard),
+        Err(RepoError::Conflict(_))
+    ));
+    repo.set_requirement_version_approval(draft_id.unwrap(), "approved", 1)
+        .expect("approve current version");
+    let approved_guard = RequirementUpdateGuard {
+        version_id: draft_id,
+        approval_state: Some("approved".into()),
+    };
+    let writers = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let submit = |title| {
+            let mut repo = DieselRepo::new().expect("concurrent writer");
+            writers.wait();
+            edit_with_guard(&mut repo, title, &approved_guard)
+        };
+        let first = scope.spawn(move || submit("First writer"));
+        let second = scope.spawn(move || submit("Second writer"));
+        let results = [first.join().unwrap(), second.join().unwrap()];
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert!(
+            results
+                .iter()
+                .any(|result| matches!(result, Err(RepoError::Conflict(_))))
+        );
+    });
+    let current = repo.get_requirement_by_id(1).expect("current requirement");
+    assert_eq!(current.approval_state, "draft");
+    let historical = repo
+        .get_requirement_version_by_id(draft_id.unwrap())
+        .expect("historical version");
+    assert_eq!(historical.approval_state, "approved");
+    assert_eq!(historical.approved_by, Some(1));
+    assert_eq!(historical.title, "Power");
 
     wait_for_quiet_pool(&repo);
 }

@@ -8,6 +8,10 @@ import { Pagination } from '@/components/table/Pagination';
 import { CsvDownloadButton, ExcelDownloadButton } from '@/components/table/CsvDownloadButton';
 import SavedViewsToolbar from '@/components/SavedViewsToolbar';
 import RequirementReviewCard from '@/components/RequirementReviewCard';
+import { ApiError } from '@/api/transport';
+import RequirementTableNavigationGuard from './RequirementTableNavigationGuard';
+import RequirementTableSaveDialog from './RequirementTableSaveDialog';
+import { stageEdit, type EditableField, type EditValues, type PendingEdit } from './requirementTableEdits';
 import {
   getMyPermissions,
   getSavedView,
@@ -25,7 +29,6 @@ import type {
   EffectivePermissions,
   ProjectMember,
   Requirement,
-  RequirementPatchBody,
   RequirementsColumnId,
   RequirementsSortColumn,
   RequirementStatus,
@@ -67,47 +70,12 @@ function verificationMethodsText(ids: number[], methods: VerificationMethod[]): 
     .join(', ');
 }
 
-/** Single open inline editor in the requirements table. */
-type RequirementTableEditCell =
-  | { reqId: number; kind: 'title' }
-  | { reqId: number; kind: 'category' }
-  | { reqId: number; kind: 'status' }
-  | { reqId: number; kind: 'verification_methods' }
-  | { reqId: number; kind: 'author' };
-
 /** Parent ids from list API (`parent_requirement_ids`) or legacy single `parent_id`. */
 function parentRequirementIdsForDisplay(req: Requirement): number[] {
   const ids = req.parent_requirement_ids;
   if (ids != null && ids.length > 0) return ids;
   if (req.parent_id != null) return [req.parent_id];
   return [];
-}
-
-function mergeRequirementAfterPatch(req: Requirement, patch: RequirementPatchBody): Requirement {
-  const next: Requirement = { ...req };
-  if (patch.title !== undefined) next.title = patch.title;
-  if (patch.description !== undefined) next.description = patch.description;
-  if (patch.status_id !== undefined) next.status_id = patch.status_id;
-  if (patch.author_id !== undefined) next.author_id = patch.author_id;
-  if (patch.reviewer_id !== undefined) next.reviewer_id = patch.reviewer_id;
-  if (patch.category_id !== undefined) next.category_id = patch.category_id;
-  if (patch.applicability_id !== undefined) next.applicability_id = patch.applicability_id;
-  if (patch.verification_method_ids !== undefined) {
-    next.verification_method_ids = [...patch.verification_method_ids];
-  }
-  if (patch.custom_fields?.length) {
-    const byId = new Map((next.custom_fields ?? []).map((c) => [c.field_id, { ...c }]));
-    for (const u of patch.custom_fields) {
-      const cur = byId.get(u.field_id) ?? {
-        field_id: u.field_id,
-        label: '',
-        value: null as string | null,
-      };
-      byId.set(u.field_id, { ...cur, value: u.value });
-    }
-    next.custom_fields = [...byId.values()];
-  }
-  return next;
 }
 
 type ViewMode = 'table' | 'list';
@@ -143,13 +111,18 @@ export default function RequirementsTable({
   const [verificationMethods, setVerificationMethods] = useState<VerificationMethod[]>([]);
   const [perms, setPerms] = useState<EffectivePermissions | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [pending, setPending] = useState<Map<number, PendingEdit>>(() => new Map());
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const submitting = useRef(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const discardButton = useRef<HTMLButtonElement>(null);
   const [exportingXlsx, setExportingXlsx] = useState(false);
   const [exportErr, setExportErr] = useState<string | null>(null);
-  const [savingId, setSavingId] = useState<number | null>(null);
-  /** Last server-aligned row per id — avoid PATCH on blur when unchanged (reduces suspect churn). */
-  const baselineRef = useRef<Map<number, Requirement>>(new Map());
-
   const [statusFilter, setStatusFilter] = useState<'all' | number>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | number>('all');
   // Deep-link: ?approval=draft|reviewed|approved (e.g. from the start screen, issue #387).
@@ -181,8 +154,6 @@ export default function RequirementsTable({
       return next;
     }, { replace });
   }, [pageParam, setSearchParams]);
-  const [editCell, setEditCell] = useState<RequirementTableEditCell | null>(null);
-  const inlineEditRef = useRef<HTMLDivElement | null>(null);
   const q = globalSearch.trim().toLowerCase();
   const previousSearch = useRef(q);
   const [initialSavedViewId] = useState(() => Number(searchParams.get('saved_view')));
@@ -305,7 +276,6 @@ export default function RequirementsTable({
           getMyPermissions(projectId).catch(() => null),
         ]);
         if (cancelled) return;
-        baselineRef.current = new Map(reqs.map((r) => [r.id, { ...r }]));
         setRequirements(reqs);
         setStatuses(st);
         setUsers(u);
@@ -322,7 +292,7 @@ export default function RequirementsTable({
     return () => {
       cancelled = true;
     };
-  }, [requirementsQuery, restoringSavedView]);
+  }, [requirementsQuery, restoringSavedView, refreshVersion]);
 
   // Restore the linked view before its filters and page size can be used to validate the page.
   const restoreSavedView = useEffectEvent((view: SavedView) => {
@@ -370,11 +340,6 @@ export default function RequirementsTable({
     return m;
   }, [categories]);
 
-  const memberUserIds = useMemo(
-    () => [...new Set(members.map((m) => m.user_id))].sort((a, b) => a - b),
-    [members],
-  );
-
   /** Reference code (KEY) per requirement id — used for parent column display. */
   const reqKeyById = useMemo(() => {
     const m = new Map<number, string>();
@@ -396,31 +361,84 @@ export default function RequirementsTable({
     perms?.edit_requirements && perms?.is_project_reviewer && (csrfToken ?? '').length,
   );
 
-  const saveReq = useCallback(
-    async (id: number, patch: RequirementPatchBody) => {
-      const token = csrfToken ?? '';
-      if (!token || !perms?.edit_requirements) return;
-      if (patch.status_id !== undefined && !perms?.is_project_reviewer) return;
-      setSaveErr(null);
-      setEditCell((prev) => (prev?.reqId === id ? null : prev));
-      setSavingId(id);
+  function changeField<K extends EditableField>(req: Requirement, field: K, value: EditValues[K]) {
+    const currentVersion = req.current_version_id;
+    if (!editing || !canEdit || submitting.current || currentVersion == null) return;
+    if (req.approval_state.toLowerCase() !== 'draft') return;
+    if (field === 'status_id' && !canEditStatus) return;
+    setPending((current) => stageEdit(current, { ...req, current_version_id: currentVersion }, field, value));
+    setSaveMessage('');
+  }
+
+  function cancelConfirmation() {
+    setConfirming(false);
+    saveButton.current?.focus();
+  }
+
+  function endEditing() {
+    if (submitting.current) return;
+    const affected = pending.size === 1 ? '1 requirement' : `${pending.size} requirements`;
+    if (pending.size && !window.confirm(`Discard changes to ${affected}?`)) return;
+    setPending(new Map());
+    setEditing(false);
+    setSaveMessage('');
+    requestAnimationFrame(() => editButton.current?.focus());
+  }
+
+  async function savePending() {
+    if (submitting.current || !csrfToken || !canEdit || !pending.size) return;
+    submitting.current = true;
+    setConfirming(false);
+    setSaving(true);
+    setSaveMessage('');
+    const failures = new Map<number, PendingEdit>();
+    const successes = new Map<number, Requirement>();
+    for (const [id, entry] of pending) {
       try {
-        await patchRequirementByProject(projectId, id, patch, token);
-        setRequirements((prev) =>
-          prev.map((r) => (r.id === id ? mergeRequirementAfterPatch(r, patch) : r)),
-        );
-        const base = baselineRef.current.get(id);
-        if (base) {
-          baselineRef.current.set(id, mergeRequirementAfterPatch(base, patch));
-        }
-      } catch (e) {
-        setSaveErr(e instanceof Error ? e.message : 'Save failed');
-      } finally {
-        setSavingId(null);
+        const updated = await patchRequirementByProject(projectId, id, {
+          ...entry.changes,
+          expected_version_id: entry.original.current_version_id,
+          expected_approval_state: 'draft',
+        }, csrfToken);
+        successes.set(id, updated);
+      } catch (error) {
+        const message = error instanceof ApiError && error.status === 409
+          ? 'Changed since editing began. Open the current requirement to compare, then discard this staged edit before editing the latest version.'
+          : error instanceof Error ? error.message : 'Save failed.';
+        failures.set(id, { ...entry, error: message });
       }
-    },
-    [csrfToken, perms?.edit_requirements, perms?.is_project_reviewer, projectId],
-  );
+    }
+    setRequirements((rows) => rows.map((row) => {
+      const updated = successes.get(row.id);
+      if (!updated) return row;
+      const changes = pending.get(row.id)?.changes;
+      return {
+        ...row,
+        ...updated,
+        parent_id: row.parent_id,
+        parent_requirement_ids: row.parent_requirement_ids,
+        custom_fields: row.custom_fields,
+        verification_method_ids: changes?.verification_method_ids ?? row.verification_method_ids,
+      };
+    }));
+    setPending(failures);
+    submitting.current = false;
+    setSaving(false);
+    if (!failures.size) setEditing(false);
+    setSaveMessage(`${successes.size} saved. ${failures.size} still unsaved.`);
+    setRefreshVersion((version) => version + 1);
+    requestAnimationFrame(() => (failures.size ? saveButton.current : editButton.current)?.focus());
+  }
+
+  function discardFailedEdit(id: number) {
+    setPending((current) => {
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+    setSaveMessage('');
+    setRefreshVersion((version) => version + 1);
+  }
 
   const statusOptions = useMemo(() => {
     const forProject = statuses.filter((s) => s.project_id === projectId);
@@ -510,47 +528,6 @@ export default function RequirementsTable({
     [filtered, sliceStart, pageSize],
   );
 
-  useEffect(() => {
-    setEditCell(null);
-  }, [safePage, pageSize]);
-
-  useEffect(() => {
-    setEditCell(null);
-  }, [viewMode]);
-
-  useEffect(() => {
-    if (editCell === null) return;
-    const onDown = (e: MouseEvent) => {
-      if (inlineEditRef.current?.contains(e.target as Node)) return;
-      setEditCell(null);
-    };
-    const t = window.setTimeout(() => document.addEventListener('mousedown', onDown), 0);
-    return () => {
-      window.clearTimeout(t);
-      document.removeEventListener('mousedown', onDown);
-    };
-  }, [editCell]);
-
-  useEffect(() => {
-    if (editCell === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setEditCell(null);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [editCell]);
-
-  useEffect(() => {
-    if (editCell === null) return;
-    const id = requestAnimationFrame(() => {
-      const el = inlineEditRef.current?.querySelector<HTMLElement>(
-        'input:not([type="checkbox"]), select, textarea',
-      );
-      el?.focus();
-    });
-    return () => cancelAnimationFrame(id);
-  }, [editCell]);
-
   const resetFilters = () => {
     if (statusFilter !== 'all' || categoryFilter !== 'all' || approvalFilter !== 'all' ||
       sortColumn !== null || sortDir !== 'asc') {
@@ -608,7 +585,7 @@ export default function RequirementsTable({
     }
   }, [projectId]);
 
-  if (loading) {
+  if (loading && !editing) {
     return (
       <div className="p-8 text-center text-stitch-muted font-mono italic border border-stitch-border rounded-xl bg-stitch-surface">
         Loading registry…
@@ -616,7 +593,7 @@ export default function RequirementsTable({
     );
   }
 
-  if (err) {
+  if (err && !editing) {
     return (
       <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/25 text-red-200 text-sm">
         {err}
@@ -625,20 +602,74 @@ export default function RequirementsTable({
   }
 
   const cellInput =
-    'w-full min-w-[90px] max-w-[min(100%,280px)] text-xs bg-stitch-elevated border border-stitch-border rounded-sm px-2 py-1.5 text-stitch-fg focus:border-stitch-accent outline-hidden disabled:opacity-50';
-  const cellSelect = `${cellInput} cursor-pointer`;
-  /** Collapsed cell: click to open editor */
-  const displayCellBtn =
-    'w-full text-left text-xs text-stitch-fg/90 leading-snug rounded-md px-1.5 py-1 hover:bg-stitch-higher border border-transparent hover:border-stitch-border/40 transition-colors min-h-7';
-  const closeCellEdit = () => setEditCell(null);
+    'w-full min-w-[90px] text-xs bg-stitch-elevated border border-stitch-accent/50 rounded-md px-2 py-1.5 text-stitch-fg focus-visible:ring-2 focus-visible:ring-stitch-accent disabled:opacity-50';
+  const editAction = 'rounded-md border border-stitch-border px-3 py-2 text-sm font-semibold text-stitch-fg hover:bg-stitch-higher focus-visible:ring-2 focus-visible:ring-stitch-accent disabled:opacity-50';
+  const pendingLabel = <span className="block text-[10px] font-semibold text-stitch-accent">Unsaved</span>;
+
+  function valueLabel(field: EditableField, value: EditValues[EditableField] | undefined): string {
+    if (field === 'verification_method_ids') return verificationMethodsText(Array.isArray(value) ? value : [], verificationMethods);
+    if (field === 'category_id') return categoryById.get(Number(value)) ?? `Category #${value}`;
+    if (field === 'status_id') return statusById.get(Number(value))?.title ?? `Status #${value}`;
+    return String(value || '—');
+  }
 
   return (
     <div className="space-y-6">
-      {saveErr ? (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 text-red-100 text-sm px-4 py-2">
-          {saveErr}
+      <RequirementTableNavigationGuard pending={pending.size > 0} saving={saving} />
+      {confirming && (
+        <RequirementTableSaveDialog
+          edits={pending}
+          valueLabel={valueLabel}
+          onCancel={cancelConfirmation}
+          onConfirm={() => void savePending()}
+        />
+      )}
+      <div role="status" className={saveMessage ? 'text-sm text-stitch-fg' : 'sr-only'}>{saveMessage}</div>
+      {(editing || (canEdit && viewMode === 'table')) && (
+        <section aria-label="Requirement editing" className="flex flex-wrap items-center gap-3">
+          {editing ? (
+            <>
+              <div className="mr-auto text-sm text-stitch-muted">
+                <p className="font-semibold text-stitch-fg">Editing requirements</p>
+                <p role="status">{pending.size} {pending.size === 1 ? 'requirement' : 'requirements'} with unsaved changes</p>
+                <p>Use the detail editor for Reviewed or Approved requirements.</p>
+              </div>
+              <button
+                ref={saveButton}
+                type="button"
+                className={editAction}
+                disabled={!pending.size || saving || !canEdit}
+                onClick={() => setConfirming(true)}
+              >
+                {saving ? 'Saving…' : 'Save changes'}
+              </button>
+              <button ref={discardButton} type="button" className={editAction} disabled={saving} onClick={endEditing}>
+                Discard changes
+              </button>
+            </>
+          ) : (
+            <button type="button" ref={editButton} className={editAction} onClick={() => {
+              setSaveMessage('');
+              setEditing(true);
+              requestAnimationFrame(() => discardButton.current?.focus());
+            }}>
+              Edit mode
+            </button>
+          )}
+        </section>
+      )}
+      {err && <p role="alert" className="text-sm text-red-300">Could not refresh requirements. {err}</p>}
+      {[...pending].filter(([, entry]) => entry.error).map(([id, entry]) => (
+        <div key={id} role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-500/30 p-3 text-sm text-stitch-fg">
+          <span>{entry.original.reference_code || `REQ-${id}`}: {entry.error}</span>
+          <a target="_blank" rel="noreferrer" className="text-stitch-accent underline" href={`${basePath}/requirements/${id}`}>
+            Open current requirement (new tab)
+          </a>
+          <button type="button" className={editAction} disabled={saving} onClick={() => {
+            if (window.confirm('Discard this requirement’s staged changes?')) discardFailedEdit(id);
+          }}>Discard this edit</button>
         </div>
-      ) : null}
+      ))}
 
       <SavedViewsToolbar
         projectId={projectId}
@@ -887,102 +918,68 @@ export default function RequirementsTable({
             </thead>
             <tbody className="divide-y divide-stitch-border">
               {pageRows.map((req) => {
-                const methodIds = req.verification_method_ids ?? [];
+                const entry = pending.get(req.id);
+                const values = { ...req, ...entry?.changes };
+                const methodIds = values.verification_method_ids ?? [];
                 const parentIds = parentRequirementIdsForDisplay(req);
-                const busy = savingId === req.id;
+                const reference = req.reference_code || `REQ-${req.id}`;
+                const approval = req.approval_state.toLowerCase();
+                const editable = editing && canEdit && approval === 'draft' && req.current_version_id != null;
+                const protectedRow = approval === 'reviewed' || approval === 'approved';
                 return (
-                  <tr key={req.id} className="hover:bg-white/3 transition-colors">
+                  <tr key={req.id} className={entry ? 'bg-stitch-accent/5' : 'hover:bg-white/3 transition-colors'}>
                     {colVisible('key') && (
                       <td className="px-2 py-2 align-top sticky left-0 z-1 bg-stitch-surface border-r border-stitch-border/60">
                       <span className="text-xs font-mono text-stitch-accent font-semibold whitespace-nowrap">
-                        {req.reference_code || `REQ-${req.id}`}
+                        {reference}
                       </span>
+                      {entry && pendingLabel}
                     </td>
                     )}
                     {colVisible('title') && (
-                      <td className="px-2 py-2 align-top max-w-[min(280px,26vw)]">
-                      {editCell?.reqId === req.id && editCell.kind === 'title' && canEdit && !busy ? (
-                        <div ref={inlineEditRef}>
+                      <td className={`px-2 py-2 align-top max-w-[min(280px,26vw)] ${editable ? 'min-w-40' : ''}`}>
+                        {editable ? (
                           <input
                             className={cellInput}
-                            value={req.title}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setRequirements((prev) =>
-                                prev.map((r) => (r.id === req.id ? { ...r, title: v } : r)),
-                              );
-                            }}
-                            onBlur={(e) => {
-                              const v = e.target.value.trim();
-                              const b = baselineRef.current.get(req.id);
-                              if (b && v === b.title) {
-                                closeCellEdit();
-                                return;
-                              }
-                              void saveReq(req.id, { title: v });
-                              closeCellEdit();
+                            aria-label={`Title for ${reference}`}
+                            value={values.title}
+                            disabled={saving}
+                            onChange={(event) => changeField(req, 'title', event.target.value)}
+                            onBlur={(event) => {
+                              if (entry?.changes.title !== undefined) changeField(req, 'title', event.target.value.trim());
                             }}
                           />
-                        </div>
-                      ) : canEdit && !busy ? (
-                        <button
-                          type="button"
-                          title="Click to edit title"
-                          className={`${displayCellBtn} line-clamp-3`}
-                          onClick={() => setEditCell({ reqId: req.id, kind: 'title' })}
-                        >
-                          {req.title.trim() ? req.title : '—'}
-                        </button>
-                      ) : (
-                        <span className="text-xs text-stitch-fg/90 px-1.5 py-1 block line-clamp-3">
-                          {req.title.trim() ? req.title : '—'}
-                        </span>
-                      )}
-                    </td>
+                        ) : (
+                          <span className="text-xs text-stitch-fg/90 px-1.5 py-1 block line-clamp-3">{values.title || '—'}</span>
+                        )}
+                        {entry?.changes.title !== undefined && pendingLabel}
+                        {editing && protectedRow && (
+                          <span className="block text-[10px] text-stitch-muted px-1.5">{approvalLabel(approval)} · Edit in detail</span>
+                        )}
+                      </td>
                     )}
                     {colVisible('category') && (
                       <td className="px-2 py-2 align-top">
-                      {editCell?.reqId === req.id && editCell.kind === 'category' && canEdit && !busy ? (
-                        <div ref={inlineEditRef}>
+                        {editable ? (
                           <select
-                            className={cellSelect}
-                            value={req.category_id}
-                            onChange={(e) => {
-                              const v = Number(e.target.value);
-                              setRequirements((prev) =>
-                                prev.map((r) => (r.id === req.id ? { ...r, category_id: v } : r)),
-                              );
-                              void saveReq(req.id, { category_id: v });
-                              closeCellEdit();
-                            }}
+                            className={cellInput}
+                            aria-label={`Category for ${reference}`}
+                            value={values.category_id}
+                            disabled={saving}
+                            onChange={(event) => changeField(req, 'category_id', Number(event.target.value))}
                           >
-                            {categories.map((c) => (
-                              <option key={c.id} value={c.id} className="bg-stitch-surface">
-                                {c.title}
-                              </option>
-                            ))}
-                            {!categories.some((c) => c.id === req.category_id) && (
-                              <option value={req.category_id} className="bg-stitch-surface">
-                                Category #{req.category_id}
-                              </option>
+                            {categories.map((category) => <option key={category.id} value={category.id}>{category.title}</option>)}
+                            {!categoryById.has(values.category_id) && (
+                              <option value={values.category_id}>{valueLabel('category_id', values.category_id)}</option>
                             )}
                           </select>
-                        </div>
-                      ) : canEdit && !busy ? (
-                        <button
-                          type="button"
-                          title="Click to edit category"
-                          className={`${displayCellBtn} line-clamp-2`}
-                          onClick={() => setEditCell({ reqId: req.id, kind: 'category' })}
-                        >
-                          {categoryById.get(req.category_id) ?? `Category #${req.category_id}`}
-                        </button>
-                      ) : (
-                        <span className="text-xs text-stitch-fg/90 px-1.5 py-1 block line-clamp-2">
-                          {categoryById.get(req.category_id) ?? `Category #${req.category_id}`}
-                        </span>
-                      )}
-                    </td>
+                        ) : (
+                          <span className="text-xs text-stitch-fg/90 px-1.5 py-1 block line-clamp-2">
+                            {valueLabel('category_id', values.category_id)}
+                          </span>
+                        )}
+                        {entry?.changes.category_id !== undefined && pendingLabel}
+                      </td>
                     )}
                     {colVisible('parents') && (
                       <td className="px-2 py-2 align-top text-xs">
@@ -1007,53 +1004,27 @@ export default function RequirementsTable({
                     )}
                     {colVisible('status') && (
                       <td className="px-2 py-2 align-top">
-                      {editCell?.reqId === req.id && editCell.kind === 'status' && canEditStatus && !busy ? (
-                        <div ref={inlineEditRef}>
+                        {editable && canEditStatus ? (
                           <select
-                            className={cellSelect}
-                            value={req.status_id}
-                            onChange={(e) => {
-                              const v = Number(e.target.value);
-                              setRequirements((prev) =>
-                                prev.map((r) => (r.id === req.id ? { ...r, status_id: v } : r)),
-                              );
-                              void saveReq(req.id, { status_id: v });
-                              closeCellEdit();
-                            }}
+                            className={cellInput}
+                            aria-label={`Status for ${reference}`}
+                            value={values.status_id}
+                            disabled={saving}
+                            onChange={(event) => changeField(req, 'status_id', Number(event.target.value))}
                           >
-                            {statusOptions.map((s) => (
-                              <option key={s.id} value={s.id} className="bg-stitch-surface">
-                                {s.title}
-                              </option>
-                            ))}
-                            {!statusOptions.some((s) => s.id === req.status_id) && (
-                              <option value={req.status_id} className="bg-stitch-surface">
-                                Status #{req.status_id}
-                              </option>
+                            {statusOptions.map((status) => <option key={status.id} value={status.id}>{status.title}</option>)}
+                            {!statusOptions.some((status) => status.id === values.status_id) && (
+                              <option value={values.status_id}>{valueLabel('status_id', values.status_id)}</option>
                             )}
                           </select>
-                        </div>
-                      ) : canEditStatus && !busy ? (
-                        <button
-                          type="button"
-                          title="Click to edit status"
-                          className={`${displayCellBtn} line-clamp-2 inline-flex items-center`}
-                          onClick={() => setEditCell({ reqId: req.id, kind: 'status' })}
-                        >
+                        ) : (
                           <StatusBadge
-                            title={statusById.get(req.status_id)?.title ?? `Status #${req.status_id}`}
-                            tagColor={statusById.get(req.status_id)?.tag_color}
+                            title={valueLabel('status_id', values.status_id)}
+                            tagColor={statusById.get(values.status_id)?.tag_color}
                           />
-                        </button>
-                      ) : (
-                        <span className="text-xs px-1.5 py-1 block line-clamp-2 inline-flex">
-                          <StatusBadge
-                            title={statusById.get(req.status_id)?.title ?? `Status #${req.status_id}`}
-                            tagColor={statusById.get(req.status_id)?.tag_color}
-                          />
-                        </span>
-                      )}
-                    </td>
+                        )}
+                        {entry?.changes.status_id !== undefined && pendingLabel}
+                      </td>
                     )}
                     {colVisible('approval') && (
                       <td className="px-2 py-2 align-top">
@@ -1064,66 +1035,32 @@ export default function RequirementsTable({
                     )}
                     {colVisible('verification') && (
                       <td className="px-2 py-2 align-top min-w-[140px] max-w-[min(320px,28vw)]">
-                      {editCell?.reqId === req.id &&
-                      editCell.kind === 'verification_methods' &&
-                      canEdit &&
-                      !busy ? (
-                        <div ref={inlineEditRef} className="space-y-2">
-                          <select
-                            multiple
-                            size={Math.min(
-                              8,
-                              Math.max(3, verificationMethods.length || 3),
-                            )}
-                            className={`${cellInput} min-h-[72px]`}
-                            value={methodIds.map(String)}
-                            aria-label="Verification methods"
-                            onChange={(e) => {
-                              const sel = [...e.target.selectedOptions].map((o) =>
-                                Number(o.value),
-                              );
-                              setRequirements((prev) =>
-                                prev.map((r) =>
-                                  r.id === req.id ? { ...r, verification_method_ids: sel } : r,
-                                ),
-                              );
-                              void saveReq(req.id, { verification_method_ids: sel });
-                            }}
-                          >
-                            {verificationMethods.map((m) => (
-                              <option key={m.id} value={m.id} className="bg-stitch-surface">
-                                {m.title}
-                              </option>
-                            ))}
-                          </select>
-                          <p className="text-[10px] text-stitch-muted leading-snug">
-                            Ctrl/Cmd+click to select several. Click outside or press Esc to close.
-                          </p>
-                          <button
-                            type="button"
-                            className="text-[10px] font-bold uppercase tracking-wider text-stitch-accent hover:underline"
-                            onClick={closeCellEdit}
-                          >
-                            Done
-                          </button>
-                        </div>
-                      ) : canEdit && !busy ? (
-                        <button
-                          type="button"
-                          title="Click to change verification methods"
-                          className={displayCellBtn}
-                          onClick={() =>
-                            setEditCell({ reqId: req.id, kind: 'verification_methods' })
-                          }
-                        >
-                          {verificationMethodsText(methodIds, verificationMethods)}
-                        </button>
-                      ) : (
-                        <span className="text-xs text-stitch-fg/90 leading-snug block px-1.5 py-1">
-                          {verificationMethodsText(methodIds, verificationMethods)}
-                        </span>
-                      )}
-                    </td>
+                        {editable ? (
+                          <details className="rounded-md border border-stitch-accent/50 px-2 py-1.5 text-xs">
+                            <summary className="cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-stitch-accent" aria-label={`Verification methods for ${reference}`}>
+                              {verificationMethodsText(methodIds, verificationMethods)}
+                            </summary>
+                            <fieldset className="mt-2 space-y-1" disabled={saving}>
+                              <legend className="sr-only">Verification methods for {reference}</legend>
+                              {verificationMethods.map((method) => (
+                                <label key={method.id} className="flex items-start gap-2">
+                                  <input type="checkbox" checked={methodIds.includes(method.id)} onChange={(event) =>
+                                    changeField(req, 'verification_method_ids', event.target.checked
+                                      ? [...methodIds, method.id]
+                                      : methodIds.filter((id) => id !== method.id))
+                                  } />
+                                  {method.title}
+                                </label>
+                              ))}
+                            </fieldset>
+                          </details>
+                        ) : (
+                          <span className="text-xs text-stitch-fg/90 leading-snug block px-1.5 py-1">
+                            {verificationMethodsText(methodIds, verificationMethods)}
+                          </span>
+                        )}
+                        {entry?.changes.verification_method_ids !== undefined && pendingLabel}
+                      </td>
                     )}
                     {colVisible('modified') && (
                       <td className="px-2 py-2 align-top text-[11px] text-stitch-muted font-mono whitespace-nowrap">
@@ -1132,47 +1069,8 @@ export default function RequirementsTable({
                     )}
                     {colVisible('author') && (
                       <td className="px-2 py-2 align-top">
-                      {editCell?.reqId === req.id && editCell.kind === 'author' && canEdit && !busy ? (
-                        <div ref={inlineEditRef}>
-                          <select
-                            className={cellSelect}
-                            value={req.author_id}
-                            onChange={(e) => {
-                              const v = Number(e.target.value);
-                              setRequirements((prev) =>
-                                prev.map((r) => (r.id === req.id ? { ...r, author_id: v } : r)),
-                              );
-                              void saveReq(req.id, { author_id: v });
-                              closeCellEdit();
-                            }}
-                          >
-                            {memberUserIds.map((id) => (
-                              <option key={id} value={id} className="bg-stitch-surface">
-                                {userLabel(id)}
-                              </option>
-                            ))}
-                            {!memberUserIds.includes(req.author_id) && (
-                              <option value={req.author_id} className="bg-stitch-surface">
-                                {userLabel(req.author_id)}
-                              </option>
-                            )}
-                          </select>
-                        </div>
-                      ) : canEdit && !busy ? (
-                        <button
-                          type="button"
-                          title="Click to edit author"
-                          className={`${displayCellBtn} line-clamp-2`}
-                          onClick={() => setEditCell({ reqId: req.id, kind: 'author' })}
-                        >
-                          {userLabel(req.author_id)}
-                        </button>
-                      ) : (
-                        <span className="text-xs text-stitch-fg/90 px-1.5 py-1 block line-clamp-2">
-                          {userLabel(req.author_id)}
-                        </span>
-                      )}
-                    </td>
+                        <span className="text-xs text-stitch-fg/90 px-1.5 py-1 block line-clamp-2">{userLabel(req.author_id)}</span>
+                      </td>
                     )}
                     {colVisible('actions') && (
                       <td className="px-2 py-2 align-top sticky right-0 z-1 bg-stitch-surface border-l border-stitch-border/60">
@@ -1181,19 +1079,29 @@ export default function RequirementsTable({
                           to={`${basePath}/requirements/${req.id}`}
                           className="p-1.5 text-stitch-muted hover:text-stitch-accent"
                           title="View"
+                          aria-label="View"
                         >
                           <span className="material-symbols-outlined text-lg">visibility</span>
                         </Link>
-                        <Link
-                          to={`${basePath}/requirements/${req.id}/edit`}
-                          onClick={(event) =>
-                            preventEditNavigationIfUnconfirmed(event, req.approval_state, req.id)
-                          }
-                          className="p-1.5 text-stitch-muted hover:text-stitch-accent"
-                          title="Edit"
-                        >
-                          <span className="material-symbols-outlined text-lg">edit</span>
-                        </Link>
+                        {canEdit && (
+                          <Link
+                            to={`${basePath}/requirements/${req.id}/edit`}
+                            onClick={(event) => {
+                              if (approval === 'reviewed' && event.button === 0 &&
+                                  !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+                                  !window.confirm('Editing will create a new Draft version. The Reviewed version remains in history. Continue?')) {
+                                event.preventDefault();
+                                return;
+                              }
+                              preventEditNavigationIfUnconfirmed(event, req.approval_state, req.id);
+                            }}
+                            className="p-1.5 text-stitch-muted hover:text-stitch-accent"
+                            title={protectedRow ? `Edit in detail · ${approvalLabel(approval)} stays in history` : 'Edit'}
+                            aria-label={`Edit ${reference} in detail`}
+                          >
+                            <span className="material-symbols-outlined text-lg">edit</span>
+                          </Link>
+                        )}
                         {canEdit ? (
                           <Link
                             to={`${basePath}/requirements/new?from=${req.id}`}

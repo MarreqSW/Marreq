@@ -962,6 +962,11 @@ export function createMarreqServer(ctx: SessionContext) {
           ...projectField,
           requirement_id: z.string(),
           patch: z.object({
+            expected_version_id: z.number().int().positive().optional()
+              .describe("Current version ID from the requirement read. A stale ID is rejected."),
+            expected_approval_state: z.enum(["draft", "reviewed", "approved"]).optional()
+              .describe("Approval state from the requirement read. A change to this state is rejected."),
+
             title: z.string().optional(),
             description: z.string().describe(STATEMENT_FORMAT).optional(),
             status_id: z.number().optional(),

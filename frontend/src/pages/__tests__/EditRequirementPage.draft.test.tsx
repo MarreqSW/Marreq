@@ -131,7 +131,7 @@ describe('EditRequirementPage local draft (issue #255)', { timeout: 15_000 }, ()
     vi.mocked(apiClient.listRequirementComments).mockResolvedValue([]);
     vi.mocked(apiClient.listRequirementVersionLinkTypes).mockResolvedValue(['derives-from']);
     vi.mocked(apiClient.getProjectReviewers).mockResolvedValue({ user_ids: [9] });
-    vi.mocked(apiClient.patchRequirementByProject).mockResolvedValue(undefined);
+    vi.mocked(apiClient.patchRequirementByProject).mockImplementation(() => apiClient.getRequirementByProject(5, 4));
     resetApprovedEditPromptsForTests();
     window.confirm = vi.fn(() => true);
   });
@@ -218,7 +218,7 @@ describe('EditRequirementPage local draft (issue #255)', { timeout: 15_000 }, ()
     expect(apiClient.patchRequirementByProject).toHaveBeenCalledWith(
       5,
       4,
-      { description: draftValues.description },
+      { description: draftValues.description, expected_version_id: 30, expected_approval_state: 'draft' },
       'csrf-test',
     );
   });

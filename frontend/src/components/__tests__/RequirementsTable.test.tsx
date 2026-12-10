@@ -1,8 +1,9 @@
 import { StrictMode, useState } from 'react';
-import { Link, MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { createMemoryRouter, Link, MemoryRouter, RouterProvider, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/api/transport';
 import type { Requirement, SavedView } from '@/api/types';
 import RequirementsTable from '../RequirementsTable';
 import RequirementsPage from '@/pages/RequirementsPage';
@@ -286,7 +287,7 @@ describe('RequirementsTable views', () => {
     ]);
 
     render(<Harness />);
-    await screen.findByRole('button', { name: alpha.title });
+    await screen.findByText(alpha.title);
     await userEvent.click(screen.getByText('Columns'));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Author' }));
     expect(screen.queryByRole('columnheader', { name: 'Author' })).not.toBeInTheDocument();
@@ -310,11 +311,11 @@ describe('RequirementsTable views', () => {
         description: 'Revised description', justification: 'Revised rationale' },
     ]);
     const original = render(<Harness />);
-    await screen.findByRole('button', { name: alpha.title });
+    await screen.findByText(alpha.title);
     original.unmount();
 
     render(<Harness />);
-    await screen.findByRole('button', { name: 'Revised requirement' });
+    await screen.findByText('Revised requirement');
     const [headers, ...rows] = await downloadRequirementsCsv();
     expect(headers).toEqual(csvHeaders);
     expect(rows).toHaveLength(1);
@@ -334,11 +335,11 @@ describe('RequirementsTable views', () => {
       { ...parent, id: 101, title: 'Requirement excluded by approval' },
     ]);
     render(<Harness search="?approval=approved" globalSearch="Requirement" />);
-    await screen.findByRole('button', { name: 'Requirement 001' });
+    await screen.findByText('Requirement 001');
     await userEvent.selectOptions(screen.getByLabelText('Sort requirements'), 'title');
     await userEvent.click(screen.getByTitle('Toggle sort direction'));
-    await screen.findByRole('button', { name: 'Requirement 026' });
-    expect(screen.queryByRole('button', { name: 'Requirement 001' })).not.toBeInTheDocument();
+    await screen.findByText('Requirement 026');
+    expect(screen.queryByText('Requirement 001')).not.toBeInTheDocument();
 
     const [headers, ...rows] = await downloadRequirementsCsv();
     expect(headers).toEqual(csvHeaders);
@@ -387,8 +388,8 @@ describe('RequirementsTable views', () => {
     vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
     render(<PaginationHarness search="?page=3" />);
 
-    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Requirement 001' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Requirement 051')).toBeVisible();
+    expect(screen.queryByText('Requirement 001')).not.toBeInTheDocument();
   });
 
   it('restores the selected page on remount using the navigated URL', async () => {
@@ -396,9 +397,9 @@ describe('RequirementsTable views', () => {
     const user = userEvent.setup();
     const registry = render(<PaginationHarness search="?approval=approved&from=dashboard" />);
 
-    await screen.findByRole('button', { name: 'Requirement 001' });
+    await screen.findByText('Requirement 001');
     await user.click(screen.getByRole('button', { name: '3' }));
-    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(await screen.findByText('Requirement 051')).toBeVisible();
     const url = new URL(requirementsUrl(), 'https://test.invalid');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       approval: 'approved', from: 'dashboard', page: '3',
@@ -406,7 +407,7 @@ describe('RequirementsTable views', () => {
 
     registry.unmount();
     render(<PaginationHarness search={url.search} />);
-    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(await screen.findByText('Requirement 051')).toBeVisible();
   });
 
   it('pushes page navigation and restores rows with Back and Forward without refetching', async () => {
@@ -414,13 +415,13 @@ describe('RequirementsTable views', () => {
     const user = userEvent.setup();
     render(<PaginationHarness />);
 
-    await screen.findByRole('button', { name: 'Requirement 001' });
+    await screen.findByText('Requirement 001');
     await user.click(screen.getByRole('button', { name: '3' }));
-    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(await screen.findByText('Requirement 051')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Go back' }));
-    expect(await screen.findByRole('button', { name: 'Requirement 001' })).toBeVisible();
+    expect(await screen.findByText('Requirement 001')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Go forward' }));
-    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(await screen.findByText('Requirement 051')).toBeVisible();
     expect(api.listRequirements).toHaveBeenCalledTimes(1);
   });
 
@@ -430,7 +431,7 @@ describe('RequirementsTable views', () => {
       vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
       render(<PaginationHarness search={`?approval=approved&page=${value}`} />);
 
-      expect(await screen.findByRole('button', { name: 'Requirement 001' })).toBeVisible();
+      expect(await screen.findByText('Requirement 001')).toBeVisible();
       await waitFor(() => expect(requirementsUrl()).toBe('/demo/requirements?approval=approved'));
     },
   );
@@ -443,19 +444,19 @@ describe('RequirementsTable views', () => {
     expect(screen.getByText('Loading registry…')).toBeVisible();
     expect(requirementsUrl()).toBe('/demo/requirements?page=3');
     await act(async () => requirements.resolve(paginatedRequirements));
-    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(await screen.findByText('Requirement 051')).toBeVisible();
     expect(requirementsUrl()).toBe('/demo/requirements?page=3');
   });
 
   it('clamps a bookmarked page after requirements are deleted between visits', async () => {
     vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
     const registry = render(<PaginationHarness search="?page=3" />);
-    await screen.findByRole('button', { name: 'Requirement 051' });
+    await screen.findByText('Requirement 051');
     registry.unmount();
 
     vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements.slice(0, 40));
     render(<PaginationHarness search="?page=3" />);
-    expect(await screen.findByRole('button', { name: 'Requirement 026' })).toBeVisible();
+    expect(await screen.findByText('Requirement 026')).toBeVisible();
     await waitFor(() => expect(requirementsUrl()).toBe('/demo/requirements?page=2'));
   });
 
@@ -489,12 +490,12 @@ describe('RequirementsTable views', () => {
       vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
       const user = userEvent.setup();
       render(<PaginationHarness search="?page=3" />);
-      await screen.findByRole('button', { name: 'Requirement 051' });
+      await screen.findByText('Requirement 051');
 
       const control = screen.getByLabelText(label);
       if (label === 'Global Search') await user.type(control, 'Requirement');
       else await user.selectOptions(control, label === 'Filter by status' ? '2' : 'title');
-      expect(await screen.findByRole('button', { name: 'Requirement 001' })).toBeVisible();
+      expect(await screen.findByText('Requirement 001')).toBeVisible();
       expect(requirementsUrl()).toBe('/demo/requirements');
     },
   );
@@ -503,16 +504,16 @@ describe('RequirementsTable views', () => {
     vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
     const user = userEvent.setup();
     const registry = render(<PaginationHarness search="?page=3" />);
-    await screen.findByRole('button', { name: 'Requirement 051' });
+    await screen.findByText('Requirement 051');
 
     await user.selectOptions(screen.getByLabelText('Requirements per page'), '50');
-    expect(await screen.findByRole('button', { name: 'Requirement 001' })).toBeVisible();
+    expect(await screen.findByText('Requirement 001')).toBeVisible();
     await user.click(screen.getByRole('button', { name: '2' }));
     const search = new URL(requirementsUrl(), 'https://test.invalid').search;
     registry.unmount();
 
     render(<PaginationHarness search={search} />);
-    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(await screen.findByText('Requirement 051')).toBeVisible();
     expect(screen.getByLabelText('Requirements per page')).toHaveValue('50');
   });
 
@@ -521,7 +522,7 @@ describe('RequirementsTable views', () => {
     vi.mocked(api.listSavedViews).mockResolvedValue([savedView]);
     const user = userEvent.setup();
     render(<PaginationHarness search="?page=3&from=dashboard" />);
-    await screen.findByRole('button', { name: 'Requirement 051' });
+    await screen.findByText('Requirement 051');
     const savedViews = screen.getByLabelText('Saved views');
     await waitFor(() => expect(savedViews).toBeEnabled());
     await user.selectOptions(savedViews, '12');
@@ -565,26 +566,150 @@ describe('RequirementsTable views', () => {
       </MemoryRouter>,
     );
 
-    await screen.findByRole('button', { name: 'Requirement 051' });
+    await screen.findByText('Requirement 051');
     await user.click(screen.getByRole('link', { name: 'Other project' }));
-    expect(await screen.findByRole('button', { name: 'Other project requirement' })).toBeVisible();
+    expect(await screen.findByText('Other project requirement')).toBeVisible();
     expect(requirementsUrl()).toBe('/other/requirements');
     await user.click(screen.getByRole('button', { name: 'Go back' }));
-    expect(await screen.findByRole('button', { name: 'Requirement 051' })).toBeVisible();
+    expect(await screen.findByText('Requirement 051')).toBeVisible();
     expect(requirementsUrl()).toBe('/demo/requirements?page=3');
   });
 
-  it('defaults to the management table and does not patch an unchanged inline edit', async () => {
+  it('browses read-only and stages and reverts a draft title without saving', async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
     expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(screen.getByText('Columns')).toBeInTheDocument();
+    await user.click(screen.getByText(alpha.title));
+    expect(screen.queryByRole('textbox', { name: /Title for/ })).not.toBeInTheDocument();
+    expect(api.patchRequirementByProject).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: alpha.title }));
-    const input = screen.getByDisplayValue(alpha.title);
-    await user.click(input);
+    await user.click(screen.getByRole('button', { name: 'Edit mode' }));
+    const title = screen.getByRole('textbox', { name: 'Title for REQ-SYS-010' });
+    await user.type(title, ' revised');
     await user.tab();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    expect(within(title.closest('td')!).getByText('Unsaved')).toBeVisible();
+    expect(api.patchRequirementByProject).not.toHaveBeenCalled();
+    await user.clear(title);
+    await user.type(title, parent.title);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  });
+
+  it('stages multiple rows, reviews each change and retains only failures for retry', async () => {
+    const second = { ...parent, id: 10, current_version_id: 20, reference_code: 'REQ-SYS-011', title: 'Second draft' };
+    vi.mocked(api.listRequirements).mockResolvedValue([parent, second]);
+    vi.mocked(api.patchRequirementByProject)
+      .mockResolvedValueOnce({ ...parent, current_version_id: 31, title: 'Session security revised' })
+      .mockRejectedValueOnce(new ApiError(503, 'Service unavailable'))
+      .mockResolvedValueOnce({ ...second, current_version_id: 32, title: 'Second draft revised' });
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(await screen.findByRole('button', { name: 'Edit mode' }));
+    for (const reference of ['REQ-SYS-010', 'REQ-SYS-011']) {
+      await user.type(screen.getByRole('textbox', { name: `Title for ${reference}` }), ' revised');
+    }
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    let dialog = screen.getByRole('dialog', { name: 'Review requirement changes' });
+    expect(within(dialog).getByText('Original: Session security')).toBeVisible();
+    expect(within(dialog).getByText('Proposed: Second draft revised')).toBeVisible();
+    expect(api.patchRequirementByProject).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Continue editing' }));
+    expect(api.patchRequirementByProject).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm save' }));
+    expect(await screen.findByText('1 saved. 1 still unsaved.')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('REQ-SYS-011: Service unavailable');
+    expect(api.patchRequirementByProject).toHaveBeenNthCalledWith(1, 5, 9, {
+      title: 'Session security revised', expected_version_id: 19, expected_approval_state: 'draft',
+    }, 'csrf-test');
+    expect(screen.getByRole('textbox', { name: 'Title for REQ-SYS-011' })).toHaveValue('Second draft revised');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByText(/REQ-SYS-010/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm save' }));
+    expect(await screen.findByRole('button', { name: 'Edit mode' })).toBeEnabled();
+    expect(api.patchRequirementByProject).toHaveBeenCalledTimes(3);
+  });
+
+  it('retains a stale edit and lets the user discard without overwriting the current version', async () => {
+    vi.mocked(api.patchRequirementByProject).mockRejectedValueOnce(new ApiError(409, 'Conflict'));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(await screen.findByRole('button', { name: 'Edit mode' }));
+    await user.type(screen.getByRole('textbox', { name: 'Title for REQ-SYS-010' }), ' revised');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm save' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Changed since editing began');
+    expect(within(alert).getByRole('link')).toHaveAttribute('href', '/demo/requirements/9');
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(await screen.findByText(parent.title)).toBeVisible();
+    expect(api.patchRequirementByProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the detail workflow for reviewed and approved rows and stages selection changes locally', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue([
+      alpha, parent, { ...alpha, id: 15, reference_code: 'REQ-SYS-015', approval_state: 'reviewed' },
+    ]);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(await screen.findByRole('button', { name: 'Edit mode' }));
+    expect(screen.queryByRole('textbox', { name: 'Title for REQ-SYS-042' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Title for REQ-SYS-015' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Edit REQ-SYS-015 in detail' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('new Draft version'));
+    await user.click(screen.getByRole('link', { name: 'Edit REQ-SYS-042 in detail' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('approved version remains'));
+    await user.click(screen.getByLabelText('Verification methods for REQ-SYS-010', { selector: 'summary' }));
+    const method = screen.getByRole('checkbox', { name: 'Test' });
+    await user.click(method);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    await user.click(method);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: 'Title for REQ-SYS-010' }), ' staged');
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.getByText(parent.title)).toBeVisible();
+    expect(api.patchRequirementByProject).not.toHaveBeenCalled();
+  });
+
+  it('offers no editing action to viewers', async () => {
+    const permissions = await api.getMyPermissions(5);
+    vi.mocked(api.getMyPermissions).mockResolvedValue({ ...permissions, edit_requirements: false });
+    render(<Harness />);
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit mode' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /in detail/ })).not.toBeInTheDocument();
+  });
+
+  it('retains edits across table queries and warns before leaving the route or reloading', async () => {
+    const confirmed = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const router = createMemoryRouter([
+      { path: '/demo/requirements', element: <RequirementsHarness globalSearch="" /> },
+      { path: '/demo/requirements/9', element: <h1>Requirement detail</h1> },
+    ], { initialEntries: ['/demo/requirements'] });
+    const user = userEvent.setup();
+    render(<RouterProvider router={router} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit mode' }));
+    await user.type(screen.getByRole('textbox', { name: 'Title for REQ-SYS-010' }), ' staged');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by approval' }), 'approved');
+    expect(screen.queryByRole('textbox', { name: 'Title for REQ-SYS-010' })).not.toBeInTheDocument();
+    expect(screen.getByText('1 requirement with unsaved changes')).toBeVisible();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by approval' }), 'all');
+    expect(screen.getByRole('textbox', { name: 'Title for REQ-SYS-010' })).toHaveValue('Session security staged');
+    const unload = new Event('beforeunload', { cancelable: true });
+    expect(window.dispatchEvent(unload)).toBe(false);
+    const row = screen.getByRole('textbox', { name: 'Title for REQ-SYS-010' }).closest('tr')!;
+    await user.click(within(row).getByRole('link', { name: 'View' }));
+    expect(confirmed).toHaveBeenCalledWith(expect.stringContaining('discard unsaved'));
+    expect(router.state.location.pathname).toBe('/demo/requirements');
+    confirmed.mockReturnValue(true);
+    await user.click(within(row).getByRole('link', { name: 'View' }));
+    expect(await screen.findByRole('heading', { name: 'Requirement detail' })).toBeVisible();
     expect(api.patchRequirementByProject).not.toHaveBeenCalled();
   });
 
@@ -592,8 +717,8 @@ describe('RequirementsTable views', () => {
     render(<Harness search="?approval=draft" />);
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Filter by approval' })).toHaveValue('draft');
-    expect(screen.getByRole('button', { name: parent.title })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: alpha.title })).not.toBeInTheDocument();
+    expect(screen.getByText(parent.title)).toBeInTheDocument();
+    expect(screen.queryByText(alpha.title)).not.toBeInTheDocument();
   });
 
   it('renders List as a contextual review surface with the statement and core metadata', async () => {

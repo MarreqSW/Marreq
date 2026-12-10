@@ -202,6 +202,8 @@ export class MarreqClient {
   async patchRequirement(
     requirementId: number,
     patch: {
+      expected_version_id?: number;
+      expected_approval_state?: "draft" | "reviewed" | "approved";
       title?: string;
       description?: string;
       status_id?: number;

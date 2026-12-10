@@ -332,6 +332,13 @@ RequirementCreateRequest:
 RequirementPatch:
   type: object
   properties:
+    expected_version_id:
+      type: integer
+      description: Current version observed when editing began. A stale version returns 409.
+    expected_approval_state:
+      type: string
+      enum: [draft, reviewed, approved]
+      description: Approval state observed when editing began. A mismatch returns 409.
     title:
       anyOf:
         - {type: string}

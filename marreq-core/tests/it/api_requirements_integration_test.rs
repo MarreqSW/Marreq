@@ -502,6 +502,61 @@ async fn patch_requirement_updates_title() {
 }
 
 #[rocket::async_test]
+async fn scoped_patch_checks_permissions_project_version_and_approval() {
+    let mut repo = base_repo();
+    let mut original = sample_requirement(1, 1, "Original");
+    original.current_version_id = Some(41);
+    repo.requirements.insert(1, original);
+    repo.next_version_id = 42;
+    repo.project_members
+        .iter_mut()
+        .find(|membership| membership.user_id == 2 && membership.project_id == 1)
+        .unwrap()
+        .role = marreq_core::permissions::ROLE_VIEWER;
+    let client = test_client(repo).await;
+    let patch = |project, user, version, approval| {
+        client
+            .patch(format!("/api/projects/{project}/requirements/1"))
+            .header(ContentType::JSON)
+            .private_cookie(session_cookie(&client, user))
+            .body(
+                json!({
+                    "title": "Changed",
+                    "expected_version_id": version,
+                    "expected_approval_state": approval,
+                })
+                .to_string(),
+            )
+    };
+
+    assert_eq!(
+        patch(1, 2, 41, "draft").dispatch().await.status(),
+        Status::Forbidden
+    );
+    assert_eq!(
+        patch(2, 1, 41, "draft").dispatch().await.status(),
+        Status::NotFound
+    );
+    assert_eq!(
+        patch(1, 1, 40, "draft").dispatch().await.status(),
+        Status::Conflict
+    );
+    assert_eq!(
+        patch(1, 1, 41, "reviewed").dispatch().await.status(),
+        Status::Conflict
+    );
+    let response = patch(1, 1, 41, "draft").dispatch().await;
+    assert_eq!(response.status(), Status::Ok);
+    let saved: Value = response.into_json().await.expect("updated requirement");
+    assert_eq!(saved["requirement"]["title"], "Changed");
+    assert_ne!(saved["requirement"]["current_version_id"], 41);
+    assert_eq!(
+        patch(1, 1, 41, "draft").dispatch().await.status(),
+        Status::Conflict
+    );
+}
+
+#[rocket::async_test]
 async fn patch_requirement_updates_multiple_fields() {
     let mut repo = base_repo();
     repo.requirements

@@ -15,8 +15,8 @@ use crate::models::{
     RequirementVersion, RequirementVersionLink, Verification,
 };
 use crate::repository::{
-    MatrixRepository, RequirementsRepository, SavedViewRepository, UserRepository,
-    errors::RepoError,
+    MatrixRepository, RequirementUpdateGuard, RequirementsRepository, SavedViewRepository,
+    UserRepository, errors::RepoError,
 };
 use crate::services::RequirementService;
 use rocket::form::FromForm;
@@ -112,6 +112,8 @@ pub struct RequirementListRow {
 #[derive(Debug, Deserialize)]
 #[serde(crate = "rocket::serde", rename_all = "snake_case")]
 pub struct RequirementPatch {
+    pub expected_version_id: Option<i32>,
+    pub expected_approval_state: Option<String>,
     pub title: Option<String>,
     pub description: Option<String>,
     pub status_id: Option<i32>,
@@ -222,6 +224,7 @@ fn apply_requirement_patch(
         applicability_id,
         justification,
         custom_fields,
+        ..
     } = patch;
 
     let verification_method_ids =
@@ -913,7 +916,7 @@ pub async fn patch_requirement(
     require_patch_updates(&patch)?;
     let status_id_is_changed = patch.status_id.is_some();
     let service = RequirementService::new(state.inner());
-    let requirement = service.get_by_id(id)?;
+    let requirement = service.get_current_for_update(id)?;
     require_project_permission(
         state,
         user.user(),
@@ -924,10 +927,15 @@ pub async fn patch_requirement(
         require_project_reviewer(state, user.user(), requirement.project_id)?;
     }
 
+    let guard = RequirementUpdateGuard {
+        version_id: patch.expected_version_id.or(requirement.current_version_id),
+        approval_state: patch.expected_approval_state.clone(),
+    };
+    guard.check(requirement.current_version_id, &requirement.approval_state)?;
     let default_verification_method_ids = if patch.verification_method_ids.is_some() {
         Vec::new()
     } else {
-        service.get_verification_method_ids(id).unwrap_or_default()
+        service.get_verification_method_ids(id)?
     };
     let UpdateRequirementCommand {
         requirement: payload,
@@ -935,18 +943,20 @@ pub async fn patch_requirement(
         custom_fields,
     } = apply_requirement_patch(requirement, patch, default_verification_method_ids)?;
 
-    service.update(
+    let updated = service.update_checked(
         user.user(),
         id,
         payload,
         &verification_method_ids,
         custom_fields.as_deref(),
         None,
+        Some(&guard),
     )?;
 
     Ok(json!({
         "success": true,
-        "message": "Field updated successfully"
+        "message": "Field updated successfully",
+        "requirement": updated
     }))
 }
 
@@ -1058,7 +1068,7 @@ pub async fn patch_by_project(
     require_patch_updates(&patch)?;
     let status_id_is_changed = patch.status_id.is_some();
     let service = RequirementService::new(state.inner());
-    let requirement = service.get_by_id(id)?;
+    let requirement = service.get_current_for_update(id)?;
     if requirement.project_id != project_id {
         return Err(ApiError::NotFound("requirement not in project".into()));
     }
@@ -1066,10 +1076,15 @@ pub async fn patch_by_project(
         require_project_reviewer(state, access.user(), project_id)?;
     }
 
+    let guard = RequirementUpdateGuard {
+        version_id: patch.expected_version_id.or(requirement.current_version_id),
+        approval_state: patch.expected_approval_state.clone(),
+    };
+    guard.check(requirement.current_version_id, &requirement.approval_state)?;
     let default_verification_method_ids = if patch.verification_method_ids.is_some() {
         Vec::new()
     } else {
-        service.get_verification_method_ids(id).unwrap_or_default()
+        service.get_verification_method_ids(id)?
     };
     let UpdateRequirementCommand {
         requirement: payload,
@@ -1077,17 +1092,19 @@ pub async fn patch_by_project(
         custom_fields,
     } = apply_requirement_patch(requirement, patch, default_verification_method_ids)?;
 
-    service.update(
+    let updated = service.update_checked(
         access.user(),
         id,
         payload,
         &verification_method_ids,
         custom_fields.as_deref(),
         None,
+        Some(&guard),
     )?;
     Ok(json!({
         "success": true,
-        "message": "Field updated successfully"
+        "message": "Field updated successfully",
+        "requirement": updated
     }))
 }
 

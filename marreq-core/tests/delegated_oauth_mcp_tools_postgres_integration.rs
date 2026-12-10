@@ -258,6 +258,35 @@ async fn delegated_scopes_gate_the_routes_wrapped_by_mcp_tools() {
         let (status, _) = status_of(&client, "GET", path, "uc-read", None, None).await;
         assert_eq!(status, Status::Ok);
     }
+    // patch_requirement delegates to this project-scoped REST mutation.
+    let patch = serde_json::json!({
+        "title": "Updated by MCP delegate",
+        "expected_version_id": 1,
+        "expected_approval_state": "draft"
+    });
+    for (path, token, expected) in [
+        (
+            "/api/projects/1/requirements/1",
+            "req-read",
+            Status::Forbidden,
+        ),
+        (
+            "/api/projects/1/requirements/3",
+            "req-write",
+            Status::NotFound,
+        ),
+        ("/api/projects/1/requirements/1", "req-write", Status::Ok),
+        (
+            "/api/projects/1/requirements/1",
+            "req-write",
+            Status::Conflict,
+        ),
+    ] {
+        let (status, body) =
+            status_of(&client, "PATCH", path, token, Some(patch.clone()), None).await;
+        assert_eq!(status, expected, "{body}");
+    }
+
     catalog_workflow(&client, &mut conn).await;
     let use_cases = format!("{RES_BASE}/use-cases");
     let (status, _) = status_of(&client, "GET", &use_cases, "req-read", None, None).await;
@@ -774,9 +803,38 @@ async fn catalog_workflow(client: &Client, conn: &mut PgConnection) {
         status_of(client, "GET", &versions_path, writer, None, None).await,
         (Status::Ok, history)
     );
-    assert_eq!(status_of(client, "PATCH", &requirement_path, writer, Some(json!({
-        "category_id":category, "applicability_id":applicability, "title":"Updated requirement"
-    })), None).await.0, Status::Ok);
+    let approved_edit = json!({
+        "title":"Updated requirement", "expected_version_id":version,
+        "expected_approval_state":"approved"
+    });
+    let mut stale_approval = approved_edit.clone();
+    stale_approval["expected_approval_state"] = json!("draft");
+    assert_eq!(
+        status_of(
+            client,
+            "PATCH",
+            &requirement_path,
+            writer,
+            Some(stale_approval),
+            None
+        )
+        .await
+        .0,
+        Status::Conflict
+    );
+    let (status, updated) = status_of(
+        client,
+        "PATCH",
+        &requirement_path,
+        writer,
+        Some(approved_edit),
+        None,
+    )
+    .await;
+    assert_eq!(status, Status::Ok, "{updated}");
+    let updated = serde_json::from_str::<Value>(&updated).unwrap();
+    assert_eq!(updated["requirement"]["approval_state"], "draft");
+    assert_ne!(updated["requirement"]["current_version_id"], version);
     let (status, current_snapshot) =
         status_of(client, "GET", &snapshot_path, writer, None, None).await;
     assert_eq!(status, Status::Ok);
@@ -806,6 +864,21 @@ async fn catalog_workflow(client: &Client, conn: &mut PgConnection) {
         #[diesel(sql_type = diesel::sql_types::Nullable<Text>)]
         new_values: Option<String>,
     }
+    let requirement_update = diesel::sql_query(
+        "SELECT action_type,old_values,new_values FROM logs WHERE project_id=1 AND user_id=1 AND entity_type='REQUIREMENT' AND entity_id=$1 AND action_type='UPDATE'",
+    )
+    .bind::<Integer, _>(requirement as i32)
+    .get_result::<AuditEvent>(conn)
+    .unwrap();
+    let previous: Value =
+        serde_json::from_str(requirement_update.old_values.as_deref().unwrap()).unwrap();
+    let updated: Value =
+        serde_json::from_str(requirement_update.new_values.as_deref().unwrap()).unwrap();
+    assert_eq!(previous["title"], "Catalog workflow requirement");
+    assert_eq!(previous["approval_state"], "approved");
+    assert_eq!(updated["title"], "Updated requirement");
+    assert_eq!(updated["approval_state"], "draft");
+
     for (entity, id) in [("CATEGORY", category), ("APPLICABILITY", applicability)] {
         let events = diesel::sql_query(
             "SELECT action_type,old_values,new_values FROM logs WHERE project_id=1 AND user_id=1 AND entity_type=$1 AND entity_id=$2 ORDER BY log_id",

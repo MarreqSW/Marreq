@@ -74,14 +74,14 @@ export async function patchRequirementByProject(
   requirementId: number,
   patch: RequirementPatchBody,
   csrfToken: string,
-): Promise<void> {
+): Promise<Requirement> {
   const body = Object.fromEntries(
     Object.entries(patch).filter(([, v]) => v !== undefined),
   ) as Record<string, unknown>;
-  if (Object.keys(body).length === 0) {
+  if (!Object.keys(body).some((field) => field !== 'expected_version_id' && field !== 'expected_approval_state')) {
     throw new Error('No changes to save');
   }
-  await fetchJson(`/api/projects/${projectId}/requirements/${requirementId}`, {
+  const result = await fetchJson<{ requirement: Requirement }>(`/api/projects/${projectId}/requirements/${requirementId}`, {
     method: 'PATCH',
     headers: {
       ...JSON_HEADERS,
@@ -89,6 +89,7 @@ export async function patchRequirementByProject(
     },
     body: JSON.stringify(body),
   });
+  return result.requirement;
 }
 
 export async function deleteRequirementGlobally(

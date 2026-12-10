@@ -78,6 +78,24 @@ export function reportTypes(): ReportTypeInfo[] {
         sections: [{ key: 'cover', enabled: true }],
       },
     },
+    {
+      key: 'specification',
+      title: 'Specification Report',
+      description: 'Requirements and published use cases.',
+      formats: ['pdf', 'odt'],
+      sections: [
+        { key: 'requirement_specifications', title: 'Requirement specifications', description: '', report_types: ['specification'], default_enabled: true, options: [] },
+        { key: 'use_case_specifications', title: 'Use case specifications', description: '', report_types: ['specification'], default_enabled: true, options: [] },
+      ],
+      default_definition: {
+        report_type: 'specification',
+        document: { ...doc, doc_id: 'SAT-SPEC-001' },
+        sections: [
+          { key: 'requirement_specifications', enabled: true },
+          { key: 'use_case_specifications', enabled: true },
+        ],
+      },
+    },
   ];
 }
 

@@ -101,6 +101,7 @@ pub struct ReportData {
     pub verification_statuses: Vec<String>,
     /// Method letter → title (e.g. "T" → "Test"), for the definitions table.
     pub method_legend: Vec<(String, String)>,
+    pub(super) specification: super::specification::SpecificationData,
 }
 
 impl ReportData {
@@ -149,7 +150,7 @@ pub fn code_prefix(code: &str) -> String {
     }
 }
 
-fn by_code<T>(items: &mut [T], code: impl Fn(&T) -> &str) {
+pub(super) fn by_code<T>(items: &mut [T], code: impl Fn(&T) -> &str) {
     items.sort_by(|a, b| {
         let (a, b) = (code(a), code(b));
         // Empty codes last, then natural order of the code.
@@ -182,11 +183,22 @@ fn natural_key(s: &str) -> Vec<(String, u64)> {
     out
 }
 
-pub fn load(state: &AppState<DieselCachedRepo>, project_id: i32) -> Result<ReportData, RepoError> {
-    let mut close_outs = VerificationControlService::new(state).project_close_out(project_id)?;
+pub fn load(
+    state: &AppState<DieselCachedRepo>,
+    project_id: i32,
+    report_type: super::definition::ReportType,
+) -> Result<ReportData, RepoError> {
+    let is_specification = report_type == super::definition::ReportType::Specification;
+    let mut close_outs = if is_specification {
+        HashMap::new()
+    } else {
+        VerificationControlService::new(state).project_close_out(project_id)?
+    };
     // Parents live in requirement version links (as on the requirement page).
     // Resolved before taking the read guard below: the service takes its own.
-    let parent_of: HashMap<i32, i32> = {
+    let parent_of: HashMap<i32, i32> = if is_specification {
+        HashMap::new()
+    } else {
         let requirements = state.repo_read().get_requirements_by_project(project_id)?;
         let service = RequirementService::new(state);
         requirements
@@ -267,12 +279,15 @@ pub fn load(state: &AppState<DieselCachedRepo>, project_id: i32) -> Result<Repor
 
     let mut requirements = Vec::with_capacity(raw_requirements.len());
     for r in raw_requirements {
-        let mut method_letters: Vec<String> = repo
-            .get_verification_method_ids_for_requirement(r.id)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|id| methods.get(&id).map(|(l, _)| l.clone()))
-            .collect();
+        let mut method_letters: Vec<String> = if is_specification {
+            Vec::new()
+        } else {
+            repo.get_verification_method_ids_for_requirement(r.id)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|id| methods.get(&id).map(|(l, _)| l.clone()))
+                .collect()
+        };
         method_letters.sort();
         method_letters.dedup();
         let view = close_outs.remove(&r.id);
@@ -320,11 +335,14 @@ pub fn load(state: &AppState<DieselCachedRepo>, project_id: i32) -> Result<Repor
     }
     by_code(&mut requirements, |r| r.code.as_str());
 
-    let control: HashMap<i32, _> = repo
-        .list_verification_control_by_project(project_id)?
-        .into_iter()
-        .map(|c| (c.verification_id, c))
-        .collect();
+    let control: HashMap<i32, _> = if is_specification {
+        HashMap::new()
+    } else {
+        repo.list_verification_control_by_project(project_id)?
+            .into_iter()
+            .map(|c| (c.verification_id, c))
+            .collect()
+    };
     let raw_verifications = repo.get_verifications_by_project(project_id)?;
     let ver_ids: std::collections::HashSet<i32> = raw_verifications.iter().map(|v| v.id).collect();
     let mut verifications: Vec<VerRow> = raw_verifications
@@ -370,6 +388,7 @@ pub fn load(state: &AppState<DieselCachedRepo>, project_id: i32) -> Result<Repor
         requirement_statuses: req_statuses.into_iter().map(|s| s.title).collect(),
         verification_statuses: ver_statuses.into_iter().map(|s| s.title).collect(),
         method_legend: legend,
+        specification: Default::default(),
     })
 }
 

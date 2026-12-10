@@ -52,7 +52,7 @@ pub struct SectionSpec {
     pub options: Vec<OptionSpec>,
 }
 
-const BOTH: [ReportType; 2] = [ReportType::Vcd, ReportType::Coverage];
+use super::specification::{self, REQUIREMENTS, USE_CASES};
 
 fn group_by_option(with_none: bool) -> OptionSpec {
     let mut choices = vec![
@@ -101,7 +101,7 @@ pub fn catalog() -> Vec<SectionSpec> {
             key: "cover",
             title: "Cover page",
             description: "Title, document ID, issue, date, classification and sign-off table.",
-            report_types: BOTH.to_vec(),
+            report_types: ReportType::ALL.to_vec(),
             default_enabled: true,
             options: vec![],
         },
@@ -109,7 +109,7 @@ pub fn catalog() -> Vec<SectionSpec> {
             key: "change_record",
             title: "Change record",
             description: "Issues of the document and what changed in each.",
-            report_types: BOTH.to_vec(),
+            report_types: ReportType::ALL.to_vec(),
             default_enabled: true,
             options: vec![],
         },
@@ -117,7 +117,7 @@ pub fn catalog() -> Vec<SectionSpec> {
             key: "toc",
             title: "Contents",
             description: "Table of contents with page numbers.",
-            report_types: BOTH.to_vec(),
+            report_types: ReportType::ALL.to_vec(),
             default_enabled: true,
             options: vec![],
         },
@@ -125,7 +125,7 @@ pub fn catalog() -> Vec<SectionSpec> {
             key: "introduction",
             title: "Introduction",
             description: "Purpose and scope of the document.",
-            report_types: BOTH.to_vec(),
+            report_types: ReportType::ALL.to_vec(),
             default_enabled: true,
             options: vec![OptionSpec {
                 key: "text",
@@ -138,7 +138,23 @@ pub fn catalog() -> Vec<SectionSpec> {
             key: "documents",
             title: "Applicable and reference documents",
             description: "The documents listed in the document settings.",
-            report_types: BOTH.to_vec(),
+            report_types: ReportType::ALL.to_vec(),
+            default_enabled: true,
+            options: vec![],
+        },
+        SectionSpec {
+            key: REQUIREMENTS,
+            title: "Requirement specifications",
+            description: "Current requirements, their metadata, hierarchy and traceability references.",
+            report_types: vec![ReportType::Specification],
+            default_enabled: true,
+            options: vec![],
+        },
+        SectionSpec {
+            key: USE_CASES,
+            title: "Use case specifications",
+            description: "Current published use cases, their flows and traceability references.",
+            report_types: vec![ReportType::Specification],
             default_enabled: true,
             options: vec![],
         },
@@ -277,15 +293,15 @@ pub fn render(data: &ReportData, def: &ReportDefinition, generated_on: &str) -> 
     blocks
 }
 
-struct Ctx<'a> {
-    data: &'a ReportData,
+pub(super) struct Ctx<'a> {
+    pub(super) data: &'a ReportData,
     def: &'a ReportDefinition,
     numbering: Numbering,
     generated_on: &'a str,
 }
 
 impl Ctx<'_> {
-    fn heading(&mut self, level: u8, text: &str) -> Block {
+    pub(super) fn heading(&mut self, level: u8, text: &str) -> Block {
         Block::Heading {
             level,
             number: self.numbering.next(level),
@@ -496,6 +512,8 @@ fn render_section(ctx: &mut Ctx, key: &str, options: &Map<String, Value>) -> Vec
             }
             out
         }
+        REQUIREMENTS => specification::requirements(ctx),
+        USE_CASES => specification::use_cases(ctx),
         "definitions" => {
             let mut t = Table::new(vec![
                 Column::new("Term", 0.25),
@@ -858,7 +876,7 @@ fn cover(ctx: &mut Ctx) -> Vec<Block> {
         Block::Cover {
             kicker: ctx.data.project_name.clone(),
             title: ctx.title(),
-            subtitle: ctx.def.report_type.description().into(),
+            subtitle: ctx.def.subtitle().into(),
             fields,
             signatories: d
                 .signatories
@@ -872,6 +890,11 @@ fn cover(ctx: &mut Ctx) -> Vec<Block> {
         },
         Block::PageBreak,
     ]
+}
+
+fn count_label(count: usize, singular: &str) -> String {
+    let suffix = if count == 1 { "" } else { "s" };
+    format!("{count} {singular}{suffix}")
 }
 
 fn default_introduction(ctx: &Ctx) -> Vec<Block> {
@@ -900,6 +923,24 @@ fn default_introduction(ctx: &Ctx) -> Vec<Block> {
                 )),
             ]),
         ],
+        ReportType::Specification => vec![Block::text(format!(
+            "This report covers {} for {}.",
+            [
+                (
+                    ctx.def.includes_section(REQUIREMENTS),
+                    count_label(data.requirements.len(), "requirement")
+                ),
+                (
+                    ctx.def.includes_section(USE_CASES),
+                    count_label(data.specification.use_cases.len(), "published use case")
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(included, count)| included.then_some(count))
+            .collect::<Vec<_>>()
+            .join(" and "),
+            data.project_name,
+        ))],
         ReportType::Coverage => vec![Block::para(vec![
             Inline::text(
                 "This report summarises the traceability between the requirements and verifications of ",
@@ -1492,6 +1533,7 @@ pub(crate) mod tests {
 
     pub(crate) fn sample() -> ReportData {
         ReportData {
+            specification: Default::default(),
             project_name: "Satellite Demo".into(),
             project_slug: "satellite-demo".into(),
             requirements: vec![

@@ -50,3 +50,27 @@ export function setSectionOption(
 export function sameDefinition(a: ReportDefinition | null, b: ReportDefinition | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
+
+export const specificationScopes = [
+  { value: 'requirements', label: 'Requirements only' },
+  { value: 'use-cases', label: 'Use cases only' },
+  { value: 'both', label: 'Requirements and use cases' },
+] as const;
+
+export type SpecificationScope = (typeof specificationScopes)[number]['value'];
+
+const requirementSection = 'requirement_specifications';
+const useCaseSection = 'use_case_specifications';
+
+export function specificationScope(definition: ReportDefinition): SpecificationScope | '' {
+  const hasRequirements = definition.sections.some((s) => s.key === requirementSection && s.enabled);
+  const hasUseCases = definition.sections.some((s) => s.key === useCaseSection && s.enabled);
+  if (hasRequirements && hasUseCases) return 'both';
+  if (hasRequirements) return 'requirements';
+  return hasUseCases ? 'use-cases' : '';
+}
+
+export function withSpecificationScope(definition: ReportDefinition, scope: SpecificationScope): ReportDefinition {
+  const requirements = toggleSection(definition, requirementSection, scope !== 'use-cases');
+  return toggleSection(requirements, useCaseSection, scope !== 'requirements');
+}

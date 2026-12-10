@@ -2,7 +2,7 @@ import { triggerDownload } from '@/utils/tableUtils';
 import { fetchDownload, fetchJson, JSON_HEADERS } from './transport';
 
 /** Report document types (issue #354). */
-export type ReportTypeKey = 'vcd' | 'coverage';
+export type ReportTypeKey = 'vcd' | 'coverage' | 'specification';
 export type ReportFormat = 'pdf' | 'odt';
 
 export interface ReportChoice {

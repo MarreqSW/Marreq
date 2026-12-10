@@ -1,13 +1,16 @@
 # Report documents
 
-Report documents (issue #354) are PDF or ODT files built from a **template**. The template lists the sections, sets their order and options, and holds the document fields (ID, issue, signatories, change record, reference documents). There are two report types:
+Report documents (issue #354) are PDF or ODT files built from a **template**. The template lists the sections, sets their order and options, and holds the document fields (ID, issue, signatories, change record, reference documents). The report types are:
 
 | Type | Key | Sections |
 | --- | --- | --- |
 | Verification Control Document (ECSS-E-ST-10-02C Annex B) | `vcd` | cover, change record, contents, introduction, documents, definitions, approach, summary, matrix, open items, traceability checks |
+| Specification Report | `specification` | Cover, change record, contents, introduction, reference documents, requirement specifications and use case specifications. |
 | Traceability & coverage report | `coverage` | cover, change record, contents, introduction, documents, coverage summary, coverage by group, uncovered requirements, orphan verifications, suspect links, data quality, approval and authors |
 
 `GET …/exports/report.pdf` (the Reports page's *Report PDF*) renders the built-in coverage template.
+
+For a specification report, select **Requirements only**, **Use cases only** or **Requirements and use cases** in **Reports & exports → Report documents**. In the builder, the two specification sections can be reordered and toggled. Save those choices with the template. The scope covers the project's current requirements and published use case versions. References to related project entities may appear in any scope. A selected entity type with no records produces an explicit empty-state message.
 
 ## Code map (`marreq-core/src/reports/`)
 
@@ -24,6 +27,7 @@ Report documents (issue #354) are PDF or ODT files built from a **template**. Th
 
 - `sections` order is the document order; `enabled: false` leaves a section out; `options` are checked against the section's option schema (`select`, `multi_select`, `text`).
 - An unknown key, a section listed twice, or a section of another report type is **400**.
+- A specification report must enable at least one of `requirement_specifications` or `use_case_specifications`.
 - Sections a stored template does not list (added in a later release) are appended **disabled**, so a saved template keeps producing the same document.
 
 ### Adding a section
@@ -46,7 +50,7 @@ When the Verifications column is enabled, the matrix places each linked verifica
 
 ## API
 
-See [`http-api-contract.md`](http-api-contract.md): `GET …/reports/types`, `…/report_templates` (CRUD) and `POST …/reports/{vcd|coverage}.{pdf|odt}`.
+See [`http-api-contract.md`](http-api-contract.md): `GET …/reports/types`, `…/report_templates` (CRUD) and `POST …/reports/{vcd|coverage|specification}.{pdf|odt}`.
 
 ## Checking output
 

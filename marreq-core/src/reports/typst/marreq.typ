@@ -234,6 +234,7 @@
   )
   show heading.where(level: 1): it => block(above: 16pt, below: 7pt, text(13pt, weight: "bold", fill: navy, it.body))
   show heading.where(level: 2): it => block(above: 11pt, below: 5pt, text(10.5pt, weight: "bold", it.body))
+  show heading.where(level: 3): it => block(above: 8pt, below: 4pt, sticky: true, text(9.5pt, weight: "bold", it.body))
   show outline.entry.where(level: 1): set text(weight: "bold")
   render-blocks(doc.blocks)
 }

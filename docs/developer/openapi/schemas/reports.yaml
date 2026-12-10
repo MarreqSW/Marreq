@@ -6,6 +6,7 @@ ReportDefinition:
       enum:
         - vcd
         - coverage
+        - specification
     document:
       type: object
       properties:
@@ -53,6 +54,7 @@ ReportDefinitionInput:
       enum:
         - vcd
         - coverage
+        - specification
     document:
       type: object
       properties:
@@ -136,7 +138,7 @@ ReportSectionSpec:
       type: array
       items:
         type: string
-        enum: [vcd, coverage]
+        enum: [vcd, coverage, specification]
     default_enabled:
       type: boolean
     options:
@@ -167,6 +169,7 @@ ReportTemplateView:
       enum:
         - vcd
         - coverage
+        - specification
     visibility:
       type: string
       enum:

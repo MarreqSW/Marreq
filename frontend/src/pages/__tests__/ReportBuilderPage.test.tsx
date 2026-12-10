@@ -86,6 +86,66 @@ describe('ReportBuilderPage', () => {
     expect(def.document.classification).toBe('Confidential');
   });
 
+  it('applies the selected specification scope and guards empty content', async () => {
+    renderAt('?type=specification&scope=use-cases');
+    const useCases = await screen.findByRole('checkbox', { name: 'Include Use case specifications' });
+    const requirements = screen.getByRole('checkbox', { name: 'Include Requirement specifications' });
+    expect(useCases).toBeChecked();
+    expect(requirements).not.toBeChecked();
+
+    await userEvent.click(useCases);
+    expect(screen.getByRole('alert')).toHaveTextContent('Select Requirement specifications');
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save as…' })).toBeDisabled();
+
+    await userEvent.click(requirements);
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    expect(sentDefinition().sections).toEqual([
+      { key: 'requirement_specifications', enabled: true },
+      { key: 'use_case_specifications', enabled: false },
+    ]);
+  });
+
+  it('keeps the saved specification scope after applying a URL override and editing it', async () => {
+    const definition = reportTypes().find((type) => type.key === 'specification')!.default_definition;
+    const template = reportTemplate({ name: 'Specifications', report_type: 'specification', definition });
+    const saved = {
+      ...template,
+      updated_at: '2026-12-10T12:00:00Z',
+      definition: {
+        ...definition,
+        sections: [
+          { key: 'requirement_specifications', enabled: true },
+          { key: 'use_case_specifications', enabled: false },
+        ],
+      },
+    };
+    vi.mocked(apiClient.listReportTemplates).mockResolvedValueOnce([template]).mockResolvedValue([saved]);
+    vi.mocked(apiClient.updateReportTemplate).mockResolvedValue(saved);
+    renderAt('?type=specification&template=7&scope=use-cases');
+
+    const requirements = await screen.findByRole('checkbox', { name: 'Include Requirement specifications' });
+    const useCases = screen.getByRole('checkbox', { name: 'Include Use case specifications' });
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(requirements).not.toBeChecked();
+    expect(useCases).toBeChecked();
+    await userEvent.click(requirements);
+    await userEvent.click(useCases);
+    await userEvent.click(save);
+
+    expect(await screen.findByText('Saved "Specifications".')).toBeInTheDocument();
+    expect(apiClient.updateReportTemplate).toHaveBeenCalledWith(5, 7, { definition: saved.definition }, 'csrf');
+    await waitFor(() => {
+      expect(screen.getByTestId('where').textContent).toBe('?type=specification&template=7');
+      expect(screen.getByRole('checkbox', { name: 'Include Requirement specifications' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Include Use case specifications' })).not.toBeChecked();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    expect(sentDefinition()).toEqual(saved.definition);
+  });
+
   it('reorders by drag and drop', async () => {
     renderAt();
     await screen.findByText('Verification control matrix');

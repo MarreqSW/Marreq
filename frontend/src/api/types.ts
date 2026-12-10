@@ -617,6 +617,8 @@ export type CustomFieldPatchItem = { field_id: number; value: string | null };
 
 /** Body for `PATCH /api/projects/:pid/requirements/:id` (all optional). */
 export type RequirementPatchBody = {
+  expected_version_id?: number;
+  expected_approval_state?: string;
   title?: string;
   description?: string;
   status_id?: number;

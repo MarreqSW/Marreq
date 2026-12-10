@@ -3,7 +3,7 @@ import {
   Navigate,
   Outlet,
   Route,
-  Routes,
+  createRoutesFromElements,
   useLocation,
   useNavigate,
 } from 'react-router-dom';
@@ -102,9 +102,8 @@ function ProtectedShell() {
   );
 }
 
-export default function App() {
-  return (
-    <Routes>
+export const appRoutes = createRoutesFromElements(
+    <>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
@@ -200,6 +199,5 @@ export default function App() {
         />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
-  );
-}
+    </>,
+);

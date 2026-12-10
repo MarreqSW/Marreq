@@ -155,6 +155,8 @@ export default function EditRequirementPage() {
   const [reviewerId, setReviewerId] = useState(0);
 
   const [baseline, setBaseline] = useState({
+    current_version_id: null as number | null,
+    approval_state: '',
     title: '',
     description: '',
     justification: '',
@@ -235,6 +237,8 @@ export default function EditRequirementPage() {
       setAuthorId(d.author_id);
       setReviewerId(d.reviewer_id);
       setBaseline({
+        current_version_id: d.current_version_id,
+        approval_state: d.approval_state,
         title: d.title,
         description: d.description,
         justification: d.justification ?? '',
@@ -411,7 +415,7 @@ export default function EditRequirementPage() {
     key: draftChecked ? draftKey : null,
     dirty,
     values: draftValues,
-    baseVersionId: detail?.current_version_id ?? null,
+    baseVersionId: baseline.current_version_id,
     // A draft from an older version stays untouched until the user decides.
     paused: Boolean(draftOffer && !draftOffer.applied),
   });
@@ -546,7 +550,11 @@ export default function EditRequirementPage() {
       if (applicabilityId !== baseline.applicability_id) patch.applicability_id = applicabilityId;
       if (authorId !== baseline.author_id) patch.author_id = authorId;
       if (reviewerId !== baseline.reviewer_id) patch.reviewer_id = reviewerId;
-      await patchRequirementByProject(pid, rid, patch, token);
+      await patchRequirementByProject(pid, rid, {
+        ...patch,
+        expected_version_id: baseline.current_version_id ?? undefined,
+        expected_approval_state: baseline.approval_state || undefined,
+      }, token);
       // Saved as a version: the local draft has done its job.
       autosave.discard();
       setDraftOffer(null);
@@ -725,6 +733,11 @@ export default function EditRequirementPage() {
                   <span className="text-xs font-medium text-stitch-accent-dim bg-stitch-higher px-2 py-1 rounded-sm border border-stitch-border uppercase tracking-wide">
                     {approvalLabel(detail.approval_state)}
                   </span>
+                  {detail.approval_state.toLowerCase() === 'reviewed' && (
+                    <p className="text-sm text-stitch-muted">
+                      Saving creates a new Draft version and keeps the Reviewed version in history.
+                    </p>
+                  )}
                   {lastApprovedVersion && detail.current_version_id != null ? (
                     <button
                       type="button"

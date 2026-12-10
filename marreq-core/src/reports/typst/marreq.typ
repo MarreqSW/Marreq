@@ -57,6 +57,22 @@
 
 #let cell-body(c) = if c.t == "bar" { bar(c.parts) } else { inlines(c.inlines) }
 
+// Typst can let unbroken tokens overflow a cell. Add invisible wrap points
+// between grapheme clusters in long runs, leaving ordinary text untouched.
+#let wrap-detail-text(s) = s.replace(regex("\\S{49,}"), m =>
+  m.text.clusters().chunks(48).map(chunk => chunk.join()).join("\u{200b}")
+)
+
+#let detail-body(inls) = {
+  for i in inls {
+    if i.t == "text" or i.t == "bold" {
+      inline(i + (text: wrap-detail-text(i.text)))
+    } else {
+      inline(i)
+    }
+  }
+}
+
 #let render-table(t) = {
   let n = t.columns.len()
   let aligns = t.columns.map(c => if c.align == "right" { right } else if c.align == "center" { center } else { left })
@@ -67,6 +83,14 @@
         colspan: n,
         fill: rgb("#eef2ff"),
         text(weight: "bold", fill: rgb("#1e3a8a"), inlines(r.cells.at(0).inlines)),
+      ))
+    } else if r.kind == "detail" {
+      body.push(table.cell(
+        colspan: n,
+        breakable: true,
+        inset: (left: 10pt, right: 4pt, y: 4pt),
+        fill: rgb("#f8fafc"),
+        par(detail-body(r.cells.at(0).inlines)),
       ))
     } else {
       for (i, c) in r.cells.enumerate() {

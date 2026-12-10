@@ -285,6 +285,29 @@ mod tests {
     }
 
     #[test]
+    fn vcd_odt_preserves_verification_description_lines_and_escapes_text() {
+        let mut data = sample();
+        data.verifications[0].description =
+            "Set output to 28 V.\r\n\r\n- Record température & voltage < 30 V.\u{1}".into();
+        data.verifications[1].description = " \r\n\t".into();
+        let def = default_def(ReportType::Vcd);
+        let doc = build_document(&data, &def, "2026-10-03");
+        let (_, _, content, _) = odt_parts(&odt::render(&doc).unwrap());
+
+        well_formed(&content);
+        assert!(content.contains(concat!(
+            "VER-1 · VER-1 name</text:span><text:line-break/>",
+            "Set output to 28 V.<text:line-break/><text:line-break/>",
+            "- Record température &amp; voltage &lt; 30 V.",
+        )));
+        assert_eq!(
+            content.matches("table:style-name=\"Cell_detail\"").count(),
+            1
+        );
+        assert!(!content.contains('\u{1}'));
+    }
+
+    #[test]
     fn disabled_sections_are_absent_from_both_formats() {
         let mut def = default_def(ReportType::Coverage);
         def.sections = vec![SectionConfig {

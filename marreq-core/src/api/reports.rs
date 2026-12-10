@@ -506,7 +506,7 @@ pub async fn generate(
 mod tests {
     use super::*;
     use crate::auth::session::test_session_cookie_for;
-    use crate::models::{Project, ProjectMember};
+    use crate::models::{MatrixLink, Project, ProjectMember, Requirement, Verification};
     use crate::permissions::{ROLE_AUTHOR, ROLE_VIEWER};
     use crate::repository::{CacheRepository, diesel_repo_mock::DieselRepoMock};
     use crate::status_enums::ProjectStatus;
@@ -576,8 +576,12 @@ mod tests {
     }
 
     async fn client() -> Client {
+        client_with_repo(repo()).await
+    }
+
+    async fn client_with_repo(repo: DieselRepoMock) -> Client {
         let state = AppState {
-            repo: Arc::new(RwLock::new(CacheRepository::new(repo(), 0))),
+            repo: Arc::new(RwLock::new(CacheRepository::new(repo, 0))),
         };
         Client::tracked(rocket::build().manage(state).mount(
             "/api",
@@ -851,6 +855,148 @@ mod tests {
                 "Updated report template \"Team VCD\"",
                 "Deleted report template \"Team VCD\""
             ]
+        );
+    }
+
+    #[rocket::async_test]
+    async fn vcd_pdf_preserves_linked_verification_descriptions() {
+        let mut repo = repo();
+        let ts = repo.project_members[0].created_at;
+        for id in 1..=3 {
+            repo.requirements.insert(
+                id,
+                Requirement {
+                    id,
+                    current_version_id: None,
+                    same_as_current: None,
+                    title: format!("Power requirement {id}"),
+                    description: format!("Power statement {id}"),
+                    status_id: 1,
+                    author_id: AUTHOR,
+                    reviewer_id: ADMIN,
+                    reference_code: format!("REQ-{id}"),
+                    category_id: 1,
+                    parent_id: None,
+                    creation_date: ts,
+                    update_date: ts,
+                    deadline_date: None,
+                    applicability_id: 1,
+                    justification: None,
+                    project_id: PROJECT,
+                    approval_state: "draft".into(),
+                    approved_by: None,
+                    approved_at: None,
+                    custom_fields: None,
+                },
+            );
+        }
+        let steps: Vec<_> = (1..=108)
+            .map(|step| {
+                format!(
+                    "Cycle {step:03} — Record current and verify that the supply remains stable."
+                )
+            })
+            .collect();
+        let procedure = "Apply 28 VDC.\r\n\r\n- Record température at 23 °C.\r\n- Confirm ΔV < 2 V & keep the log.\r\n#panic(\"literal\") <check>\u{1}";
+        let single = "Measure standby current.";
+        let token = "z".repeat(500);
+        for (id, req_id, name, description) in [
+            (1, 1, "Nominal voltage test", procedure.into()),
+            (2, 1, "Voltage boundary test", steps.join("\n")),
+            (3, 1, "Blank procedure", " \t\n".into()),
+            (4, 2, "Standby test", format!("{single}\n{token}")),
+        ] {
+            repo.verifications.insert(
+                id,
+                Verification {
+                    id,
+                    name: name.into(),
+                    reference_code: format!("VER-{id}"),
+                    description,
+                    source: String::new(),
+                    status_id: 1,
+                    parent_id: None,
+                    project_id: PROJECT,
+                    verification_method_id: None,
+                    author_id: AUTHOR,
+                    reviewer_id: ADMIN,
+                    status_set_by: None,
+                    status_set_at: None,
+                },
+            );
+            repo.matrices.push(MatrixLink {
+                req_id,
+                verification_id: id,
+                creation_date: ts,
+                project_id: PROJECT,
+                suspect: false,
+                suspect_at: None,
+                suspect_reason: None,
+                cleared_by: None,
+                cleared_at: None,
+                triggering_version_id: None,
+                triggering_user_id: None,
+            });
+        }
+
+        let client = client_with_repo(repo).await;
+        let response = send(
+            &client,
+            Some(VIEWER),
+            "POST",
+            "5/reports/vcd.pdf",
+            Some(json!({"definition": vcd(json!([{"key": "matrix"}]))})),
+        )
+        .await;
+        assert_eq!(response.status, Status::Ok);
+        let pdf = printpdf::PdfDocument::parse(&response.bytes, &Default::default(), &mut vec![])
+            .expect("generated PDF can be read");
+        let pages: Vec<_> = pdf
+            .extract_text()
+            .into_iter()
+            .map(|p| p.join("\n"))
+            .collect();
+        let text = pages.join("\n");
+        let pos = |s: &str| {
+            text.find(s)
+                .unwrap_or_else(|| panic!("{s} missing from PDF"))
+        };
+        assert!(pos("Power statement 1") < pos("Nominal voltage test"));
+        assert!(pos("Nominal voltage test") < pos("Apply 28 VDC."));
+        assert!(pos("Apply 28 VDC.") < pos("- Record température at 23 °C."));
+        assert!(pos("- Record température at 23 °C.") < pos("< 2 V & keep the log."));
+        assert!(pos(r#"#panic("literal") <check>"#) < pos("Voltage boundary test"));
+        assert!(pos("Voltage boundary test") < pos(&steps[0]));
+        for step in &steps {
+            pos(step);
+        }
+        let first = pages.iter().position(|page| page.contains(&steps[0]));
+        let last = pages
+            .iter()
+            .position(|page| page.contains(steps.last().unwrap()));
+        assert!(first.unwrap() < last.unwrap(), "long procedure spans pages");
+        assert!(pos(steps.last().unwrap()) < pos("Power statement 2"));
+        assert!(pos("Power statement 2") < pos("Standby test"));
+        assert!(pos("Standby test") < pos(single));
+        assert!(pos(single) < pos("Power statement 3"));
+        let standby_detail = &text[pos(single)..pos("Power statement 3")];
+        assert_eq!(standby_detail.matches('z').count(), token.len());
+        assert!(
+            standby_detail
+                .lines()
+                .filter(|line| line.contains("zz"))
+                .count()
+                > 1,
+            "long unbroken token wraps within the page"
+        );
+        assert!(text[pos("Power statement 3")..].contains("none"));
+        assert!(
+            text.contains("VER-3"),
+            "empty verification retains its code"
+        );
+        assert!(
+            !text.contains("Blank procedure"),
+            "empty description adds no detail row"
         );
     }
 

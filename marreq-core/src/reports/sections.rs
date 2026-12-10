@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::data::{ReportData, ReqRow, code_prefix};
+use super::data::{ReportData, ReqRow, VerRow, code_prefix};
 use super::definition::{ReportDefinition, ReportType};
 use super::model::{
     BarPart, Block, Cell, Column, Inline, KeyValue, Kpi, Numbering, Signatory, Table, Tone,
@@ -169,7 +169,7 @@ pub fn catalog() -> Vec<SectionSpec> {
         SectionSpec {
             key: "matrix",
             title: "Verification control matrix",
-            description: "One row per requirement, on landscape pages.",
+            description: "Requirements and linked verification details, on landscape pages.",
             report_types: vcd.clone(),
             default_enabled: true,
             options: vec![
@@ -1071,6 +1071,31 @@ fn verification_codes(data: &ReportData, r: &ReqRow) -> String {
         .join(", ")
 }
 
+fn verification_description(v: &VerRow) -> Option<Vec<Inline>> {
+    let description: String = v
+        .description
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|&c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    if description.trim().is_empty() {
+        return None;
+    }
+
+    let label = if v.code.trim().is_empty() || v.name.trim().is_empty() {
+        v.label().to_string()
+    } else {
+        format!("{} · {}", v.code, v.name)
+    };
+    let mut inlines = vec![Inline::bold(label)];
+    for line in description.trim_matches('\n').split('\n') {
+        inlines.push(Inline::LineBreak);
+        inlines.push(Inline::text(line));
+    }
+    Some(inlines)
+}
+
 fn vcd_matrix(ctx: &mut Ctx, options: &Map<String, Value>) -> Vec<Block> {
     let data = ctx.data;
     let group_by = opt_str(options, "group_by", "code_prefix");
@@ -1205,6 +1230,11 @@ fn vcd_matrix(ctx: &mut Ctx, options: &Map<String, Value>) -> Vec<Block> {
                 });
             }
             t.row(cells);
+            if has("verifications") {
+                for description in vers.into_iter().filter_map(verification_description) {
+                    t.detail(description);
+                }
+            }
         }
     }
     let heading = ctx.heading(1, "Verification control matrix");
@@ -1212,7 +1242,7 @@ fn vcd_matrix(ctx: &mut Ctx, options: &Map<String, Value>) -> Vec<Block> {
         blocks: vec![
             heading,
             Block::text(
-                "One row per requirement. Method from the requirement; level, stage and evidence from its verifications; compliance from the reviewer's assessment.",
+                "Method comes from the requirement. Level, stage and evidence come from its verifications. Compliance comes from the reviewer's assessment.",
             ),
             Block::Table(t),
         ],
@@ -1399,7 +1429,7 @@ fn data_quality(ctx: &mut Ctx) -> Vec<Block> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::reports::data::{LinkRow, VerRow};
+    use crate::reports::data::LinkRow;
     use crate::reports::definition::{DefaultContext, SectionConfig};
     use crate::reports::model::headings;
     use crate::services::verification_control_service::CloseOut;
@@ -1448,6 +1478,7 @@ pub(crate) mod tests {
             id,
             code: code.into(),
             name: format!("{code} name"),
+            description: String::new(),
             status: format!("{outcome:?}"),
             outcome,
             method: Some("Test".into()),
@@ -1593,7 +1624,9 @@ pub(crate) mod tests {
             )
             .unwrap(),
         }];
-        let blocks = render(&sample(), &def, "2026-10-03");
+        let mut data = sample();
+        data.verifications[0].description = "Filtered verification detail".into();
+        let blocks = render(&data, &def, "2026-10-03");
         let Block::Landscape { blocks } = &blocks[0] else {
             panic!("matrix is landscape")
         };
@@ -1602,6 +1635,11 @@ pub(crate) mod tests {
         };
         let titles: Vec<_> = t.columns.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(titles, ["Req. ID", "Compl.", "Close-out"]);
+        assert!(
+            !t.rows
+                .iter()
+                .any(|r| r.kind == super::super::model::RowKind::Detail)
+        );
         let groups: Vec<_> = t
             .rows
             .iter()

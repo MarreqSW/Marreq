@@ -58,6 +58,7 @@ pub struct VerRow {
     pub id: i32,
     pub code: String,
     pub name: String,
+    pub description: String,
     pub status: String,
     pub outcome: VerificationOutcome,
     pub method: Option<String>,
@@ -338,8 +339,9 @@ pub fn load(state: &AppState<DieselCachedRepo>, project_id: i32) -> Result<Repor
             let c = control.get(&v.id);
             VerRow {
                 id: v.id,
-                code: v.reference_code.clone(),
-                name: v.name.clone(),
+                code: v.reference_code,
+                name: v.name,
+                description: v.description,
                 status,
                 outcome,
                 method: v

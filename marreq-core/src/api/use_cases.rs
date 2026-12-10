@@ -11,12 +11,14 @@ use rocket::Request;
 use rocket::response::{Responder, Response};
 use rocket::serde::{Deserialize, Serialize};
 
+use crate::api::comments::{CommentAccess, CommentReceipt, require_discussion_permission};
 use crate::api::prelude::*;
 use crate::auth::guards::{ProjectUseCasesApprove, ProjectUseCasesRead, ProjectUseCasesWrite};
 use crate::models::{
     ActionType, EntityType, NewLog, UseCase, UseCaseComment, UseCaseDraft, UseCaseLink,
     UseCaseVersion, User,
 };
+use crate::repository::discussions::DiscussionKind;
 use crate::repository::errors::RepoError;
 use crate::repository::{
     LogRepository, RequirementsRepository, UseCasesRepository, UserRepository,
@@ -1439,27 +1441,45 @@ pub struct UseCaseCommentView {
     pub author_name: String,
     pub body: String,
     pub created_at: chrono::NaiveDateTime,
+    pub revision: i32,
+    pub updated_at: Option<chrono::NaiveDateTime>,
+    pub can_edit: bool,
+    pub can_delete: bool,
 }
 
 fn comment_views(
     state: &AppState,
     use_case: &UseCase,
     comments: &[UseCaseComment],
+    access: &CommentAccess,
 ) -> Vec<UseCaseCommentView> {
     let labels = element_labels(state, use_case);
     comments
         .iter()
-        .map(|c| UseCaseCommentView {
-            id: c.id,
-            use_case_id: c.use_case_id,
-            use_case_version_id: c.use_case_version_id,
-            element_label: c.element_id.as_ref().and_then(|e| labels.get(e).cloned()),
-            element_id: c.element_id.clone(),
-            author_id: c.author_id,
-            author_name: user_name(state, Some(c.author_id))
-                .unwrap_or_else(|| format!("User#{}", c.author_id)),
-            body: c.body.clone(),
-            created_at: c.created_at,
+        .map(|c| {
+            let (can_edit, can_delete) = access.actions(
+                state,
+                DiscussionKind::UseCase,
+                use_case.id,
+                c.use_case_version_id,
+                c.author_id,
+            );
+            UseCaseCommentView {
+                id: c.id,
+                use_case_id: c.use_case_id,
+                use_case_version_id: c.use_case_version_id,
+                element_label: c.element_id.as_ref().and_then(|e| labels.get(e).cloned()),
+                element_id: c.element_id.clone(),
+                author_id: c.author_id,
+                author_name: user_name(state, Some(c.author_id))
+                    .unwrap_or_else(|| format!("User#{}", c.author_id)),
+                body: c.body.clone(),
+                created_at: c.created_at,
+                revision: c.revision.unwrap_or(1),
+                updated_at: c.updated_at,
+                can_edit,
+                can_delete,
+            }
         })
         .collect()
 }
@@ -1475,7 +1495,7 @@ pub async fn list_comments(
     element_id: Option<&str>,
     state: &State<AppState>,
 ) -> UcResult<Json<Vec<UseCaseCommentView>>> {
-    require(
+    require_discussion_permission(
         state,
         access.user(),
         project_id,
@@ -1487,7 +1507,14 @@ pub async fn list_comments(
     let comments = state
         .repo_read()
         .list_use_case_comments(use_case.id, version_id, element_id)?;
-    Ok(Json(comment_views(state, &use_case, &comments)))
+    let actions = CommentAccess::new(
+        state,
+        access.user(),
+        project_id,
+        Some(access.auth()),
+        DiscussionKind::UseCase,
+    );
+    Ok(Json(comment_views(state, &use_case, &comments, &actions)))
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1512,19 +1539,28 @@ pub async fn create_comment(
     state: &State<AppState>,
 ) -> UcResult<(Status, Json<UseCaseCommentView>)> {
     let user = access.user();
-    require(state, user, project_id, Permission::EditRequirements)?;
+    require_discussion_permission(state, user, project_id, Permission::EditRequirements)?;
     let body = body.into_inner();
-    let view = idempotent(
+    let service = UseCaseService::new(state);
+    let err = |e| into_api_error(state, None, e);
+    let use_case = service.get_in_project(project_id, id).map_err(err)?;
+    let target = format!("project:{project_id}:use_case:{id}:comments");
+    let operation = "create_use_case_comment";
+    let identity = crate::api::idempotency::operation_identity(
+        user.id,
+        &access.auth().idempotency_principal(),
+        &target,
+        operation,
+        &idempotency_key,
+    );
+    let receipt = idempotent(
         state,
         access.auth(),
-        &format!("project:{project_id}:use_case:{id}:comments"),
-        "create_use_case_comment",
+        &target,
+        operation,
         &idempotency_key,
         &body,
         || {
-            let service = UseCaseService::new(state.inner());
-            let err = |e| into_api_error(state, None, e);
-            let use_case = service.get_in_project(project_id, id).map_err(err)?;
             let comment = service
                 .create_comment(
                     user,
@@ -1532,15 +1568,38 @@ pub async fn create_comment(
                     body.use_case_version_id,
                     body.element_id.clone(),
                     &body.body,
+                    identity,
                 )
                 .map_err(err)?;
-            Ok(
-                comment_views(state, &use_case, std::slice::from_ref(&comment))
-                    .pop()
-                    .expect("one comment"),
-            )
+            Ok(CommentReceipt { id: comment.id })
         },
     )?;
+    let comment = state
+        .repo_read()
+        .list_use_case_comments(id, body.use_case_version_id, None)?
+        .into_iter()
+        .find(|c| {
+            c.id == receipt.id
+                && c.author_id == user.id
+                && c.use_case_version_id == body.use_case_version_id
+                && c.element_id.as_deref()
+                    == body
+                        .element_id
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|e| !e.is_empty())
+        })
+        .ok_or_else(|| ApiError::NotFound("comment is no longer available".into()))?;
+    let actions = CommentAccess::new(
+        state,
+        user,
+        project_id,
+        Some(access.auth()),
+        DiscussionKind::UseCase,
+    );
+    let view = comment_views(state, &use_case, &[comment], &actions)
+        .pop()
+        .ok_or_else(|| ApiError::NotFound("comment is no longer available".into()))?;
     Ok((Status::Created, Json(view)))
 }
 

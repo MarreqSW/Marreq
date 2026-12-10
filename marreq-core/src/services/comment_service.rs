@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Marreq
 
-//! Service for requirement comments (create and list).
-//!
-//! Comments are immutable. Permission checks (project membership, lock approved version)
-//! are done in the API layer; this service validates requirement/version existence and
-//! delegates to the repository. `@username` mentions of project members are
-//! notified when a comment is created.
+//! Requirement comment creation and listing, with shared discussion mutations.
 
 use crate::app::{AppState, DieselCachedRepo};
 use crate::models::{NewRequirementComment, RequirementComment, User};
+use crate::repository::discussions::*;
 use crate::repository::errors::RepoError;
 use crate::repository::{
     ProjectMembersRepository, RequirementCommentsRepository, RequirementsRepository, UserRepository,
@@ -61,10 +57,7 @@ impl<'a> CommentService<'a> {
                 ));
             }
         }
-        let body = body.trim();
-        if body.is_empty() {
-            return Err(RepoError::BadInput("comment body must not be empty".into()));
-        }
+        let body = DiscussionKind::Requirement.validate_body(&body)?;
         let new = NewRequirementComment {
             requirement_id,
             requirement_version_id,
@@ -76,10 +69,38 @@ impl<'a> CommentService<'a> {
 
         let mentioned_ids = self.mentioned_members(req.project_id, &comment.body);
         let ns = super::NotificationService::new(self.state);
-        let mentioned = ns.notify_mentioned(actor, &req, &comment.body, &mentioned_ids);
-        ns.notify_comment_added(actor, &req, &comment.body, &mentioned);
+        let mentioned = ns.notify_mentioned(actor, &req, &mentioned_ids);
+        ns.notify_comment_added(actor, &req, &mentioned);
 
         Ok(comment)
+    }
+
+    pub fn mutate(
+        &self,
+        actor: &DiscussionActor,
+        target: DiscussionTarget,
+        expected_revision: i32,
+        change: CommentChange<'_>,
+    ) -> Result<CommentMutation, RepoError> {
+        let (updated, notices) = self.state.try_repo_write()?.mutate_comment(
+            actor,
+            target,
+            expected_revision,
+            change,
+        )?;
+        let service = super::NotificationService::new(self.state);
+        for notice in notices {
+            service.deliver_discussion_mention(&notice);
+        }
+        Ok(updated)
+    }
+
+    pub fn history(
+        &self,
+        actor: &DiscussionActor,
+        target: DiscussionTarget,
+    ) -> Result<Vec<CommentRevision>, RepoError> {
+        self.state.try_repo_read()?.comment_history(actor, target)
     }
 
     /// List comments for a requirement, optionally filtered to a version (comments for that

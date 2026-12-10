@@ -226,6 +226,7 @@ fn use_case_drafts_versions_and_approval() {
         element_id: element.map(str::to_string),
         author_id: 1,
         body: body.into(),
+        mcp_idempotency_identity: None,
     };
     repo.create_use_case_comment(&comment(Some(v1.id), Some("s_A"), "On v1 step"))
         .expect("comment");

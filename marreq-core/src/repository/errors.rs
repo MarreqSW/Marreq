@@ -14,6 +14,8 @@ pub enum RepoError {
     Pool(String),
     #[error("bad input: {0}")]
     BadInput(String),
+    #[error("conflict: {0}")]
+    Conflict(String),
     #[error("unauthorized")]
     Unauthorized,
     /// A uniqueness constraint was violated (e.g. duplicate username or email).

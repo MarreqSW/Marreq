@@ -74,6 +74,10 @@ CommentResponse:
       type: string
     created_at:
       type: string
+    revision: {type: integer, minimum: 1}
+    updated_at: {type: [string, 'null']}
+    can_edit: {type: boolean}
+    can_delete: {type: boolean}
   required:
     - id
     - requirement_id

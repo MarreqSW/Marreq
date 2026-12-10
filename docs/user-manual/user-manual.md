@@ -368,6 +368,10 @@ Formatting is shown on the requirement page, and version snapshots and review ca
 - A new comment also notifies the requirement's author and reviewer, unless the comment mentions them (then they get only the mention). You are never notified of your own comments.
 - Comments cannot be edited or deleted.
 - When the current version is **Approved**, the form is replaced by *Comments are locked on this approved version.* Editing the requirement creates a new draft version, which can be discussed again.
+- Open **Comment actions** and choose **Edit** to update your comment. The comment shows **Edited** and the modification time alongside its original author and creation time.
+- Choose **Delete** and confirm to remove your comment from the discussion and future exports. Project administrators and site administrators can also delete other users' comments where the discussion is writable. Archived projects and locked approved versions block both actions.
+- If someone changes a comment while you are working, choose **Load latest comment**. Review the current text before saving again. Your draft stays in the editor.
+- A comment edit can notify newly mentioned project members. Comment notifications open the discussion and omit the comment body.
 
 ### 4.7 Duplicating a Requirement
 
@@ -977,7 +981,7 @@ Deleting a step that has links asks first; its links are removed when the next v
 
 Choose the two sides with **Compare … with …**; **Show unchanged** lists every element.
 
-The **Discussion** below the use case collects comments. Comment on the whole use case or on one step: pick it under **Comment on**, use **Comment on this step** in the step's **⋯** menu, or the comment icon in the review. Steps with comments show a count; click it to see only that step's thread. Type **@** to mention a project member, as on requirements ([§4.6](#46-comments)). Mentioned members are notified, and so are the use case's creator and the person who published the current version. Publishing a version notifies the project's reviewers, and the start screen lists reviewed use case versions waiting for approval.
+The **Discussion** below the use case collects comments. Comment on the whole use case or on one step: pick it under **Comment on**, use **Comment on this step** in the step's **⋯** menu, or the comment icon in the review. Steps with comments show a count; click it to see only that step's thread. Type **@** to mention a project member, as on requirements ([§4.6](#46-comments)). The same **Comment actions** are available for use case, version, step, and condition comments. Mentioned members are notified, and so are the use case's creator and the person who published the current version. Publishing a version notifies the project's reviewers, and the start screen lists reviewed use case versions waiting for approval.
 
 ### 14.7 Baselines, Search, Export and Assistants
 

@@ -1,0 +1,7 @@
+{
+  "phase": "expand",
+  "compatibility_window": "Apply the schema before enabling writers that support comment mutations. Existing inserts keep logical revision 1. Use only updated application instances once mutations or compact idempotency receipts begin.",
+  "lock_risk": "Nullable columns require brief exclusive table locks. PostgreSQL validates metadata checks and builds the use case comment identity index. No content is rewritten by the migration.",
+  "rollback_limit": "The down migration rejects databases with preserved revisions or compact comment receipts. Restore the pre-upgrade backup if a schema downgrade is necessary after use.",
+  "validation": "Run the empty-database and populated-upgrade migration checks, then exercise comment mutations and rollback on a disposable PostgreSQL database."
+}

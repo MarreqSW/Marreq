@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Marreq
 
-//! Anti-caching fairing for authenticated HTML responses (ASVS V14.3.2).
+//! Anti-caching fairing for authenticated HTML and discussion responses (ASVS V14.3.2).
 //!
 //! Adds `Cache-Control: no-store`, `Pragma: no-cache`, and `Expires: 0`
 //! to every HTML response whose URI is **not** under `/static`.
@@ -26,7 +26,9 @@ impl Fairing for AntiCacheFairing {
     async fn on_response<'r>(&self, request: &'r Request<'_>, response: &mut Response<'r>) {
         let path = request.uri().path().as_str();
 
-        if path == "/oauth/token" {
+        let is_discussion =
+            path.starts_with("/api/") && path.split('/').any(|segment| segment == "comments");
+        if path == "/oauth/token" || is_discussion {
             response.set_header(Header::new("Cache-Control", "no-store"));
             response.set_header(Header::new("Pragma", "no-cache"));
             return;

@@ -242,6 +242,9 @@ pub(crate) mod test_support {
             author_id: 1,
             body: "Need a clarification.".into(),
             created_at: timestamp(),
+            revision: None,
+            updated_at: None,
+            deleted_at: None,
         });
 
         repo.next_comment_id = 2;

@@ -96,6 +96,7 @@ pub enum AuthenticationSource {
     DelegatedOAuth {
         client_id: String,
         grant_id: i32,
+        access_hash: String,
         scopes: Vec<String>,
     },
 }
@@ -274,7 +275,7 @@ async fn authenticate(
                 return Outcome::Error((Status::Forbidden, ()));
             }
             let grant_id = principal.grant_id;
-            let access_hash = hash_token(token);
+            let access_hash = token_hash.clone();
             let update_state = state.clone();
             let _ = rocket::tokio::task::spawn_blocking(move || {
                 update_state.try_repo_write()?.touch_oauth_access(
@@ -289,6 +290,7 @@ async fn authenticate(
                 AuthenticationSource::DelegatedOAuth {
                     client_id: principal.client_id,
                     grant_id,
+                    access_hash: token_hash,
                     scopes: principal.scopes,
                 },
             )

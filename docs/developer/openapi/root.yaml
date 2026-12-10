@@ -9,6 +9,14 @@ info:
 servers:
   - url: /
 paths:
+  /api/projects/{project_id}/requirements/{parent_id}/comments/{comment_id}:
+    $ref: ./paths/discussion-comments.yaml#/~1api~1projects~1{project_id}~1requirements~1{parent_id}~1comments~1{comment_id}
+  /api/projects/{project_id}/requirements/{parent_id}/comments/{comment_id}/history:
+    $ref: ./paths/discussion-comments.yaml#/~1api~1projects~1{project_id}~1requirements~1{parent_id}~1comments~1{comment_id}~1history
+  /api/projects/{project_id}/use-cases/{parent_id}/comments/{comment_id}:
+    $ref: ./paths/discussion-comments.yaml#/~1api~1projects~1{project_id}~1use-cases~1{parent_id}~1comments~1{comment_id}
+  /api/projects/{project_id}/use-cases/{parent_id}/comments/{comment_id}/history:
+    $ref: ./paths/discussion-comments.yaml#/~1api~1projects~1{project_id}~1use-cases~1{parent_id}~1comments~1{comment_id}~1history
   /api/cache/stats:
     $ref: ./paths/admin.yaml#/~1api~1cache~1stats
   /api/cache/recommendations:

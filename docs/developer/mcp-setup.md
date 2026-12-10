@@ -280,6 +280,8 @@ For Phase 2 requirement/baseline writes, set `MARREQ_MODE=draft_write`. For trac
 | `impacted_tests` | Suspect tests linked to a requirement that changed |
 | `list_verification_snapshots`, `compare_verification_snapshots` | Verification history from the audit log, and the diff of two snapshots |
 
+Comment list tools return visible current comments. Creation retries with the same idempotency key return the current comment if the caller still has access. A deleted comment returns HTTP 404. Comment edits, deletion and restricted history are available through the scoped REST API. See [discussion comments](discussion-comments.md).
+
 ### Draft write (`draft_write` only)
 
 | Tool | Description |

@@ -255,6 +255,24 @@ diesel::table! {
     use diesel::sql_types::*;
     use pgvector::sql_types::*;
 
+    discussion_comment_revisions (discussion_kind, comment_id, revision) {
+        discussion_kind -> Text,
+        comment_id -> Int4,
+        revision -> Int4,
+        project_id -> Int4,
+        parent_id -> Int4,
+        version_id -> Nullable<Int4>,
+        element_id -> Nullable<Text>,
+        body -> Text,
+        actor_id -> Int4,
+        recorded_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use pgvector::sql_types::*;
+
     email_tokens (id) {
         id -> Int4,
         user_id -> Int4,
@@ -482,6 +500,11 @@ diesel::table! {
         created_at -> Timestamp,
         #[max_length = 64]
         mcp_idempotency_identity -> Nullable<Bpchar>,
+        revision -> Nullable<Int4>,
+        updated_at -> Nullable<Timestamp>,
+        updated_by -> Nullable<Int4>,
+        deleted_at -> Nullable<Timestamp>,
+        deleted_by -> Nullable<Int4>,
     }
 }
 
@@ -652,6 +675,12 @@ diesel::table! {
         author_id -> Int4,
         body -> Text,
         created_at -> Timestamp,
+        mcp_idempotency_identity -> Nullable<Text>,
+        revision -> Nullable<Int4>,
+        updated_at -> Nullable<Timestamp>,
+        updated_by -> Nullable<Int4>,
+        deleted_at -> Nullable<Timestamp>,
+        deleted_by -> Nullable<Int4>,
     }
 }
 
@@ -892,6 +921,7 @@ diesel::joinable!(categories -> projects (project_id));
 diesel::joinable!(custom_field_definitions -> projects (project_id));
 diesel::joinable!(custom_field_values -> custom_field_definitions (custom_field_definition_id));
 diesel::joinable!(custom_field_values -> requirement_versions (requirement_version_id));
+diesel::joinable!(discussion_comment_revisions -> projects (project_id));
 diesel::joinable!(email_tokens -> users (user_id));
 diesel::joinable!(embedding_index_queue -> projects (project_id));
 diesel::joinable!(embedding_index_queue -> requirements (requirement_id));
@@ -977,6 +1007,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     categories,
     custom_field_definitions,
     custom_field_values,
+    discussion_comment_revisions,
     email_tokens,
     embedding_index_queue,
     group_members,

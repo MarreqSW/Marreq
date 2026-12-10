@@ -1,3 +1,4 @@
+import type { CommentAccess } from './discussions';
 import type { components as ApiComponents } from './generated-contract';
 /** API shapes aligned with marreq-core JSON (snake_case). */
 
@@ -406,7 +407,7 @@ export interface CustomFieldDefinition {
 }
 
 /** GET/POST `/api/requirements/:id/comments` */
-export interface RequirementCommentItem {
+export interface RequirementCommentItem extends CommentAccess {
   id: number;
   requirement_id: number;
   requirement_version_id: number | null;

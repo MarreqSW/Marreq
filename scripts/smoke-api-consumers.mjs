@@ -7,6 +7,8 @@ import { MarreqClient } from '../mcp-server/dist/client.js';
 import { fetchJson } from '../frontend/src/api/transport.ts';
 import { getCsrfToken, loginJson, getMe, logoutJson, getConnectedIdentities,
   getConnectedApplications, updateMyProfile, changePassword } from '../frontend/src/api/auth.ts';
+import { createRequirementComment, listRequirementComments } from '../frontend/src/api/requirements.ts';
+import { deleteComment, updateComment } from '../frontend/src/api/discussions.ts';
 import { requestPasswordReset } from '../frontend/src/api/publicAuth.ts';
 
 const base = process.env.MARREQ_CONTRACT_BACKEND_URL;
@@ -60,6 +62,19 @@ assert.equal((await updateMyProfile({name:user.name, email:user.email}, sessionC
 await assert.rejects(() => changePassword({current_password:'wrong',new_password:'new',confirm_password:'different'}, sessionCsrf), (error) => error.status === 400);
 // The real session is a project manager, not an instance administrator.
 await assert.rejects(() => fetchJson('/api/cache/stats'), (error) => error.status === 403);
+const discussion = { projectId: 1, parentId: 1, resource: 'requirements' };
+const comment = await createRequirementComment(1, { body: 'Network discussion fixture' }, sessionCsrf);
+await assert.rejects(
+  () => updateComment(discussion, comment.id, comment.revision, 'Rejected without CSRF', ''),
+  (error) => error.status === 403,
+);
+const revisedComment = await updateComment(discussion, comment.id, comment.revision, 'Network discussion revised', sessionCsrf);
+assert.equal(revisedComment.revision, comment.revision + 1);
+assert.ok(revisedComment.updated_at);
+const history = await fetchJson(`/api/projects/1/requirements/1/comments/${comment.id}/history`);
+assert.deepEqual(history.map((revision) => revision.body), [comment.body, revisedComment.body]);
+await deleteComment(discussion, comment.id, revisedComment.revision, sessionCsrf);
+assert.ok(!(await listRequirementComments(1)).some((item) => item.id === comment.id));
 await logoutJson(await getCsrfToken());
 await assert.rejects(() => getMe(), (error) => error.status === 401);
 if (mode === 'cloud') await requestPasswordReset({email:'absent-contract-user@example.test'});
@@ -79,6 +94,19 @@ const detail = await reader.getUseCase(created.id);
 assert.equal(detail.id, created.id);
 await assert.rejects(() => reader.createUseCase({ title: 'Denied write' }, `network-contract-denied-key-${mode}`), (error) => error.status === 403 && error.challenge?.includes('use_cases:write'));
 await assert.rejects(() => reader.withProject(2).listUseCases(), (error) => error.status === 403 || /403/.test(error.message));
+const useCaseCommentKey = `network-discussion-create-${mode}`;
+const useCaseCommentBody = { body: 'Network MCP discussion fixture', element_id: 's_net01' };
+const useCaseComment = await writer.createUseCaseComment(created.id, useCaseCommentBody, useCaseCommentKey);
+assert.ok((await reader.listUseCaseComments(created.id)).some((item) => item.id === useCaseComment.id));
+const deleted = await fetch(`/api/projects/1/use-cases/${created.id}/comments/${useCaseComment.id}?expected_revision=${useCaseComment.revision}`, {
+  method: 'DELETE', headers: { Authorization: 'Bearer uc-write' },
+});
+assert.equal(deleted.status, 204);
+assert.ok(!(await reader.listUseCaseComments(created.id)).some((item) => item.id === useCaseComment.id));
+await assert.rejects(
+  () => writer.createUseCaseComment(created.id, useCaseCommentBody, useCaseCommentKey),
+  (error) => /^Marreq API 404:/.test(error.message),
+);
 console.log('Real frontend transport and MCP HTTP read/write/scope/project-boundary checks passed.');
 
 const protectedResource = await fetchJson('/.well-known/oauth-protected-resource/mcp');

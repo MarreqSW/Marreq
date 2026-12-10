@@ -37,7 +37,7 @@ where
 {
     if has_permission(repo, user, project_id, permission) {
         Ok(())
-    } else if permission != Permission::ViewRequirements
+    } else if crate::permissions::permission_requires_active_project(permission)
         && crate::permissions::project_is_archived(repo, project_id)
         && has_permission(repo, user, project_id, Permission::ViewRequirements)
     {

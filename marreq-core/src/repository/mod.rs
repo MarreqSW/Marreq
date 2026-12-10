@@ -7,6 +7,7 @@ pub mod diesel_repo;
 // Make mock available for both unit tests and integration tests
 // This module is only used in test code and does not affect production builds
 pub mod diesel_repo_mock;
+pub mod discussions;
 pub mod errors;
 
 pub use cache::*;
@@ -1040,6 +1041,7 @@ pub trait Repository:
     + AttachmentsRepository
     + LogRepository
     + RequirementCommentsRepository
+    + discussions::DiscussionRepository
     + NotificationRepository
     + WorkspacesRepository
     + EmailTokensRepository
@@ -1072,6 +1074,7 @@ impl<T> Repository for T where
         + AttachmentsRepository
         + LogRepository
         + RequirementCommentsRepository
+        + discussions::DiscussionRepository
         + NotificationRepository
         + WorkspacesRepository
         + EmailTokensRepository

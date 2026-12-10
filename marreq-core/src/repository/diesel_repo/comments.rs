@@ -17,14 +17,7 @@ impl RequirementCommentsRepository for DieselRepo {
         let mut conn = self.get_conn()?;
         diesel::insert_into(schema::requirement_comments::table)
             .values(new)
-            .returning((
-                schema::requirement_comments::id,
-                schema::requirement_comments::requirement_id,
-                schema::requirement_comments::requirement_version_id,
-                schema::requirement_comments::author_id,
-                schema::requirement_comments::body,
-                schema::requirement_comments::created_at,
-            ))
+            .returning(RequirementComment::as_returning())
             .get_result(conn.as_mut())
             .map_err(RepoError::from)
     }
@@ -38,15 +31,9 @@ impl RequirementCommentsRepository for DieselRepo {
         let mut conn = self.get_conn()?;
         let q = dsl::requirement_comments
             .filter(dsl::requirement_id.eq(requirement_id))
-            .select((
-                dsl::id,
-                dsl::requirement_id,
-                dsl::requirement_version_id,
-                dsl::author_id,
-                dsl::body,
-                dsl::created_at,
-            ))
-            .order(dsl::created_at.asc());
+            .filter(dsl::deleted_at.is_null())
+            .select(RequirementComment::as_select())
+            .order((dsl::created_at.asc(), dsl::id.asc()));
         let rows = match version_id {
             Some(vid) => q
                 .filter(

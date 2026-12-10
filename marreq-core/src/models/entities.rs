@@ -101,7 +101,7 @@ impl Requirement {
     }
 }
 
-/// Immutable comment on a requirement (general) or a specific requirement version.
+/// Comment on a requirement (general) or a specific requirement version.
 #[derive(Serialize, Deserialize, Queryable, Selectable, Clone, Debug)]
 #[diesel(table_name = crate::schema::requirement_comments)]
 pub struct RequirementComment {
@@ -111,6 +111,9 @@ pub struct RequirementComment {
     pub author_id: i32,
     pub body: String,
     pub created_at: chrono::NaiveDateTime,
+    pub revision: Option<i32>,
+    pub updated_at: Option<chrono::NaiveDateTime>,
+    pub deleted_at: Option<chrono::NaiveDateTime>,
 }
 
 /// New comment to insert (no id; created_at from DB default).
@@ -641,9 +644,9 @@ pub struct NewUseCaseLink {
     pub created_by: Option<i32>,
 }
 
-/// An immutable comment on a use case, optionally on one version and one
+/// A comment on a use case, optionally on one version and one
 /// element of it (issue #401).
-#[derive(Debug, Serialize, Deserialize, Queryable, Clone, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, Queryable, Selectable, Clone, PartialEq)]
 #[diesel(table_name = crate::schema::use_case_comments)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct UseCaseComment {
@@ -654,6 +657,9 @@ pub struct UseCaseComment {
     pub author_id: i32,
     pub body: String,
     pub created_at: chrono::NaiveDateTime,
+    pub revision: Option<i32>,
+    pub updated_at: Option<chrono::NaiveDateTime>,
+    pub deleted_at: Option<chrono::NaiveDateTime>,
 }
 
 #[derive(Debug, Insertable, Clone)]
@@ -664,6 +670,7 @@ pub struct NewUseCaseComment {
     pub element_id: Option<String>,
     pub author_id: i32,
     pub body: String,
+    pub mcp_idempotency_identity: Option<String>,
 }
 
 /// The version of a use case recorded by a baseline (issue #402).

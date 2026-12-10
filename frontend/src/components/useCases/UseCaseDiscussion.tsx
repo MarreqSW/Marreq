@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createUseCaseComment } from '@/api/client';
 import type { ProjectMember, UseCaseComment } from '@/api/types';
-import CommentBody from '@/components/CommentBody';
+import DiscussionComment from '@/components/DiscussionComment';
+import type { CommentAccess, CommentUpdate } from '@/api/discussions';
 import MentionTextarea from '@/components/MentionTextarea';
 import { formatRelative } from '@/utils/useCaseDocument';
 import type { LinkableElement } from './LinkDialog';
@@ -22,6 +23,7 @@ type Props = {
   focusElement: string | null;
   onFocusElement: (id: string | null) => void;
   onPosted: (comment: UseCaseComment) => void;
+  onChanged: (id: number, update: (CommentAccess & CommentUpdate) | null) => void;
 };
 
 /** Comments on the use case and its steps, with @mentions (screen 8 of #388, issue #401). */
@@ -38,6 +40,7 @@ export default function UseCaseDiscussion({
   focusElement,
   onFocusElement,
   onPosted,
+  onChanged,
 }: Props) {
   const [body, setBody] = useState('');
   const [posting, setPosting] = useState(false);
@@ -112,7 +115,13 @@ export default function UseCaseDiscussion({
                   </button>
                 ) : null}
               </div>
-              <CommentBody body={c.body} members={members} className="whitespace-pre-wrap text-sm text-stitch-fg" />
+              <DiscussionComment
+                comment={c} members={members} csrfToken={csrfToken}
+                discussion={{ projectId, parentId: useCaseId, resource: 'use-cases' }}
+                bodyClassName="whitespace-pre-wrap text-sm text-stitch-fg"
+                formatTimestamp={(date) => new Date(date).toLocaleString()}
+                onChanged={onChanged}
+              />
             </li>
           ))
         )}

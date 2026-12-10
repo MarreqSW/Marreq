@@ -40,7 +40,7 @@ import type {
 } from '@/api/types';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import RequirementVersionDiffDialog from '@/components/RequirementVersionDiffDialog';
-import CommentBody from '@/components/CommentBody';
+import DiscussionComment from '@/components/DiscussionComment';
 import RequirementCommentComposer, {
   commentsLockedForApproval,
 } from '@/components/RequirementCommentComposer';
@@ -1176,7 +1176,14 @@ export default function EditRequirementPage() {
                           <span className="text-xs font-bold text-stitch-fg">{c.author_name}</span>
                           <span className="text-[10px] text-stitch-muted">{formatRelativeTime(c.created_at) || formatTs(c.created_at)}</span>
                         </div>
-                        <CommentBody body={c.body} members={members} className="text-xs text-stitch-muted leading-relaxed whitespace-pre-wrap" />
+                        <DiscussionComment
+                      comment={c} members={members} csrfToken={csrfToken ?? null}
+                      discussion={{ projectId: pid, parentId: rid, resource: 'requirements' }}
+                      formatTimestamp={formatTs} bodyClassName="text-xs text-stitch-muted leading-relaxed whitespace-pre-wrap"
+                      onChanged={(id, update) => setComments((all) => update
+                        ? all.map((comment) => comment.id === id ? { ...comment, ...update } : comment)
+                        : all.filter((comment) => comment.id !== id))}
+                    />
                       </div>
                     </div>
                   ))}

@@ -86,6 +86,26 @@ describe('ReportBuilderPage', () => {
     expect(def.document.classification).toBe('Confidential');
   });
 
+  it('applies the selected specification scope and guards empty content', async () => {
+    renderAt('?type=specification&scope=use-cases');
+    const useCases = await screen.findByRole('checkbox', { name: 'Include Use case specifications' });
+    const requirements = screen.getByRole('checkbox', { name: 'Include Requirement specifications' });
+    expect(useCases).toBeChecked();
+    expect(requirements).not.toBeChecked();
+
+    await userEvent.click(useCases);
+    expect(screen.getByRole('alert')).toHaveTextContent('Select Requirement specifications');
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save as…' })).toBeDisabled();
+
+    await userEvent.click(requirements);
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    expect(sentDefinition().sections).toEqual([
+      { key: 'requirement_specifications', enabled: true },
+      { key: 'use_case_specifications', enabled: false },
+    ]);
+  });
+
   it('reorders by drag and drop', async () => {
     renderAt();
     await screen.findByText('Verification control matrix');

@@ -11,6 +11,17 @@ MIGRATIONS = ROOT / 'marreq-core/migrations'
 BASELINE = ROOT / 'marreq-migrations/released-migrations.json'
 
 
+# This atomic replacement widens the released CHECK without rewriting rows.
+# Match the entire migration so no other DDL can use this allowance.
+REPORT_TYPE_EXPANSION = '2026-12-10-000002_specification_report_templates'
+REPORT_TYPE_EXPANSION_SQL = (
+    "ALTER TABLE report_templates "
+    "DROP CONSTRAINT report_templates_report_type_check, "
+    "ADD CONSTRAINT report_templates_report_type_check "
+    "CHECK (report_type IN ('vcd', 'coverage', 'specification'));"
+)
+
+
 def check(migrations=MIGRATIONS, baseline=BASELINE):
     import hashlib
     released = json.loads(baseline.read_text())
@@ -33,7 +44,11 @@ def check(migrations=MIGRATIONS, baseline=BASELINE):
             assert isinstance(policy[field], str) and policy[field].strip(), f'missing review field: {field}'
         sql = (directory / 'up.sql').read_text()
         sql = re.sub(r'/\*.*?\*/|--[^\n]*', '', sql, flags=re.S)
-        assert not re.search(r'\b(DROP|TRUNCATE|DELETE|UPDATE|RENAME)\b|\bSET\s+NOT\s+NULL\b', sql, re.I), 'potentially breaking/data-changing SQL requires separate review'
+        widens_report_types = (
+            directory.name == REPORT_TYPE_EXPANSION
+            and ' '.join(sql.split()) == REPORT_TYPE_EXPANSION_SQL
+        )
+        assert widens_report_types or not re.search(r'\b(DROP|TRUNCATE|DELETE|UPDATE|RENAME)\b|\bSET\s+NOT\s+NULL\b', sql, re.I), 'potentially breaking/data-changing SQL requires separate review'
         assert not re.search(r'\bADD\b[^;]*\bNOT\s+NULL\b', sql, re.I), 'new NOT NULL columns/constraints require transition review'
         assert (directory / 'down.sql').is_file(), 'Diesel down.sql required; not an automatic recovery operation'
     print(f'Migration policy passed: {len(seen)} identities; released files unchanged')

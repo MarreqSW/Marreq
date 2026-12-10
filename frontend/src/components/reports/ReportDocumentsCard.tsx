@@ -2,6 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { downloadReport, listReportTemplates, listReportTypes } from '@/api/client';
 import type { ReportFormat, ReportTemplate, ReportTypeInfo, ReportTypeKey } from '@/api/reports';
+import {
+  type SpecificationScope,
+  specificationScope,
+  specificationScopes,
+  withSpecificationScope,
+} from '@/utils/reportDefinition';
 import { ReportSection } from './ReportSection';
 
 type Props = {
@@ -19,6 +25,7 @@ export default function ReportDocumentsCard({ projectId, basePath, csrfToken }: 
   const [templates, setTemplates] = useState<ReportTemplate[]>([]);
   const [type, setType] = useState<ReportTypeKey>('vcd');
   const [templateId, setTemplateId] = useState<number | null>(null);
+  const [scopeOverride, setScopeOverride] = useState<SpecificationScope | null>(null);
   const [format, setFormat] = useState<ReportFormat>('pdf');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,9 +48,14 @@ export default function ReportDocumentsCard({ projectId, basePath, csrfToken }: 
 
   const forType = templates.filter((t) => t.report_type === type);
   const info = types?.find((t) => t.key === type);
+  const definition = forType.find((t) => t.id === templateId)?.definition ?? info?.default_definition;
+  const scope = definition && type === 'specification'
+    ? scopeOverride ?? specificationScope(definition)
+    : null;
   const customize = `${basePath}/reports/builder?${new URLSearchParams({
     type,
     ...(templateId != null ? { template: String(templateId) } : {}),
+    ...(type === 'specification' && scopeOverride ? { scope: scopeOverride } : {}),
   })}`;
 
   async function generate() {
@@ -54,7 +66,9 @@ export default function ReportDocumentsCard({ projectId, basePath, csrfToken }: 
         projectId,
         type,
         format,
-        templateId != null ? { template_id: templateId } : {},
+        type === 'specification' && definition && scopeOverride
+          ? { definition: withSpecificationScope(definition, scopeOverride) }
+          : templateId != null ? { template_id: templateId } : {},
         csrfToken,
       );
     } catch (e) {
@@ -67,7 +81,7 @@ export default function ReportDocumentsCard({ projectId, basePath, csrfToken }: 
   return (
     <ReportSection
       title="Report documents"
-      subtitle="Verification Control Document and traceability & coverage report, as PDF or ODT"
+      subtitle="Specifications, verification control, and traceability reports in PDF or ODT"
     >
       <div className="p-4 space-y-3">
         {types ? (
@@ -81,6 +95,7 @@ export default function ReportDocumentsCard({ projectId, basePath, csrfToken }: 
                   onChange={(e) => {
                     setType(e.target.value as ReportTypeKey);
                     setTemplateId(null);
+                    setScopeOverride(null);
                   }}
                 >
                   {types.map((t) => (
@@ -95,7 +110,10 @@ export default function ReportDocumentsCard({ projectId, basePath, csrfToken }: 
                 <select
                   className={selectCls}
                   value={templateId ?? ''}
-                  onChange={(e) => setTemplateId(e.target.value === '' ? null : Number(e.target.value))}
+                  onChange={(e) => {
+                    setTemplateId(e.target.value === '' ? null : Number(e.target.value));
+                    setScopeOverride(null);
+                  }}
                 >
                   <option value="">Default</option>
                   {forType.map((t) => (
@@ -106,6 +124,19 @@ export default function ReportDocumentsCard({ projectId, basePath, csrfToken }: 
                   ))}
                 </select>
               </label>
+              {scope !== null ? (
+                <label className="block">
+                  <span className={labelCls}>Content</span>
+                  <select
+                    className={selectCls}
+                    value={scope}
+                    onChange={(e) => setScopeOverride(e.target.value as SpecificationScope)}
+                  >
+                    {scope === '' ? <option value="" disabled>Select content…</option> : null}
+                    {specificationScopes.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+              ) : null}
               <fieldset className="flex items-center gap-3 text-sm">
                 <legend className={labelCls}>Format</legend>
                 {(['pdf', 'odt'] as const).map((f) => (
@@ -118,7 +149,7 @@ export default function ReportDocumentsCard({ projectId, basePath, csrfToken }: 
               <button
                 type="button"
                 className="rounded-md bg-stitch-accent px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
-                disabled={busy}
+                disabled={busy || scope === ''}
                 onClick={() => void generate()}
               >
                 {busy ? 'Generating…' : 'Generate'}

@@ -219,6 +219,8 @@
         $ref: ../components/responses.yaml#/ApiError
       '409':
         $ref: ../components/responses.yaml#/ApiError
+      '413':
+        $ref: ../components/responses.yaml#/ApiError
       '422':
         description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
       '500':
@@ -227,13 +229,14 @@
       Audited api/reports.rs, reports/definition.rs and reports/sections.rs. Session/personal token; delegated
       OAuth denied. Both variants enforce project view permission, private-template visibility, owner/admin
       mutation rules and archived-project write denial. Definition defaults and optional section options
-      follow Serde.
+      follow Serde. The specification type requires at least one of requirement_specifications
+      or use_case_specifications to be enabled.
     security:
       - cookieAuth: []
       - bearerAuth: []
     requestBody:
       required: false
       content:
-        application/json: {schema: {type: object, properties: {template_id: {anyOf: [{type: integer}, {type: 'null'}]}, definition: {anyOf: [{$ref: ../schemas/reports.yaml#/ReportDefinitionInput}, {type: 'null'}]}}, required: [], additionalProperties: true}}
+        application/json: {schema: {type: object, properties: {template_id: {anyOf: [{type: integer}, {type: 'null'}]}, definition: {anyOf: [{$ref: ../schemas/reports.yaml#/ReportDefinitionInput}, {type: 'null'}]}}, required: [], additionalProperties: false}}
     x-marreq-authorization: personal-token-or-session;delegated-denied;project-membership;ViewRequirements;visible-template
     x-marreq-csrf: session-csrf

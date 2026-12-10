@@ -47,6 +47,21 @@ class PolicyTests(unittest.TestCase):
                 (self.new/'up.sql').write_text(sql)
                 with self.assertRaises(AssertionError): self.check()
 
+    def test_report_type_expansion_allows_only_the_reviewed_check_replacement(self):
+        expansion = self.root / policy.REPORT_TYPE_EXPANSION
+        self.new.rename(expansion)
+        up = expansion / 'up.sql'
+        up.write_text(policy.REPORT_TYPE_EXPANSION_SQL)
+        self.check()
+        for unsafe in [
+            policy.REPORT_TYPE_EXPANSION_SQL.replace("'coverage', ", ""),
+            policy.REPORT_TYPE_EXPANSION_SQL + " DROP TABLE report_templates;",
+        ]:
+            with self.subTest(sql=unsafe):
+                up.write_text(unsafe)
+                with self.assertRaises(AssertionError):
+                    self.check()
+
     def test_contract_requires_separate_review(self):
         self.review['phase']='contract'; self.write_review()
         with self.assertRaises(AssertionError): self.check()

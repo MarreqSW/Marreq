@@ -1,0 +1,7 @@
+{
+  "phase": "expand",
+  "compatibility_window": "Apply the schema before saving specification templates. Existing verification-control and coverage templates retain their types and JSON definitions.",
+  "lock_risk": "The ALTER TABLE acquires an exclusive lock and validates the replacement check against the report template table. It performs no row rewrite.",
+  "rollback_limit": "The schema rollback rejects databases containing specification templates. Existing rows are preserved by the transactional rollback.",
+  "validation": "Save and generate specifications on PostgreSQL, exercise existing template types, and verify that the down migration fails without data loss when a specification template exists."
+}

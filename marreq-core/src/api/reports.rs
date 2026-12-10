@@ -4,7 +4,7 @@
 //! Report documents (issue #354): the catalog of report types and sections,
 //! saved report templates, and PDF / ODT generation.
 
-use rocket::serde::json::Json;
+use rocket::serde::json::{Error as JsonError, Json};
 use serde::{Deserialize, Serialize};
 
 use crate::api::exports::FileDownload;
@@ -447,7 +447,7 @@ pub struct GenerateRequest {
     pub definition: Option<ReportDefinition>,
 }
 
-/// Generate a report document: `<file>` is `{vcd|coverage}.{pdf|odt}`. The
+/// Generate a report document: `<file>` is `{vcd|coverage|specification}.{pdf|odt}`. The
 /// definition comes from the body, else the saved template, else the
 /// built-in default.
 #[post("/projects/<project_id>/reports/<file>", data = "<body>")]
@@ -455,7 +455,7 @@ pub async fn generate(
     access: ProjectAccessOrBearer,
     project_id: i32,
     file: &str,
-    body: Option<Json<GenerateRequest>>,
+    body: Result<Json<GenerateRequest>, JsonError<'_>>,
     state: &State<AppState>,
 ) -> ApiResult<FileDownload> {
     require_project_permission(
@@ -471,7 +471,20 @@ pub async fn generate(
         ReportType::parse(kind).ok_or_else(|| ApiError::NotFound("unknown report type".into()))?;
     let format = ReportFormat::parse(ext)
         .ok_or_else(|| ApiError::NotFound("unknown report format".into()))?;
-    let body = body.map(Json::into_inner).unwrap_or_default();
+    let body = match body {
+        Ok(body) => body.into_inner(),
+        Err(JsonError::Parse(input, _)) if input.trim().is_empty() => GenerateRequest::default(),
+        Err(JsonError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+            return Err(ApiError::PayloadTooLarge(
+                "Report request exceeds the JSON size limit".into(),
+            ));
+        }
+        Err(error) => {
+            return Err(ApiError::BadRequest(format!(
+                "Invalid report request: {error}"
+            )));
+        }
+    };
     let definition = match (body.definition, body.template_id) {
         (Some(d), _) => d,
         (None, Some(id)) => {
@@ -1108,5 +1121,314 @@ mod tests {
                 .status,
             Status::Unauthorized
         );
+    }
+
+    fn specification_repo() -> DieselRepoMock {
+        use crate::models::{Requirement, UseCase, UseCaseLink, UseCaseVersion};
+
+        let mut repo = repo();
+        let ts = repo.project_members[0].created_at;
+        for (id, project, title) in [
+            (1, PROJECT, "Pressure requirement"),
+            (2, PROJECT, "Child requirement"),
+            (3, OTHER, "Foreign requirement"),
+        ] {
+            repo.requirements.insert(
+                id,
+                Requirement {
+                    id,
+                    current_version_id: Some(id),
+                    same_as_current: None,
+                    title: title.into(),
+                    description: format!("Statement for {title}"),
+                    status_id: 1,
+                    author_id: AUTHOR,
+                    reviewer_id: ADMIN,
+                    reference_code: format!("REQ-{id}"),
+                    category_id: 1,
+                    parent_id: (id == 2).then_some(1),
+                    creation_date: ts,
+                    update_date: ts,
+                    deadline_date: None,
+                    applicability_id: 1,
+                    justification: Some("Keep the chamber safe".into()),
+                    project_id: project,
+                    approval_state: "approved".into(),
+                    approved_by: None,
+                    approved_at: None,
+                    custom_fields: None,
+                },
+            );
+        }
+        for (id, project, title) in [
+            (1, PROJECT, "Calibrate chamber"),
+            (2, OTHER, "Foreign use case"),
+            (3, PROJECT, "Unpublished use case"),
+        ] {
+            repo.use_cases.push(UseCase {
+                id,
+                project_id: project,
+                reference_code: format!("UC-{id}"),
+                current_version_id: (id != 3).then_some(id),
+                created_by: Some(AUTHOR),
+                created_at: ts,
+                updated_at: ts,
+            });
+            if id == 3 {
+                continue;
+            }
+            repo.use_case_versions.push(UseCaseVersion {
+                id,
+                use_case_id: id,
+                version_number: 1,
+                document: json!({
+                    "title": title,
+                    "primary_actor": "Operator",
+                    "secondary_actors": ["Technician"],
+                    "summary": "Calibration workflow",
+                    "preconditions": [{"id": "p_gate", "text": "Sensor installed"}],
+                    "main": [
+                        {"id": "s_open", "text": "Read the chamber pressure"},
+                        {"id": "s_save", "text": "Log the measurement"}
+                    ],
+                    "branches": [
+                        {"id": "b_retry", "kind": "alternative", "title": "Retry calibration",
+                         "from_step": "s_open", "steps": [{"id": "s_retry", "text": "Zero the gauge"}],
+                         "end": {"type": "rejoin", "step": "s_save"}},
+                        {"id": "b_abort", "kind": "exception", "title": "Abort calibration",
+                         "from_step": "s_open", "steps": [{"id": "s_abort", "text": "Close the valve"}],
+                         "end": {"type": "end", "outcome": "failure"}}
+                    ],
+                    "postconditions": [{"id": "q_done", "text": "Calibration recorded"}],
+                }),
+                title: title.into(),
+                primary_actor: Some("Operator".into()),
+                approval_state: "approved".into(),
+                reviewed_by: None,
+                reviewed_at: None,
+                approved_by: None,
+                approved_at: None,
+                change_note: None,
+                created_by: Some(AUTHOR),
+                created_at: ts,
+            });
+        }
+        for (id, use_case_id, requirement_id, note) in [
+            (1, 1, 1, "Calibration confirms pressure"),
+            (2, 1, 3, "Foreign requirement link"),
+            (3, 2, 1, "Foreign use case link"),
+            (4, 3, 1, "Unpublished link"),
+        ] {
+            repo.use_case_links.push(UseCaseLink {
+                id,
+                project_id: PROJECT,
+                use_case_id,
+                element_id: Some("s_open".into()),
+                requirement_id: Some(requirement_id),
+                verification_id: None,
+                linked_requirement_version_id: None,
+                rationale: Some(note.into()),
+                suspect: false,
+                suspect_at: None,
+                suspect_reason: None,
+                triggering_version_id: None,
+                triggering_user_id: None,
+                cleared_by: None,
+                cleared_at: None,
+                created_by: Some(AUTHOR),
+                created_at: ts,
+            });
+        }
+        repo
+    }
+
+    fn document_text(res: Res, format: &str) -> String {
+        assert_eq!(
+            res.status,
+            Status::Ok,
+            "{}",
+            String::from_utf8_lossy(&res.bytes)
+        );
+        if format == "pdf" {
+            return printpdf::PdfDocument::parse(&res.bytes, &Default::default(), &mut vec![])
+                .expect("generated PDF can be read")
+                .extract_text()
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+        use std::io::Read;
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(res.bytes)).unwrap();
+        let mut content = String::new();
+        archive
+            .by_name("content.xml")
+            .unwrap()
+            .read_to_string(&mut content)
+            .unwrap();
+        content
+    }
+
+    #[rocket::async_test]
+    async fn specification_scopes_preserve_content_and_traceability_in_pdf_and_odt() {
+        let client = client_with_repo(specification_repo()).await;
+        for format in ["pdf", "odt"] {
+            for (requirements, use_cases) in [(true, false), (false, true), (true, true)] {
+                let report = send(
+                    &client,
+                    Some(VIEWER),
+                    "POST",
+                    &format!("5/reports/specification.{format}"),
+                    Some(json!({"definition": {
+                        "report_type": "specification",
+                        "document": {"title": "Chamber design"},
+                        "sections": [
+                            {"key": "cover"}, {"key": "toc"}, {"key": "introduction"},
+                            {"key": "use_case_specifications", "enabled": use_cases},
+                            {"key": "requirement_specifications", "enabled": requirements}
+                        ]
+                    }})),
+                )
+                .await;
+                let text = document_text(report, format);
+                for marker in [
+                    "Requirement specifications",
+                    "Statement for Pressure requirement",
+                    "2 requirements",
+                    "Keep the chamber safe",
+                    "Child requirement",
+                ] {
+                    assert_eq!(text.contains(marker), requirements, "{format}: {marker}");
+                }
+                for marker in [
+                    "Use case specifications",
+                    "Calibrate chamber",
+                    "1 published use case",
+                    "Operator",
+                    "Technician",
+                    "Sensor installed",
+                    "Read the chamber pressure",
+                    "Retry calibration",
+                    "Zero the gauge",
+                    "Continues at step 2",
+                    "Abort calibration",
+                    "Close the valve",
+                    "Use case ends in failure",
+                    "Calibration recorded",
+                ] {
+                    assert_eq!(text.contains(marker), use_cases, "{format}: {marker}");
+                }
+                assert!(text.contains("Chamber design"));
+                assert!(text.contains("Contents"));
+                let numbered_use_cases = if format == "odt" {
+                    "2  Use case specifications"
+                } else {
+                    "2 Use case specifications"
+                };
+                let numbered_requirements = match (format, use_cases) {
+                    ("odt", true) => "3  Requirement specifications",
+                    ("odt", false) => "2  Requirement specifications",
+                    (_, true) => "3 Requirement specifications",
+                    (_, false) => "2 Requirement specifications",
+                };
+                if format == "odt" {
+                    let contents = text
+                        .split_once("<text:index-body>")
+                        .unwrap()
+                        .1
+                        .split_once("</text:index-body>")
+                        .unwrap()
+                        .0;
+                    assert_eq!(contents.contains(numbered_use_cases), use_cases);
+                    assert_eq!(contents.contains(numbered_requirements), requirements);
+                } else {
+                    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    assert_eq!(normalized.contains(numbered_use_cases), use_cases);
+                    assert_eq!(normalized.contains(numbered_requirements), requirements);
+                }
+                assert!(text.contains("Calibration confirms pressure"));
+                assert!(!text.contains("Foreign"));
+                assert!(!text.contains("Unpublished"));
+                if use_cases && requirements {
+                    assert!(
+                        text.find("Use case specifications")
+                            < text.find("Requirement specifications")
+                    );
+                }
+            }
+        }
+    }
+
+    #[rocket::async_test]
+    async fn saved_specification_keeps_its_single_scope_and_private_visibility() {
+        let mut repo = specification_repo();
+        let ts = repo.project_members[0].created_at;
+        repo.project_members.push(ProjectMember {
+            project_id: OTHER,
+            user_id: ADMIN,
+            role: ROLE_ADMIN,
+            created_at: ts,
+            updated_at: ts,
+        });
+        let client = client_with_repo(repo).await;
+        let created = send(
+            &client,
+            Some(AUTHOR),
+            "POST",
+            "5/report_templates",
+            Some(json!({
+                "name": "Use case deliverable", "visibility": "private",
+                "definition": {"report_type": "specification",
+                    "sections": [{"key": "use_case_specifications"}]}
+            })),
+        )
+        .await;
+        assert_eq!(created.status, Status::Created);
+        let id = created.json()["id"].as_i64().unwrap();
+        let body = || Some(json!({"template_id": id}));
+        let get = |project| format!("{project}/reports/specification.odt");
+        let text = document_text(
+            send(&client, Some(AUTHOR), "POST", &get(PROJECT), body()).await,
+            "odt",
+        );
+        assert!(text.contains("Calibrate chamber"));
+        assert!(!text.contains("Requirement specifications"));
+        let private = send(&client, Some(VIEWER), "POST", &get(PROJECT), body()).await;
+        assert_eq!(private.status, Status::NotFound);
+        let foreign = send(&client, Some(ADMIN), "POST", &get(OTHER), body()).await;
+        assert_eq!(foreign.status, Status::NotFound);
+    }
+
+    #[rocket::async_test]
+    async fn specification_rejects_empty_scope_and_invalid_body_and_handles_empty_project() {
+        let client = client().await;
+        let path = "5/reports/specification.odt";
+        let res = send(
+            &client,
+            Some(VIEWER),
+            "POST",
+            path,
+            Some(json!({"definition":{
+                "report_type":"specification", "sections":[{"key":"cover"}]
+            }})),
+        )
+        .await;
+        assert_eq!(res.status, Status::BadRequest);
+        assert!(
+            res.json()
+                .to_string()
+                .contains("Select Requirement specifications")
+        );
+        let res = send(&client, Some(VIEWER), "POST", path, Some(json!({"definition":{
+            "report_type":"specification", "sections":[{"key":"requirement_specifications", "enabled":"no"}]
+        }}))).await;
+        assert_eq!(res.status, Status::BadRequest);
+        let text = document_text(send(&client, Some(VIEWER), "POST", path, None).await, "odt");
+        assert!(text.contains("No requirements in this project."));
+        assert!(text.contains("No published use cases in this project."));
+        for (user, path) in [(OUTSIDER, path), (VIEWER, "6/reports/specification.odt")] {
+            let res = send(&client, Some(user), "POST", path, None).await;
+            assert!(matches!(res.status.code, 403 | 404));
+        }
     }
 }

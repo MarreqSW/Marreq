@@ -23,7 +23,13 @@ import StitchPageHeader from '@/components/StitchPageHeader';
 import { useDashboard } from '@/context/DashboardContext';
 import { useProjectArchived } from '@/hooks/useProjectArchived';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
-import { cloneDefinition, sameDefinition } from '@/utils/reportDefinition';
+import {
+  cloneDefinition,
+  sameDefinition,
+  specificationScope,
+  specificationScopes,
+  withSpecificationScope,
+} from '@/utils/reportDefinition';
 
 const btn =
   'rounded-md border border-stitch-border px-3 py-1.5 text-xs font-semibold text-stitch-fg hover:bg-stitch-elevated disabled:opacity-50';
@@ -43,7 +49,9 @@ export default function ReportBuilderPage() {
   const projectName = dashboard?.projects?.find((p) => p.id === pid)?.name ?? 'Project';
   const token = csrfToken ?? '';
   const [params, setParams] = useSearchParams();
-  const typeKey = (params.get('type') === 'coverage' ? 'coverage' : 'vcd') as ReportTypeKey;
+  const requestedType = params.get('type');
+  const typeKey = requestedType === 'coverage' || requestedType === 'specification' ? requestedType : 'vcd';
+  const scope = specificationScopes.find((option) => option.value === params.get('scope'))?.value;
   const templateParam = params.get('template');
   const templateId = templateParam ? Number(templateParam) : null;
 
@@ -81,9 +89,12 @@ export default function ReportBuilderPage() {
 
   // Start from the selected template (or the default) whenever it changes.
   useEffect(() => {
-    setDraft(base ? cloneDefinition(base) : null);
+    const definition = base ? cloneDefinition(base) : null;
+    setDraft(definition?.report_type === 'specification' && scope
+      ? withSpecificationScope(definition, scope)
+      : definition);
     // `base` is a new object on every template list refresh; key on what it is.
-  }, [typeKey, template?.id, template?.updated_at, info?.key]);
+  }, [typeKey, scope, template?.id, template?.updated_at, info?.key]);
 
   const dirty = draft != null && !sameDefinition(draft, base);
 
@@ -184,6 +195,9 @@ export default function ReportBuilderPage() {
 
   const enabledCount = useMemo(() => draft?.sections.filter((s) => s.enabled).length ?? 0, [draft]);
 
+  const missingScope = draft?.report_type === 'specification' && specificationScope(draft) === '';
+  const contentError = 'Select Requirement specifications, Use case specifications, or both.';
+
   if (loadError) {
     return (
       <p role="alert" className="text-sm text-red-700 dark:text-red-300">
@@ -245,7 +259,7 @@ export default function ReportBuilderPage() {
             <button
               type="button"
               className={btn}
-              disabled={!template.can_edit || !dirty || busy !== null}
+              disabled={!template.can_edit || !dirty || busy !== null || missingScope}
               title={template.can_edit ? undefined : `Only ${template.owner_name} or a project admin can change it`}
               onClick={() => void save()}
             >
@@ -255,7 +269,7 @@ export default function ReportBuilderPage() {
           <button
             type="button"
             className={btn}
-            disabled={busy !== null || archived}
+            disabled={busy !== null || archived || missingScope}
             onClick={() => {
               setSaveAsName(template ? `${template.name} (copy)` : '');
               setSaveAsShared(false);
@@ -307,6 +321,9 @@ export default function ReportBuilderPage() {
             {enabledCount} of {draft.sections.length} included. Tick a section to include it; reorder with the arrows
             or by dragging.
           </p>
+          {missingScope ? (
+            <p role="alert" className="mb-3 text-xs text-red-700 dark:text-red-300">{contentError}</p>
+          ) : null}
           <SectionList definition={draft} specs={info.sections} onChange={setDraft} />
         </section>
         <section aria-labelledby="document-heading">
@@ -320,13 +337,13 @@ export default function ReportBuilderPage() {
             />
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className={btn} disabled={busy !== null || enabledCount === 0} onClick={preview}>
+            <button type="button" className={btn} disabled={busy !== null || enabledCount === 0 || missingScope} onClick={preview}>
               {busy === 'preview' ? 'Preparing…' : 'Preview PDF'}
             </button>
             <button
               type="button"
               className={btnPrimary}
-              disabled={busy !== null || enabledCount === 0}
+              disabled={busy !== null || enabledCount === 0 || missingScope}
               onClick={() => void generate('pdf')}
             >
               {busy === 'pdf' ? 'Generating…' : 'Download PDF'}
@@ -334,7 +351,7 @@ export default function ReportBuilderPage() {
             <button
               type="button"
               className={btnPrimary}
-              disabled={busy !== null || enabledCount === 0}
+              disabled={busy !== null || enabledCount === 0 || missingScope}
               onClick={() => void generate('odt')}
             >
               {busy === 'odt' ? 'Generating…' : 'Download ODT'}

@@ -18,15 +18,22 @@ pub enum ReportType {
     Vcd,
     /// Traceability & coverage report.
     Coverage,
+    /// Project requirements and published use case specifications.
+    Specification,
 }
 
 impl ReportType {
-    pub const ALL: [ReportType; 2] = [ReportType::Vcd, ReportType::Coverage];
+    pub const ALL: [ReportType; 3] = [
+        ReportType::Vcd,
+        ReportType::Coverage,
+        ReportType::Specification,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
             ReportType::Vcd => "vcd",
             ReportType::Coverage => "coverage",
+            ReportType::Specification => "specification",
         }
     }
 
@@ -34,6 +41,7 @@ impl ReportType {
         match self {
             ReportType::Vcd => "Verification Control Document",
             ReportType::Coverage => "Traceability & Coverage Report",
+            ReportType::Specification => "Specification Report",
         }
     }
 
@@ -44,6 +52,9 @@ impl ReportType {
             }
             ReportType::Coverage => {
                 "Coverage KPIs, coverage by group, uncovered requirements, orphan verifications, suspect links and data quality."
+            }
+            ReportType::Specification => {
+                "Requirements, published use cases, or both, with traceability references."
             }
         }
     }
@@ -57,6 +68,7 @@ impl ReportType {
         match self {
             ReportType::Vcd => "VCD",
             ReportType::Coverage => "TCR",
+            ReportType::Specification => "SPEC",
         }
     }
 }
@@ -216,7 +228,7 @@ impl ReportDefinition {
                     issue: String::new(),
                 },
             ],
-            ReportType::Coverage => Vec::new(),
+            ReportType::Specification | ReportType::Coverage => Vec::new(),
         };
         ReportDefinition {
             report_type,
@@ -297,6 +309,15 @@ impl ReportDefinition {
             }
         }
 
+        if self.report_type == ReportType::Specification
+            && !self.includes_section(super::specification::REQUIREMENTS)
+            && !self.includes_section(super::specification::USE_CASES)
+        {
+            return Err(
+                "Select Requirement specifications, Use case specifications, or both.".into(),
+            );
+        }
+
         let d = &self.document;
         for (field, value, max) in [
             ("doc_id", d.doc_id.as_str(), 80),
@@ -337,6 +358,25 @@ impl ReportDefinition {
     }
 
     /// Enabled sections in document order.
+    pub fn subtitle(&self) -> &'static str {
+        if self.report_type != ReportType::Specification {
+            return self.report_type.description();
+        }
+        match (
+            self.includes_section(super::specification::REQUIREMENTS),
+            self.includes_section(super::specification::USE_CASES),
+        ) {
+            (true, false) => "Requirements only",
+            (false, true) => "Use cases only",
+            (true, true) => "Requirements and use cases",
+            (false, false) => "",
+        }
+    }
+
+    pub fn includes_section(&self, key: &str) -> bool {
+        self.enabled_sections().any(|section| section.key == key)
+    }
+
     pub fn enabled_sections(&self) -> impl Iterator<Item = &SectionConfig> {
         self.sections.iter().filter(|s| s.enabled)
     }

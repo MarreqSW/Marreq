@@ -12,6 +12,7 @@ pub mod model;
 pub mod odt;
 pub mod pdf;
 pub mod sections;
+mod specification;
 
 use serde::{Deserialize, Serialize};
 
@@ -97,7 +98,7 @@ pub fn build_document(data: &data::ReportData, def: &ReportDefinition, date: &st
     Document {
         meta: DocMeta {
             title,
-            subtitle: def.report_type.description().into(),
+            subtitle: def.subtitle().into(),
             project: data.project_name.clone(),
             doc_id: d.doc_id.trim().to_string(),
             issue_label,
@@ -151,7 +152,10 @@ pub fn generate(
     format: ReportFormat,
 ) -> Result<GeneratedReport, ReportError> {
     let def = definition.validated().map_err(ReportError::Invalid)?;
-    let data = data::load(state, project_id)?;
+    let mut data = data::load(state, project_id, def.report_type)?;
+    if def.report_type == definition::ReportType::Specification {
+        data.specification = specification::load(state, project_id, &def, &data)?;
+    }
     let date = today();
     let doc = build_document(&data, &def, &date);
     let bytes = match format {

@@ -684,7 +684,7 @@ Each verification status also has an **outcome**: *Passed*, *Failed*, *In progre
 You see:
 
 - **Coverage**: tiles for requirements without tests, tests without requirements and suspect links, then each list in full, with shortcuts to the Matrix and the graph. The Dashboard's Gaps, Orphans and Suspect cards open these lists.
-- **Report documents**: the VCD and the traceability & coverage report as PDF or ODT ([§9.6](#96-report-documents-vcd-and-coverage-report)).
+- **Report documents**: specification, verification control, and traceability & coverage reports as PDF or ODT ([§9.6](#96-report-documents-vcd-and-coverage-report)).
 - **Exports**:
   - **Requirements (.xlsx)**, **Verifications (.xlsx)**, **Matrix (.xlsx)** and **Matrix links (.xlsx)** ([§6.3](#63-exporting-the-matrix));
   - **Requirements PDF** (the requirement list) and **Report PDF** (the traceability & coverage report with default settings);
@@ -728,8 +728,9 @@ The **Report documents** card on the Reports page produces formatted documents:
 
 - **Verification Control Document (VCD)**: for every requirement, its verification method, the level and stage and evidence recorded on its verifications, the compliance assessment and whether it is closed ([§5.7](#57-verification-control-and-close-out)). It follows ECSS-E-ST-10-02C Annex B.
 - **Traceability & coverage report**: coverage figures, coverage by group, requirements without verification, verifications without requirements, suspect links and data quality. *Report PDF* in the exports list is this report with its default settings.
+- **Specification Report** includes current requirements, published use cases, or both. The selected sections include traceability references for related project entities.
 
-Choose the **report**, a **template** (*Default* or a saved one) and the **format**, then select **Generate**.
+Choose the **report**, a **template** (*Default* or a saved one) and the **format**, then select **Generate**. For a Specification Report, choose **Requirements only**, **Use cases only** or **Requirements and use cases** from **Content**. To keep the scope as a template, choose **Customize…** and save the desired section settings.
 
 - **PDF**: page numbers, a table of contents with page numbers, the matrix on landscape pages, and optionally an archival PDF/A file.
 - **ODT** (OpenDocument, for LibreOffice or Word): the same content, ready to edit. To fill in page numbers in its table of contents, right-click the contents in LibreOffice and choose **Update Index**.

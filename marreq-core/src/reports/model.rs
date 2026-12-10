@@ -153,6 +153,8 @@ pub enum RowKind {
     Normal,
     /// A full-width group label (spans every column).
     Group,
+    /// A full-width detail beneath its associated data row.
+    Detail,
     Total,
 }
 
@@ -188,6 +190,12 @@ impl Table {
         self.rows.push(Row {
             kind: RowKind::Group,
             cells: vec![Cell::text(label)],
+        });
+    }
+    pub fn detail(&mut self, inlines: Vec<Inline>) {
+        self.rows.push(Row {
+            kind: RowKind::Detail,
+            cells: vec![Cell::of(inlines)],
         });
     }
     pub fn total(&mut self, cells: Vec<Cell>) {

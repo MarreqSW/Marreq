@@ -199,14 +199,22 @@ impl Writer {
         let n = t.columns.len();
         for r in &t.rows {
             self.body.push_str("<table:table-row>");
-            if r.kind == RowKind::Group {
-                let label = match r.cells.first() {
+            if matches!(r.kind, RowKind::Group | RowKind::Detail) {
+                let content = match r.cells.first() {
                     Some(Cell::Content { inlines: xs }) => inlines(xs),
                     _ => String::new(),
                 };
+                let (cell_style, content) = if r.kind == RowKind::Group {
+                    (
+                        "Cell_group",
+                        format!("<text:span text:style-name=\"T_group\">{content}</text:span>"),
+                    )
+                } else {
+                    ("Cell_detail", content)
+                };
                 let _ = write!(
                     self.body,
-                    "<table:table-cell table:style-name=\"Cell_group\" table:number-columns-spanned=\"{n}\" office:value-type=\"string\"><text:p text:style-name=\"{para}\"><text:span text:style-name=\"T_group\">{label}</text:span></text:p></table:table-cell>"
+                    "<table:table-cell table:style-name=\"{cell_style}\" table:number-columns-spanned=\"{n}\" office:value-type=\"string\"><text:p text:style-name=\"{para}\">{content}</text:p></table:table-cell>"
                 );
                 for _ in 1..n {
                     self.body.push_str("<table:covered-table-cell/>");
@@ -685,6 +693,7 @@ fn content_xml(doc: &Document) -> String {
 <style:style style:name="Cell_head" style:family="table-cell"><style:table-cell-properties fo:background-color="#0b1d4d" fo:padding="0.08cm" fo:border="none"/></style:style>
 <style:style style:name="Cell_body" style:family="table-cell"><style:table-cell-properties fo:padding="0.08cm" fo:border-left="none" fo:border-right="none" fo:border-top="none" fo:border-bottom="0.5pt solid #e2e8f0"/></style:style>
 <style:style style:name="Cell_total" style:family="table-cell"><style:table-cell-properties fo:padding="0.08cm" fo:border-left="none" fo:border-right="none" fo:border-bottom="none" fo:border-top="1pt solid #94a3b8"/></style:style>
+<style:style style:name="Cell_detail" style:family="table-cell" style:parent-style-name="Cell_body"><style:table-cell-properties fo:background-color="#f8fafc" fo:padding-left="0.35cm"/></style:style>
 <style:style style:name="Cell_group" style:family="table-cell"><style:table-cell-properties fo:background-color="#eef2ff" fo:padding="0.08cm" fo:border="none"/></style:style>
 {styles}
 </office:automatic-styles>

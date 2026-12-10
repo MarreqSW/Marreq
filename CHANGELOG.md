@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Edit and delete discussion comments with revision checks, project moderation, and restricted history (#483).
 
 ### Fixed
+- Show linked verification descriptions in PDF and ODT Verification Control Documents (#488).
 - Include complete Description and Rationale in requirements CSV exports and neutralize formula-like cells (#479).
 - Preserve the Requirements page across browser reloads and fall back to the last available page when results shrink (#477).
 

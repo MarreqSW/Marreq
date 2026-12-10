@@ -225,8 +225,13 @@ fn format_reference(target: &str, note: Option<&str>, suspect: bool) -> String {
     }
 }
 
-fn label_block(title: &str) -> Block {
-    Block::para(vec![Inline::bold(title)])
+fn flow_heading(title: impl Into<String>) -> Block {
+    Block::Heading {
+        level: 3,
+        number: String::new(),
+        text: title.into(),
+        outlined: false,
+    }
 }
 
 fn field(label: &str, value: &str) -> Block {
@@ -303,7 +308,7 @@ pub(super) fn use_cases(ctx: &mut Ctx<'_>) -> Vec<Block> {
             ("Main flow", &doc.main),
         ] {
             if !items.is_empty() {
-                blocks.push(label_block(title));
+                blocks.push(flow_heading(title));
                 blocks.extend(items.iter().map(|item| field(label(&item.id), &item.text)));
             }
         }
@@ -312,10 +317,11 @@ pub(super) fn use_cases(ctx: &mut Ctx<'_>) -> Vec<Block> {
                 BranchKind::Alternative => "Alternative flow",
                 BranchKind::Exception => "Exception flow",
             };
-            blocks.push(field(
-                &format!("{kind} {}", label(&branch.id)),
-                &branch.title,
-            ));
+            blocks.push(flow_heading(format!(
+                "{kind} {}: {}",
+                label(&branch.id),
+                branch.title
+            )));
             blocks.push(field("Branches from", label(&branch.from_step)));
             blocks.extend(
                 branch
@@ -335,7 +341,7 @@ pub(super) fn use_cases(ctx: &mut Ctx<'_>) -> Vec<Block> {
             blocks.push(Block::text(destination));
         }
         if !doc.postconditions.is_empty() {
-            blocks.push(label_block("Postconditions"));
+            blocks.push(flow_heading("Postconditions"));
             blocks.extend(
                 doc.postconditions
                     .iter()

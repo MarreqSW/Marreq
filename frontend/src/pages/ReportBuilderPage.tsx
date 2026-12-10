@@ -164,6 +164,11 @@ export default function ReportBuilderPage() {
       if (!template || !draft) return;
       await updateReportTemplate(pid, template.id, { definition: draft }, token);
       await refreshTemplates();
+      if (scope) {
+        const savedParams = new URLSearchParams(params);
+        savedParams.delete('scope');
+        setParams(savedParams, { replace: true });
+      }
       setNotice(`Saved "${template.name}".`);
     });
 

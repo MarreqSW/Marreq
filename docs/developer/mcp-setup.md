@@ -291,7 +291,7 @@ Comment list tools return visible current comments. Creation retries with the sa
 | `create_requirement` | Create a requirement, including structured parent links; requires a persistent idempotency key in remote mode |
 | `create_verification` | Create a project-scoped verification with persistent idempotency |
 | `update_verification` | Update a project-scoped verification (status changes retain reviewer rules) |
-| `patch_requirement` | Update a requirement (creates new version). Changing `status_id` requires project reviewer rules on the API |
+| `patch_requirement` | Create the next Draft version. Pass `expected_version_id` and `expected_approval_state` from the last read to reject stale edits. Changing `status_id` requires project reviewer permission |
 | `set_approval` | Set requirement version approval to `reviewed` or `approved` |
 | `create_baseline` | Create a new baseline snapshot |
 | `create_requirement_comment` | Add a comment on a requirement (`@username` mentions notify project members) |

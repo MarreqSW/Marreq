@@ -70,6 +70,17 @@ async function main() {
     await open(`${PROJECT}/requirements`, /Requirements found/);
     await shot('requirements-list');
 
+    await page.getByRole('button', { name: 'Edit mode', exact: true }).click();
+    const draftTitles = page.getByRole('textbox', { name: /^Title for / });
+    await draftTitles.nth(0).fill('Solar array output at end of life');
+    await draftTitles.nth(1).fill('Battery reserve for eclipse operations');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Review requirement changes' }).waitFor();
+    await shot('requirements-save-summary');
+    await page.keyboard.press('Escape');
+    page.once('dialog', (confirmation) => confirmation.accept());
+    await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
+
     await open(`${PROJECT}/requirements/1`, 'Requirement statement');
     await shot('requirement-detail');
 

@@ -583,20 +583,33 @@ href="#92-exporting-requirements-to-excel">§9.2</a>).</li>
 no longer available, the view opens the last available page.</p>
 <p>In the <strong>Table</strong> view:</p>
 <ul>
-<li>Open a requirement with the <strong>View</strong> (eye) icon in the
-Actions column; <strong>Edit</strong> and <strong>Duplicate</strong> are
-next to it. Editing an approved requirement first asks for confirmation,
-because it creates a new Draft version.</li>
-<li><strong>Inline editing</strong>: click a Title, Category, Status,
-Verification or Author cell to change it in place. The change is saved
-straight away as a new version. Only project reviewers can change the
-status (<a href="#111-project-reviewers-workflow-gates">§11.1</a>). Esc
-or a click outside closes the editor.</li>
+<li>Browse, sort, filter and open details with <strong>View</strong> in
+the Actions column. Users with editing permission can select
+<strong>Edit mode</strong> to change the Title, Category or Verification
+methods of Draft requirements. Project reviewers can also change Status
+(<a href="#111-project-reviewers-workflow-gates">§11.1</a>).</li>
+<li>Changes stay in the table until you select <strong>Save
+changes</strong>, review the old and proposed values, and select
+<strong>Confirm save</strong>. The <strong>Unsaved</strong> marker
+identifies changed rows and fields. Filters, sorting, pagination, saved
+views and column changes keep pending edits available. <strong>Discard
+changes</strong> restores the persisted values. Leaving the page prompts
+you when you have unsaved edits.</li>
+<li>Each successful save creates a new Draft version. If some
+requirements fail to save, the table identifies the failures and keeps
+those edits for retry or discard. When a version or approval state has
+changed, open the current requirement to compare it before discarding
+and editing again.</li>
+<li>Open Reviewed or Approved requirements in the detail editor to
+create a new Draft version. The earlier version and its approval remain
+in history.</li>
 </ul>
 <p>In the <strong>List</strong> view, select a card's title to open the
 requirement; its menu has <strong>Duplicate</strong>.</p>
 <p><img src="../screenshots/requirements-list.png"
 alt="Requirements list" /></p>
+<p><img src="../screenshots/requirements-save-summary.png"
+alt="Review staged requirement changes before confirming the save" /></p>
 <h3 id="42-requirement-detail-page">4.2 Requirement Detail Page</h3>
 <ul>
 <li>URL:

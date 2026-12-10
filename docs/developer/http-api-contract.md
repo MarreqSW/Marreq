@@ -32,6 +32,15 @@ State-changing requests are protected by the existing CSRF fairing:
 
 For **`POST /api/auth/login`** and **`POST /api/auth/logout`**, if the browser sends an **`Origin` or `Referer`** that is on the CSRF allowlist (same host as your SPA, e.g. `http://127.0.0.1:8080` in Docker), the request is accepted **even when** `X-CSRF-Token` and the `csrf` cookie disagree (split-stack / proxy edge cases). Other mutating `/api/*` routes still require a matching `X-CSRF-Token` + `csrf` cookie (or Bearer auth). Sending the header from `GET /api/auth/csrf` remains recommended.
 
+## Requirement edits and concurrency
+
+Clients can supply `expected_version_id` and `expected_approval_state` to the requirement PATCH routes. Send the values observed when editing began. The API takes a lock on the requirement and its current version before checking these preconditions and creating the next Draft version. HTTP 409 means the version or approval state changed. Present the current requirement for comparison before applying edits again. Clients that omit the version use the server's snapshot at the start of the request.
+
+The Requirements Table sends one project-scoped PATCH per modified Draft, setting `expected_approval_state` to `draft`. It keeps each requirement's original version and pending fields across changes to the table view. Successful responses include the new `requirement` snapshot. The table removes those edits from its queue and retains failures. The same REST route enforces edit permissions for session and MCP clients, and only project reviewers can submit changes to `status_id`.
+
+The application routes Reviewed and Approved requirements to the detail editor. Both editors use the requirement version service, which preserves the previous version and its approval, carries forward unchanged metadata, and marks linked verification and use case coverage suspect. Baseline snapshots remain fixed.
+
+
 ## Authentication (session JSON)
 
 | Method | Path | Description |

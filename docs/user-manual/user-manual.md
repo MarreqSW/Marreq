@@ -251,12 +251,16 @@ Table and List keep the selected page in the URL (for example, `?page=3`), so yo
 
 In the **Table** view:
 
-- Open a requirement with the **View** (eye) icon in the Actions column; **Edit** and **Duplicate** are next to it. Editing an approved requirement first asks for confirmation, because it creates a new Draft version.
-- **Inline editing**: click a Title, Category, Status, Verification or Author cell to change it in place. The change is saved straight away as a new version. Only project reviewers can change the status ([§11.1](#111-project-reviewers-workflow-gates)). Esc or a click outside closes the editor.
+- Browse, sort, filter and open details with **View** in the Actions column. Users with editing permission can select **Edit mode** to change the Title, Category or Verification methods of Draft requirements. Project reviewers can also change Status ([§11.1](#111-project-reviewers-workflow-gates)).
+- Changes stay in the table until you select **Save changes**, review the old and proposed values, and select **Confirm save**. The **Unsaved** marker identifies changed rows and fields. Filters, sorting, pagination, saved views and column changes keep pending edits available. **Discard changes** restores the persisted values. Leaving the page prompts you when you have unsaved edits.
+- Each successful save creates a new Draft version. If some requirements fail to save, the table identifies the failures and keeps those edits for retry or discard. When a version or approval state has changed, open the current requirement to compare it before discarding and editing again.
+- Open Reviewed or Approved requirements in the detail editor to create a new Draft version. The earlier version and its approval remain in history.
 
 In the **List** view, select a card's title to open the requirement; its menu has **Duplicate**.
 
 ![Requirements list](screenshots/requirements-list.png)
+
+![Review staged requirement changes before confirming the save](screenshots/requirements-save-summary.png)
 
 ### 4.2 Requirement Detail Page
 

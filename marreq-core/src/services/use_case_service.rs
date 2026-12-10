@@ -494,18 +494,9 @@ impl<'a> UseCaseService<'a> {
         version_id: Option<i32>,
         element_id: Option<String>,
         body: &str,
+        mcp_idempotency_identity: Option<String>,
     ) -> UseCaseResult<UseCaseComment> {
-        let body = body.trim();
-        if body.is_empty() {
-            return Err(UseCaseError::BadRequest(
-                "comment body must not be empty".into(),
-            ));
-        }
-        if body.chars().count() > 10_000 {
-            return Err(UseCaseError::BadRequest(
-                "comment body must be at most 10000 characters".into(),
-            ));
-        }
+        let body = crate::repository::discussions::DiscussionKind::UseCase.validate_body(body)?;
         if let Some(vid) = version_id {
             let version = self.get_version(use_case, vid)?;
             if crate::config::lock_approved_version_comments()
@@ -549,19 +540,19 @@ impl<'a> UseCaseService<'a> {
                 element_id,
                 author_id: actor.id,
                 body: body.to_string(),
+                mcp_idempotency_identity,
             })?;
 
         let mentioned_ids = super::CommentService::new(self.state)
             .mentioned_members(use_case.project_id, &comment.body);
         let ns = super::NotificationService::new(self.state);
-        let mentioned =
-            ns.notify_use_case_mentioned(actor, use_case, &comment.body, &mentioned_ids);
+        let mentioned = ns.notify_use_case_mentioned(actor, use_case, &mentioned_ids);
         let recipients: Vec<i32> = use_case
             .created_by
             .into_iter()
             .chain(current.and_then(|v| v.created_by))
             .collect();
-        ns.notify_use_case_comment(actor, use_case, &comment.body, &recipients, &mentioned);
+        ns.notify_use_case_comment(actor, use_case, &recipients, &mentioned);
         Ok(comment)
     }
 

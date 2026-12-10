@@ -1,0 +1,150 @@
+/api/projects/{project_id}/requirements/{parent_id}/comments/{comment_id}:
+  patch:
+    operationId: comments_edit_requirement
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: ['requirements:write']
+    x-marreq-csrf: session-csrf
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: parent_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: comment_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: X-CSRF-Token, in: header, required: false, schema: {type: string}, description: Required for session mutations.}
+    description: Edit an author-owned comment in an unlocked discussion. An unchanged effective body keeps its revision.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: ../schemas/discussion-comments.yaml#/EditCommentRequest}
+    responses:
+      '200':
+        description: The current body and revision after editing.
+        content: {application/json: {schema: {$ref: ../schemas/discussion-comments.yaml#/CommentMutation}}}
+      '400': {$ref: ../components/responses.yaml#/ApiError}
+      '401': {description: Authentication required.}
+      '403': {description: Permission denied or context is read-only.}
+      '404': {description: The comment or its parent was not found.}
+      '409': {$ref: ../components/responses.yaml#/ApiError}
+      '422': {description: Invalid request parameters or JSON body.}
+      '500': {$ref: ../components/responses.yaml#/ApiError}
+  delete:
+    operationId: comments_delete_requirement
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: ['requirements:write']
+    x-marreq-csrf: session-csrf
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: parent_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: comment_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: expected_revision, in: query, required: true, schema: {type: integer, minimum: 1}}
+      - {name: X-CSRF-Token, in: header, required: false, schema: {type: string}, description: Required for session mutations.}
+    description: Logically delete an author-owned comment or act with project comment-moderation permission. Repeated deletion returns 409.
+    responses:
+      '204': {description: Comment deleted.}
+      '400': {$ref: ../components/responses.yaml#/ApiError}
+      '401': {description: Authentication required.}
+      '403': {description: Permission denied or context is read-only.}
+      '404': {description: The comment or its parent was not found.}
+      '409': {$ref: ../components/responses.yaml#/ApiError}
+      '422': {description: Invalid request parameters or JSON body.}
+      '500': {$ref: ../components/responses.yaml#/ApiError}
+/api/projects/{project_id}/requirements/{parent_id}/comments/{comment_id}/history:
+  get:
+    operationId: comments_history_requirement
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: ['requirements:read']
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: parent_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: comment_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+    description: Read the append-only comment history, including deleted content. Requires project comment-history permission and current project access. The deletion revision has a null body.
+    responses:
+      '200':
+        description: Revisions in ascending order.
+        content: {application/json: {schema: {type: array, items: {$ref: ../schemas/discussion-comments.yaml#/CommentRevision}}}}
+      '400': {$ref: ../components/responses.yaml#/ApiError}
+      '401': {description: Authentication required.}
+      '403': {description: Permission denied or context is read-only.}
+      '404': {description: The comment or its parent was not found.}
+      '422': {description: Invalid request parameters or JSON body.}
+      '500': {$ref: ../components/responses.yaml#/ApiError}
+/api/projects/{project_id}/use-cases/{parent_id}/comments/{comment_id}:
+  patch:
+    operationId: comments_edit_use_case
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: ['use_cases:write']
+    x-marreq-csrf: session-csrf
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: parent_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: comment_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: X-CSRF-Token, in: header, required: false, schema: {type: string}, description: Required for session mutations.}
+    description: Edit an author-owned comment in an unlocked discussion. An unchanged effective body keeps its revision.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: ../schemas/discussion-comments.yaml#/EditCommentRequest}
+    responses:
+      '200':
+        description: The current body and revision after editing.
+        content: {application/json: {schema: {$ref: ../schemas/discussion-comments.yaml#/CommentMutation}}}
+      '400': {$ref: ../components/responses.yaml#/ApiError}
+      '401': {description: Authentication required.}
+      '403': {description: Permission denied or context is read-only.}
+      '404': {description: The comment or its parent was not found.}
+      '409': {$ref: ../components/responses.yaml#/ApiError}
+      '422': {description: Invalid request parameters or JSON body.}
+      '500': {$ref: ../components/responses.yaml#/ApiError}
+  delete:
+    operationId: comments_delete_use_case
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: ['use_cases:write']
+    x-marreq-csrf: session-csrf
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: parent_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: comment_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: expected_revision, in: query, required: true, schema: {type: integer, minimum: 1}}
+      - {name: X-CSRF-Token, in: header, required: false, schema: {type: string}, description: Required for session mutations.}
+    description: Logically delete an author-owned comment or act with project comment-moderation permission. Repeated deletion returns 409.
+    responses:
+      '204': {description: Comment deleted.}
+      '400': {$ref: ../components/responses.yaml#/ApiError}
+      '401': {description: Authentication required.}
+      '403': {description: Permission denied or context is read-only.}
+      '404': {description: The comment or its parent was not found.}
+      '409': {$ref: ../components/responses.yaml#/ApiError}
+      '422': {description: Invalid request parameters or JSON body.}
+      '500': {$ref: ../components/responses.yaml#/ApiError}
+/api/projects/{project_id}/use-cases/{parent_id}/comments/{comment_id}/history:
+  get:
+    operationId: comments_history_use_case
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: ['use_cases:read']
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: parent_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: comment_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+    description: Read the append-only comment history, including deleted content. Requires project comment-history permission and current project access. The deletion revision has a null body.
+    responses:
+      '200':
+        description: Revisions in ascending order.
+        content: {application/json: {schema: {type: array, items: {$ref: ../schemas/discussion-comments.yaml#/CommentRevision}}}}
+      '400': {$ref: ../components/responses.yaml#/ApiError}
+      '401': {description: Authentication required.}
+      '403': {description: Permission denied or context is read-only.}
+      '404': {description: The comment or its parent was not found.}
+      '422': {description: Invalid request parameters or JSON body.}
+      '500': {$ref: ../components/responses.yaml#/ApiError}

@@ -140,10 +140,14 @@ export interface components {
             author_id: number;
             author_name: string;
             body: string;
+            can_delete?: boolean;
+            can_edit?: boolean;
             created_at: string;
             element_id: string | null;
             element_label: string | null;
             id: number;
+            revision?: number;
+            updated_at?: string | null;
             use_case_id: number;
             use_case_version_id: number | null;
         } & {

@@ -4,7 +4,7 @@ import { verificationPercent, verificationBadge } from '../presenters/requiremen
 import { initDiffModal } from '../modules/diffModal.js';
 import { showRequirementDiff } from '../modules/requirementDiffModal.js';
 import { showNotification } from '../modules/notifications.js';
-import { postJson, jsonFetch } from '../core/net.js';
+import { postJson, patchJson, deleteJson, jsonFetch } from '../core/net.js';
 
 function parseCanonicalData() {
   const script = document.getElementById('requirement-detail-data');
@@ -194,6 +194,130 @@ function renderAttachments(root, attachments = []) {
   container.appendChild(ul);
 }
 
+function bindCommentActions(li, author, body, c, canonical, onDeleted) {
+  function renderBody() {
+    author.textContent = `${c.author_name ?? 'Unknown'} · ${c.created_at ?? ''}`;
+    if (c.updated_at) author.textContent += ` · Edited ${new Date(c.updated_at).toLocaleString()}`;
+    body.textContent = c.body ?? '';
+  }
+  renderBody();
+
+  const token = document.querySelector('meta[name="csrf-token"]')?.content ?? canonical.csrf_token;
+  const projectId = canonical.project_id;
+  if (!token || !projectId || !canonical.requirement?.id || !c.revision || (!c.can_edit && !c.can_delete)) return;
+  const listUrl = `/api/projects/${projectId}/requirements/${canonical.requirement.id}/comments`;
+  const url = `${listUrl}/${c.id}`;
+  const headers = { 'X-CSRF-Token': token };
+  const makeButton = (text, className = 'btn btn-sm btn-outline-secondary') => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.textContent = text;
+    return button;
+  };
+
+  const menu = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'Comment actions';
+  menu.append(summary);
+  const edit = makeButton('Edit');
+  const remove = makeButton('Delete', 'btn btn-sm btn-outline-danger');
+  if (c.can_edit) menu.append(edit);
+  if (c.can_delete) menu.append(remove);
+
+  const editor = document.createElement('div');
+  editor.hidden = true;
+  const textarea = document.createElement('textarea');
+  textarea.className = 'form-control';
+  textarea.setAttribute('aria-label', 'Edit comment');
+  const save = makeButton('Save', 'btn btn-sm btn-primary');
+  const cancel = makeButton('Cancel');
+  editor.append(textarea, save, cancel);
+
+  const error = document.createElement('p');
+  error.className = 'text-danger mb-0';
+  error.setAttribute('role', 'alert');
+  const reload = makeButton('Load latest comment');
+  reload.hidden = true;
+  li.append(menu, editor, error, reload);
+  let busy = false;
+  let removed = false;
+
+  function setDisabled() {
+    edit.disabled = busy || !c.can_edit || !reload.hidden;
+    remove.disabled = busy || !c.can_delete || !reload.hidden;
+    save.disabled = busy || !c.can_edit || !reload.hidden;
+    cancel.disabled = busy;
+    reload.disabled = busy;
+    textarea.disabled = busy;
+  }
+
+  async function submit(work) {
+    if (busy) return;
+    busy = true;
+    setDisabled();
+    error.textContent = '';
+    try {
+      await work();
+    } catch (e) {
+      if (e.response?.status === 409) reload.hidden = false;
+      error.textContent = e.message;
+    } finally {
+      busy = false;
+      setDisabled();
+    }
+  }
+
+  edit.addEventListener('click', () => {
+    textarea.value = c.body;
+    editor.hidden = false;
+    menu.open = false;
+    menu.hidden = true;
+    textarea.focus();
+  });
+  cancel.addEventListener('click', () => {
+    if (removed) {
+      onDeleted();
+      return;
+    }
+    editor.hidden = true;
+    menu.hidden = false;
+    summary.focus();
+  });
+  save.addEventListener('click', () => {
+    if (!textarea.value.trim()) return;
+    void submit(async () => {
+      Object.assign(c, await patchJson(url, { expected_revision: c.revision, body: textarea.value }, { headers }));
+      renderBody();
+      editor.hidden = true;
+      menu.hidden = false;
+      summary.focus();
+    });
+  });
+  remove.addEventListener('click', () => {
+    if (busy || !window.confirm('Delete this comment?')) return;
+    void submit(async () => {
+      await deleteJson(`${url}?expected_revision=${c.revision}`, { headers });
+      onDeleted();
+    });
+  });
+  reload.addEventListener('click', () => void submit(async () => {
+    const latest = (await jsonFetch(listUrl)).find((candidate) => candidate.id === c.id);
+    reload.hidden = true;
+    if (latest) {
+      Object.assign(c, latest);
+      renderBody();
+    } else if (editor.hidden) {
+      onDeleted();
+    } else {
+      removed = true;
+      c.can_edit = false;
+      body.textContent = '';
+      error.textContent = 'This comment is no longer available. You can copy your draft below.';
+    }
+  }));
+}
+
 function renderComments(root, view, canonical) {
   const listSlot = getSlot(root, 'comments-list');
   const lockedSlot = getSlot(root, 'comments-locked');
@@ -212,11 +336,15 @@ function renderComments(root, view, canonical) {
       li.className = 'py-2 border-bottom border-light border-opacity-50';
       const author = document.createElement('div');
       author.className = 'small fw-medium';
-      author.textContent = `${c.author_name ?? 'Unknown'} · ${c.created_at ?? ''}`;
       const body = document.createElement('div');
       body.className = 'text-break';
-      body.textContent = c.body ?? '';
       li.append(author, body);
+      bindCommentActions(li, author, body, c, canonical, () => {
+        li.remove();
+        if (!ul.children.length) {
+          listSlot.textContent = 'No comments yet.';
+        }
+      });
       ul.appendChild(li);
     });
     listSlot.appendChild(ul);

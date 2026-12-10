@@ -3,6 +3,7 @@
 
 // This is just for testing purposes
 
+use super::discussions::*;
 use super::*;
 use crate::models::{
     CustomFieldDefinition, CustomFieldDefinitionPayload, EmailToken, Group, GroupMember,
@@ -50,6 +51,7 @@ pub struct DieselRepoMock {
     pub custom_field_values: Vec<(i32, i32, Option<String>)>,
     pub next_custom_field_id: i32,
     pub requirement_comments: Vec<RequirementComment>,
+    pub discussion_revisions: HashMap<(DiscussionKind, i32), Vec<CommentRevision>>,
     pub next_comment_id: i32,
     pub requirement_version_links: Vec<RequirementVersionLink>,
     pub next_link_id: i32,
@@ -139,6 +141,7 @@ impl Default for DieselRepoMock {
             custom_field_values: Vec::new(),
             next_custom_field_id: 1,
             requirement_comments: Vec::new(),
+            discussion_revisions: HashMap::new(),
             next_comment_id: 1,
             requirement_version_links: Vec::new(),
             next_link_id: 1,
@@ -552,6 +555,7 @@ impl DieselRepoMock {
             custom_field_values: Vec::new(),
             next_custom_field_id: 1,
             requirement_comments: Vec::new(),
+            discussion_revisions: HashMap::new(),
             next_comment_id: 1,
             requirement_version_links: Vec::new(),
             next_link_id: 1,
@@ -625,6 +629,7 @@ impl DieselRepoMock {
             custom_field_values: Vec::new(),
             next_custom_field_id: 1,
             requirement_comments: Vec::new(),
+            discussion_revisions: HashMap::new(),
             next_comment_id: 1,
             requirement_version_links: Vec::new(),
             next_link_id: 1,
@@ -3440,6 +3445,201 @@ fn log_matches(l: &Log, query: &crate::repository::LogListQuery) -> bool {
         && query.until.map(|t| l.created_at <= t).unwrap_or(true)
 }
 
+impl DieselRepoMock {
+    fn discussion_comment(
+        &self,
+        target: DiscussionTarget,
+    ) -> Result<(i32, usize, CommentRevision), RepoError> {
+        let project_id = match target.kind {
+            DiscussionKind::Requirement => self.get_requirement_by_id(target.parent_id)?.project_id,
+            DiscussionKind::UseCase => self.get_use_case(target.parent_id)?.project_id,
+        };
+        if project_id != target.project_id {
+            return Err(RepoError::NotFound);
+        }
+        macro_rules! find {
+            ($comments:ident, $parent_id:ident, $version_id:ident, $element:expr) => {{
+                let (index, comment) = self
+                    .$comments
+                    .iter()
+                    .enumerate()
+                    .find(|(_, c)| c.id == target.comment_id && c.$parent_id == target.parent_id)
+                    .ok_or(RepoError::NotFound)?;
+                let latest = self
+                    .discussion_revisions
+                    .get(&(target.kind, target.comment_id))
+                    .and_then(|history| history.last())
+                    .cloned()
+                    .unwrap_or_else(|| CommentRevision {
+                        revision: comment.revision.unwrap_or(1),
+                        body: Some(comment.body.clone()),
+                        actor_id: comment.author_id,
+                        recorded_at: comment.created_at,
+                        version_id: comment.$version_id,
+                        element_id: $element(comment),
+                        operation: "created".into(),
+                    });
+                Ok((comment.author_id, index, latest))
+            }};
+        }
+        match target.kind {
+            DiscussionKind::Requirement => find!(
+                requirement_comments,
+                requirement_id,
+                requirement_version_id,
+                |_: &RequirementComment| None
+            ),
+            DiscussionKind::UseCase => find!(
+                use_case_comments,
+                use_case_id,
+                use_case_version_id,
+                |c: &UseCaseComment| c.element_id.clone()
+            ),
+        }
+    }
+}
+
+impl DiscussionRepository for DieselRepoMock {
+    fn mutate_comment(
+        &mut self,
+        actor: &DiscussionActor,
+        target: DiscussionTarget,
+        expected_revision: i32,
+        change: CommentChange<'_>,
+    ) -> Result<(CommentMutation, Vec<NewNotification>), RepoError> {
+        use crate::permissions::{Permission, has_permission};
+
+        let user = self.get_user_by_id(actor.user_id)?;
+        if self.project_is_archived(target.project_id)? {
+            return Err(RepoError::Archived);
+        }
+        if !has_permission(self, &user, target.project_id, Permission::EditRequirements) {
+            return Err(RepoError::Unauthorized);
+        }
+        let (author, index, current) = self.discussion_comment(target)?;
+        let deleting = matches!(change, CommentChange::Delete);
+        if author != actor.user_id
+            && !(deleting
+                && has_permission(self, &user, target.project_id, Permission::ModerateComments))
+        {
+            return Err(RepoError::Unauthorized);
+        }
+        if let Some(id) = current.version_id {
+            let approval = match target.kind {
+                DiscussionKind::Requirement => {
+                    let version = self.get_requirement_version_by_id(id)?;
+                    if version.requirement_id != target.parent_id {
+                        return Err(RepoError::NotFound);
+                    }
+                    version.approval_state
+                }
+                DiscussionKind::UseCase => {
+                    let version = self.get_use_case_version(id)?;
+                    if version.use_case_id != target.parent_id {
+                        return Err(RepoError::NotFound);
+                    }
+                    version.approval_state
+                }
+            };
+            if crate::config::lock_approved_version_comments()
+                && approval.eq_ignore_ascii_case("approved")
+            {
+                return Err(RepoError::Unauthorized);
+            }
+        }
+        check_revision(current.revision, current.body.is_none(), expected_revision)?;
+        let body = match change {
+            CommentChange::Edit(body) => target.kind.validate_body(body)?,
+            CommentChange::Delete => "",
+        };
+
+        if current.body.as_deref() == Some(body) && !deleting {
+            return Ok((
+                CommentMutation {
+                    revision: current.revision,
+                    body: body.into(),
+                    updated_at: (current.revision > 1).then_some(current.recorded_at),
+                },
+                Vec::new(),
+            ));
+        }
+
+        self.insert_log(&mutation_log(
+            actor,
+            target,
+            current.revision,
+            current.version_id,
+            current.element_id.as_deref(),
+            deleting,
+        ))?;
+        let now = chrono::Utc::now().naive_utc();
+        let next = CommentRevision {
+            revision: current.revision + 1,
+            body: (!deleting).then(|| body.to_owned()),
+            actor_id: actor.user_id,
+            recorded_at: now,
+            version_id: current.version_id,
+            element_id: current.element_id.clone(),
+            operation: if deleting { "deleted" } else { "edited" }.into(),
+        };
+        let history = self
+            .discussion_revisions
+            .entry((target.kind, target.comment_id))
+            .or_insert_with(|| vec![current]);
+        let revision = next.revision;
+        history.push(next);
+        macro_rules! update {
+            ($comment:expr) => {{
+                let comment = $comment;
+                comment.revision = Some(revision);
+                comment.body = body.to_owned();
+                if deleting {
+                    comment.deleted_at = Some(now);
+                } else {
+                    comment.updated_at = Some(now);
+                }
+                comment.updated_at
+            }};
+        }
+        let updated_at = match target.kind {
+            DiscussionKind::Requirement => update!(&mut self.requirement_comments[index]),
+            DiscussionKind::UseCase => update!(&mut self.use_case_comments[index]),
+        };
+        Ok((
+            CommentMutation {
+                revision,
+                body: body.to_owned(),
+                updated_at,
+            },
+            Vec::new(),
+        ))
+    }
+
+    fn comment_history(
+        &self,
+        actor: &DiscussionActor,
+        target: DiscussionTarget,
+    ) -> Result<Vec<CommentRevision>, RepoError> {
+        use crate::permissions::{Permission, has_permission};
+
+        let user = self.get_user_by_id(actor.user_id)?;
+        if !has_permission(
+            self,
+            &user,
+            target.project_id,
+            Permission::ViewCommentHistory,
+        ) {
+            return Err(RepoError::Unauthorized);
+        }
+        let (_, _, current) = self.discussion_comment(target)?;
+        Ok(self
+            .discussion_revisions
+            .get(&(target.kind, target.comment_id))
+            .cloned()
+            .unwrap_or_else(|| vec![current]))
+    }
+}
+
 impl RequirementCommentsRepository for DieselRepoMock {
     fn insert_requirement_comment(
         &mut self,
@@ -3457,6 +3657,9 @@ impl RequirementCommentsRepository for DieselRepoMock {
             author_id: new.author_id,
             body: new.body.clone(),
             created_at: epoch(),
+            revision: None,
+            updated_at: None,
+            deleted_at: None,
         };
         self.requirement_comments.push(comment.clone());
         Ok(comment)
@@ -3472,6 +3675,7 @@ impl RequirementCommentsRepository for DieselRepoMock {
             .iter()
             .filter(|c| {
                 c.requirement_id == requirement_id
+                    && c.deleted_at.is_none()
                     && match version_id {
                         Some(vid) => {
                             c.requirement_version_id.is_none()
@@ -4540,7 +4744,7 @@ impl UseCasesRepository for DieselRepoMock {
         Ok(self
             .use_case_comments
             .iter()
-            .filter(|c| c.use_case_id == use_case_id)
+            .filter(|c| c.use_case_id == use_case_id && c.deleted_at.is_none())
             .filter(|c| version_id.is_none_or(|v| c.use_case_version_id.is_none_or(|cv| cv == v)))
             .filter(|c| element_id.is_none_or(|e| c.element_id.as_deref() == Some(e)))
             .cloned()
@@ -4561,6 +4765,9 @@ impl UseCasesRepository for DieselRepoMock {
             author_id: new.author_id,
             body: new.body.clone(),
             created_at: chrono::Utc::now().naive_utc(),
+            revision: None,
+            updated_at: None,
+            deleted_at: None,
         };
         self.use_case_comments.push(comment.clone());
         Ok(comment)

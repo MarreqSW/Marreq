@@ -96,7 +96,7 @@ impl From<RepoError> for ApiError {
             RepoError::Pool(err) => ApiError::Internal(format!("connection pool error: {}", err)),
             RepoError::BadInput(msg) => ApiError::BadRequest(msg),
             RepoError::Unauthorized => ApiError::Forbidden("operation not permitted".into()),
-            RepoError::Duplicate(msg) => ApiError::Conflict(msg),
+            RepoError::Duplicate(msg) | RepoError::Conflict(msg) => ApiError::Conflict(msg),
             RepoError::CrossProjectViolation(msg) => ApiError::UnprocessableEntity(msg),
             RepoError::Archived => {
                 ApiError::Forbidden(crate::repository::errors::ARCHIVED_MESSAGE.into())

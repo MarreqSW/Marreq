@@ -423,6 +423,7 @@ impl ProjectsRepository for DieselRepo {
                 "DELETE FROM requirement_status WHERE project_id = $1",
                 "DELETE FROM verification_status WHERE project_id = $1",
                 "DELETE FROM verification_methods WHERE project_id = $1",
+                "DELETE FROM discussion_comment_revisions WHERE project_id = $1",
                 // Members, reviewers, tokens, notifications cascade; logs keep their rows.
                 "DELETE FROM projects WHERE id = $1",
             ];

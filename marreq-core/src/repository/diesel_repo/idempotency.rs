@@ -46,7 +46,10 @@ fn recover_response(
             "SELECT to_jsonb(b) - 'mcp_idempotency_identity' AS response_json FROM baselines b WHERE mcp_idempotency_identity=$1"
         }
         "create_requirement_comment" => {
-            "SELECT jsonb_build_object('id',c.id,'requirement_id',c.requirement_id,'requirement_version_id',c.requirement_version_id,'author_id',c.author_id,'author_name',COALESCE(u.name,'User#' || c.author_id::text),'body',c.body,'created_at',c.created_at) AS response_json FROM requirement_comments c LEFT JOIN users u ON u.id=c.author_id WHERE c.mcp_idempotency_identity=$1"
+            "SELECT jsonb_build_object('id',id) AS response_json FROM requirement_comments WHERE mcp_idempotency_identity=$1"
+        }
+        "create_use_case_comment" => {
+            "SELECT jsonb_build_object('id',id) AS response_json FROM use_case_comments WHERE mcp_idempotency_identity=$1"
         }
         _ => return Ok(None),
     };
@@ -93,6 +96,12 @@ fn claim_on_connection(
     if stored.request_hash != hash {
         Ok(IdempotencyClaim::PayloadConflict)
     } else if let Some(response) = stored.response_json {
+        let response = match op {
+            "create_requirement_comment" | "create_use_case_comment" => {
+                serde_json::json!({"id": response["id"]})
+            }
+            _ => response,
+        };
         Ok(IdempotencyClaim::Replay(response))
     } else if let Some(response) = recover_response(conn, op, &operation_identity)? {
         diesel::sql_query("UPDATE mcp_idempotency SET response_json=$6 WHERE user_id=$1 AND principal_key=$2 AND target_key=$3 AND operation=$4 AND idempotency_key=$5")

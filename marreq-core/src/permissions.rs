@@ -26,6 +26,8 @@ pub enum Permission {
     ManageCustomFields,
     ManageProjectConfiguration,
     ManageProjectMembers,
+    ModerateComments,
+    ViewCommentHistory,
 }
 
 /// Role id as stored in `project_members.role`. 1 = Admin, 2 = Reviewer, 3 = Author, 4 = Viewer.
@@ -56,6 +58,8 @@ fn permissions_for_role(role: i32) -> BTreeSet<Permission> {
             ManageCustomFields,
             ManageProjectConfiguration,
             ManageProjectMembers,
+            ModerateComments,
+            ViewCommentHistory,
         ]
         .into_iter()
         .collect(),
@@ -146,6 +150,22 @@ where
     !matches!(repo.project_is_archived(project_id), Ok(false))
 }
 
+pub(crate) fn permission_requires_active_project(permission: Permission) -> bool {
+    !matches!(
+        permission,
+        Permission::ViewRequirements | Permission::ViewCommentHistory
+    )
+}
+
+/// Apply the same role policy to either repository memberships or locked rows.
+pub(crate) fn project_role_allows(
+    is_admin: bool,
+    role: Option<i32>,
+    permission: Permission,
+) -> bool {
+    is_admin || role.is_some_and(|role| permissions_for_role(role).contains(&permission))
+}
+
 /// Returns true only if the user has the given permission in the project. Fail-closed.
 ///
 /// In an archived project every permission except `ViewRequirements` is
@@ -154,7 +174,7 @@ pub fn has_permission<R>(repo: &R, user: &User, project_id: i32, permission: Per
 where
     R: ProjectMembersRepository,
 {
-    if permission != Permission::ViewRequirements && project_is_archived(repo, project_id) {
+    if permission_requires_active_project(permission) && project_is_archived(repo, project_id) {
         return false;
     }
     if user.is_admin {
@@ -168,7 +188,7 @@ where
         Some(m) => m,
         None => return false,
     };
-    permissions_for_role(membership.role).contains(&permission)
+    project_role_allows(false, Some(membership.role), permission)
 }
 
 // ── Group-level permissions ─────────────────────────────────────
@@ -265,7 +285,9 @@ mod tests {
         assert!(perms.contains(&Permission::ManageCustomFields));
         assert!(perms.contains(&Permission::ManageProjectConfiguration));
         assert!(perms.contains(&Permission::ManageProjectMembers));
-        assert_eq!(perms.len(), 6);
+        assert!(perms.contains(&Permission::ModerateComments));
+        assert!(perms.contains(&Permission::ViewCommentHistory));
+        assert_eq!(perms.len(), 8);
     }
 
     #[test]
@@ -299,6 +321,22 @@ mod tests {
         assert!(!perms.contains(&Permission::ManageCustomFields));
         assert!(!perms.contains(&Permission::ManageProjectConfiguration));
         assert!(!perms.contains(&Permission::ManageProjectMembers));
+    }
+
+    #[test]
+    fn comment_moderation_and_history_require_admin_privileges() {
+        for role in [ROLE_REVIEWER, ROLE_AUTHOR, ROLE_VIEWER] {
+            assert!(!project_role_allows(
+                false,
+                Some(role),
+                Permission::ModerateComments
+            ));
+            assert!(!project_role_allows(
+                false,
+                Some(role),
+                Permission::ViewCommentHistory
+            ));
+        }
     }
 
     #[test]

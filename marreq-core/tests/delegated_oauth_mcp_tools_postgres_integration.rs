@@ -19,6 +19,9 @@ use rocket::http::{ContentType, Header, Status};
 use rocket::local::asynchronous::Client;
 use serde_json::{Value, json};
 
+#[path = "support/discussion_workflow.rs"]
+mod discussion_workflow;
+
 struct TestMode;
 impl marreq_core::deployment::DeploymentMode for TestMode {
     fn name(&self) -> &'static str {
@@ -106,12 +109,17 @@ async fn status_of(
     }
     let response = request.dispatch().await;
     let status = response.status();
+    let headers: Vec<_> = response
+        .headers()
+        .iter()
+        .map(|header| header.name().as_str().to_owned())
+        .collect();
     let text = response.into_string().await.unwrap_or_default();
     if let Ok(output) = std::env::var("MARREQ_CONTRACT_TRANSCRIPT") {
         use std::io::Write;
         let record = serde_json::json!({
             "method": method, "path": path, "status": status.code,
-            "request": recorded_body,
+            "request": recorded_body, "headers": headers,
             "response": serde_json::from_str::<serde_json::Value>(&text).unwrap_or(serde_json::Value::Null),
         });
         let mut file = std::fs::OpenOptions::new()
@@ -286,6 +294,8 @@ async fn delegated_scopes_gate_the_routes_wrapped_by_mcp_tools() {
     assert_eq!(status, Status::Ok);
     let (status, _) = status_of(&client, "GET", &draft_path, "uc-read", None, None).await;
     assert_eq!(status, Status::Ok);
+
+    discussion_workflow::exercise(&client, &mut conn, uc_id).await;
 
     // (method, path, token lacking the scope, token holding it, expected status with scope)
     let links = format!("{RES_BASE}/requirement-version-links");

@@ -466,6 +466,8 @@ impl UseCasesRepository for DieselRepo {
         let mut conn = self.get_conn()?;
         let mut query = dsl::use_case_comments
             .filter(dsl::use_case_id.eq(use_case_id))
+            .filter(dsl::deleted_at.is_null())
+            .select(UseCaseComment::as_select())
             .into_boxed();
         if let Some(vid) = version_id {
             query = query.filter(
@@ -489,6 +491,7 @@ impl UseCasesRepository for DieselRepo {
         let mut conn = self.get_conn()?;
         Ok(diesel::insert_into(schema::use_case_comments::table)
             .values(new)
+            .returning(UseCaseComment::as_returning())
             .get_result(conn.as_mut())?)
     }
 

@@ -119,6 +119,51 @@ describe('Requirement Detail Page', () => {
     expect(confirm.getAttribute('href')).toBe('/flight/requirements/17/edit');
   });
 
+  it('changes and removes a comment through the scoped API after confirmation', async () => {
+    const { buildRequirementViewModel } = await import('@presenters/requirement.js');
+    buildRequirementViewModel.mockReturnValue({
+      verification_badge: {},
+      verification_summary: {},
+      metadata: { author: {}, reviewer: {} },
+      comments: { enabled: true, items: [{
+        id: 12, body: '<b>Original comment</b>', author_name: 'Author', created_at: '2026-12-10',
+        revision: 1, can_edit: true, can_delete: true,
+      }] },
+    });
+    document.body.innerHTML = `
+      <script id="requirement-detail-data" type="application/json">
+        {"requirement":{"id":17},"project_id":2,"csrf_token":"fixture"}
+      </script>
+      <div data-requirement-root><div data-slot="comments-list"></div></div>`;
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        body: 'Corrected', revision: 2, updated_at: '2026-12-10T12:00:00',
+      })))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
+    try {
+      init();
+      const list = document.querySelector('[data-slot="comments-list"]');
+      const button = (text) => [...list.querySelectorAll('button')].find((b) => b.textContent === text);
+      expect(list.querySelector('b')).toBeNull();
+      button('Edit').click();
+      list.querySelector('textarea').value = 'Corrected';
+      button('Save').click();
+      await vi.waitFor(() => expect(list.textContent).toContain('Edited'));
+      expect(fetch).toHaveBeenNthCalledWith(1, '/api/projects/2/requirements/17/comments/12',
+        expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ expected_revision: 1, body: 'Corrected' }) }));
+      button('Delete').click();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      button('Delete').click();
+      await vi.waitFor(() => expect(list.textContent).toBe('No comments yet.'));
+      expect(fetch).toHaveBeenNthCalledWith(2, '/api/projects/2/requirements/17/comments/12?expected_revision=2',
+        expect.objectContaining({ method: 'DELETE' }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   describe('Page Hydration', () => {
     it('should render reference field', async () => {
       const { buildRequirementViewModel } = await import('@presenters/requirement.js');

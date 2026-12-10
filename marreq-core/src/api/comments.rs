@@ -1,16 +1,105 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Marreq
 
-//! API for requirement comments: list and create (immutable).
+//! Requirement discussions and shared comment mutation handlers.
 
 use rocket::serde::{Deserialize, Serialize};
 
 use crate::api::prelude::*;
-use crate::auth::guards::{ProjectRequirementsRead, ProjectRequirementsWrite};
+use crate::auth::guards::{
+    ApiUserOrBearer, ProjectRequirementsRead, ProjectRequirementsWrite, ProjectUseCasesRead,
+    ProjectUseCasesWrite,
+};
 use crate::config;
-use crate::models::{EntityType, NewLog, RequirementComment};
-use crate::repository::LogRepository;
+use crate::models::{EntityType, NewLog, RequirementComment, User};
+use crate::repository::discussions::*;
+use crate::repository::{LogRepository, RequirementsRepository, UseCasesRepository};
 use crate::services::{CommentService, RequirementService, UserService};
+
+/// Comment reads and receipt replay must reflect membership changes across
+/// application instances, independent of the shared cache's expiry.
+pub(super) fn require_discussion_permission(
+    state: &AppState,
+    user: &User,
+    project_id: i32,
+    permission: Permission,
+) -> ApiResult<()> {
+    use crate::repository::UserRepository;
+    let repo = state.try_repo_read()?;
+    let repo = repo.inner_repo();
+    let user = repo.get_user_by_id(user.id)?;
+    crate::authorization::require_project_permission(repo, &user, project_id, permission)?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(super) struct CommentReceipt {
+    pub id: i32,
+}
+
+pub(super) struct CommentAccess {
+    actor_id: i32,
+    can_write: bool,
+    can_moderate: bool,
+}
+
+impl CommentAccess {
+    pub fn new(
+        state: &AppState,
+        actor: &User,
+        project_id: i32,
+        auth: Option<&ApiUserOrBearer>,
+        kind: DiscussionKind,
+    ) -> Self {
+        use crate::permissions::has_permission;
+        let repo = state.repo_read();
+        let scoped = auth
+            .and_then(ApiUserOrBearer::delegated_scopes)
+            .is_none_or(|scopes| scopes.iter().any(|scope| scope == kind.scope(true)));
+        let can_write =
+            scoped && has_permission(&*repo, actor, project_id, Permission::EditRequirements);
+        Self {
+            actor_id: actor.id,
+            can_write,
+            can_moderate: can_write
+                && has_permission(&*repo, actor, project_id, Permission::ModerateComments),
+        }
+    }
+
+    pub fn actions(
+        &self,
+        state: &AppState,
+        kind: DiscussionKind,
+        parent_id: i32,
+        version_id: Option<i32>,
+        author_id: i32,
+    ) -> (bool, bool) {
+        if !self.can_write || (self.actor_id != author_id && !self.can_moderate) {
+            return (false, false);
+        }
+        if let Some(version_id) = version_id {
+            let repo = state.repo_read();
+            let approval = match kind {
+                DiscussionKind::Requirement => repo
+                    .get_requirement_version_by_id(version_id)
+                    .ok()
+                    .filter(|v| v.requirement_id == parent_id)
+                    .map(|v| v.approval_state),
+                DiscussionKind::UseCase => repo
+                    .get_use_case_version(version_id)
+                    .ok()
+                    .filter(|v| v.use_case_id == parent_id)
+                    .map(|v| v.approval_state),
+            };
+            if approval.is_none_or(|status| {
+                config::lock_approved_version_comments() && status.eq_ignore_ascii_case("approved")
+            }) {
+                return (false, false);
+            }
+        }
+        (self.actor_id == author_id, true)
+    }
+}
 
 /// Comment as returned by API (includes author display name).
 #[derive(Debug, Serialize, Deserialize)]
@@ -23,6 +112,10 @@ pub struct CommentResponse {
     pub author_name: String,
     pub body: String,
     pub created_at: chrono::NaiveDateTime,
+    pub revision: i32,
+    pub updated_at: Option<chrono::NaiveDateTime>,
+    pub can_edit: bool,
+    pub can_delete: bool,
 }
 
 #[get("/projects/<project_id>/requirements/<requirement_id>/comments?<version_id>")]
@@ -33,7 +126,7 @@ pub async fn list_by_project(
     version_id: Option<i32>,
     state: &State<AppState>,
 ) -> ApiResult<Json<Vec<CommentResponse>>> {
-    require_project_permission(
+    require_discussion_permission(
         state,
         access.user(),
         project_id,
@@ -45,15 +138,38 @@ pub async fn list_by_project(
     }
     let comments = CommentService::new(state.inner()).list_comments(requirement_id, version_id)?;
     let users = UserService::new(state.inner());
+    let actions = CommentAccess::new(
+        state,
+        access.user(),
+        project_id,
+        Some(access.auth()),
+        DiscussionKind::Requirement,
+    );
     Ok(Json(
         comments
             .iter()
-            .map(|c| comment_to_response(c, users.get_by_id(c.author_id).ok().map(|u| u.name)))
+            .map(|c| {
+                comment_to_response(
+                    c,
+                    users.get_by_id(c.author_id).ok().map(|u| u.name),
+                    actions.actions(
+                        state,
+                        DiscussionKind::Requirement,
+                        requirement_id,
+                        c.requirement_version_id,
+                        c.author_id,
+                    ),
+                )
+            })
             .collect(),
     ))
 }
 
-fn comment_to_response(c: &RequirementComment, author_name: Option<String>) -> CommentResponse {
+fn comment_to_response(
+    c: &RequirementComment,
+    author_name: Option<String>,
+    (can_edit, can_delete): (bool, bool),
+) -> CommentResponse {
     CommentResponse {
         id: c.id,
         requirement_id: c.requirement_id,
@@ -62,6 +178,10 @@ fn comment_to_response(c: &RequirementComment, author_name: Option<String>) -> C
         author_name: author_name.unwrap_or_else(|| format!("User#{}", c.author_id)),
         body: c.body.clone(),
         created_at: c.created_at,
+        revision: c.revision.unwrap_or(1),
+        updated_at: c.updated_at,
+        can_edit,
+        can_delete,
     }
 }
 
@@ -77,7 +197,7 @@ pub async fn create_by_project(
     payload: Json<CreateCommentRequest>,
     idempotency_key: crate::api::idempotency::OptionalIdempotencyKey,
 ) -> ApiResult<(Status, Json<CommentResponse>)> {
-    require_project_permission(
+    require_discussion_permission(
         state,
         access.user(),
         project_id,
@@ -111,6 +231,13 @@ pub async fn create_by_project(
         "create_requirement_comment",
         &idempotency_key,
     );
+    let actions = CommentAccess::new(
+        state,
+        access.user(),
+        project_id,
+        Some(access.auth()),
+        DiscussionKind::Requirement,
+    );
     if let Some(response) = crate::api::idempotency::claim(
         state,
         access.user().id,
@@ -120,13 +247,34 @@ pub async fn create_by_project(
         &idempotency_key,
         &*payload,
     )? {
+        let receipt: CommentReceipt = serde_json::from_value(response)
+            .map_err(|_| ApiError::Internal("invalid stored idempotency response".into()))?;
+        let comment = CommentService::new(state.inner())
+            .list_comments(requirement_id, payload.requirement_version_id)?
+            .into_iter()
+            .find(|c| {
+                c.id == receipt.id
+                    && c.author_id == access.user().id
+                    && c.requirement_version_id == payload.requirement_version_id
+            })
+            .ok_or_else(|| ApiError::NotFound("comment is no longer available".into()))?;
+        let name = UserService::new(state.inner())
+            .get_by_id(comment.author_id)
+            .ok()
+            .map(|u| u.name);
         return Ok((
             Status::Created,
-            Json(
-                serde_json::from_value(response).map_err(|_| {
-                    ApiError::Internal("invalid stored idempotency response".into())
-                })?,
-            ),
+            Json(comment_to_response(
+                &comment,
+                name,
+                actions.actions(
+                    state,
+                    DiscussionKind::Requirement,
+                    requirement_id,
+                    comment.requirement_version_id,
+                    comment.author_id,
+                ),
+            )),
         ));
     }
     let comment = crate::api::idempotency::release_on_repo_error(
@@ -148,9 +296,18 @@ pub async fn create_by_project(
         .get_by_id(comment.author_id)
         .ok()
         .map(|u| u.name);
-    let response = comment_to_response(&comment, author);
-    let stored = serde_json::to_value(&response)
-        .map_err(|_| ApiError::Internal("failed to serialize comment".into()))?;
+    let response = comment_to_response(
+        &comment,
+        author,
+        actions.actions(
+            state,
+            DiscussionKind::Requirement,
+            requirement_id,
+            comment.requirement_version_id,
+            comment.author_id,
+        ),
+    );
+    let stored = json!({"id": comment.id});
     crate::api::idempotency::complete(
         state,
         access.user().id,
@@ -180,7 +337,7 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<CommentResponse>>> {
     let requirement = RequirementService::new(state.inner()).get_by_id(requirement_id)?;
     let u = _user.user();
-    require_project_permission(
+    require_discussion_permission(
         state,
         u,
         requirement.project_id,
@@ -188,11 +345,28 @@ pub async fn list(
     )?;
     let comments = CommentService::new(state.inner()).list_comments(requirement_id, version_id)?;
     let user_service = UserService::new(state.inner());
+    let actions = CommentAccess::new(
+        state,
+        u,
+        requirement.project_id,
+        None,
+        DiscussionKind::Requirement,
+    );
     let responses: Vec<CommentResponse> = comments
         .iter()
         .map(|c| {
             let name = user_service.get_by_id(c.author_id).ok().map(|u| u.name);
-            comment_to_response(c, name)
+            comment_to_response(
+                c,
+                name,
+                actions.actions(
+                    state,
+                    DiscussionKind::Requirement,
+                    requirement_id,
+                    c.requirement_version_id,
+                    c.author_id,
+                ),
+            )
         })
         .collect();
     Ok(Json(responses))
@@ -209,7 +383,7 @@ pub async fn create(
 ) -> ApiResult<(Status, Json<CommentResponse>)> {
     let requirement = RequirementService::new(state.inner()).get_by_id(requirement_id)?;
     let u = user.user();
-    require_project_permission(
+    require_discussion_permission(
         state,
         u,
         requirement.project_id,
@@ -242,7 +416,7 @@ pub async fn create(
         .get_by_id(comment.author_id)
         .ok()
         .map(|u| u.name);
-    let response = comment_to_response(&comment, author_name);
+    let response = comment_to_response(&comment, author_name, (true, true));
 
     let new_log = NewLog {
         user_id: u.id,
@@ -262,6 +436,151 @@ pub async fn create(
     let _ = state.repo_write().insert_log(&new_log);
 
     Ok((Status::Created, Json(response)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditCommentRequest {
+    pub expected_revision: i32,
+    pub body: String,
+}
+
+#[patch(
+    "/projects/<project_id>/requirements/<parent_id>/comments/<comment_id>",
+    data = "<body>"
+)]
+pub fn edit_requirement(
+    access: ProjectRequirementsWrite,
+    project_id: i32,
+    parent_id: i32,
+    comment_id: i32,
+    body: Json<EditCommentRequest>,
+    state: &State<AppState>,
+) -> ApiResult<Json<CommentMutation>> {
+    let target = DiscussionTarget {
+        kind: DiscussionKind::Requirement,
+        project_id,
+        parent_id,
+        comment_id,
+    };
+    let actor = DiscussionActor::from(access.auth());
+    let service = CommentService::new(state);
+    Ok(Json(service.mutate(
+        &actor,
+        target,
+        body.expected_revision,
+        CommentChange::Edit(&body.body),
+    )?))
+}
+
+#[delete(
+    "/projects/<project_id>/requirements/<parent_id>/comments/<comment_id>?<expected_revision>"
+)]
+pub fn delete_requirement(
+    access: ProjectRequirementsWrite,
+    project_id: i32,
+    parent_id: i32,
+    comment_id: i32,
+    expected_revision: i32,
+    state: &State<AppState>,
+) -> ApiResult<Status> {
+    let target = DiscussionTarget {
+        kind: DiscussionKind::Requirement,
+        project_id,
+        parent_id,
+        comment_id,
+    };
+    let actor = DiscussionActor::from(access.auth());
+    let service = CommentService::new(state);
+    service.mutate(&actor, target, expected_revision, CommentChange::Delete)?;
+    Ok(Status::NoContent)
+}
+
+#[get("/projects/<project_id>/requirements/<parent_id>/comments/<comment_id>/history")]
+pub fn history_requirement(
+    access: ProjectRequirementsRead,
+    project_id: i32,
+    parent_id: i32,
+    comment_id: i32,
+    state: &State<AppState>,
+) -> ApiResult<Json<Vec<CommentRevision>>> {
+    let target = DiscussionTarget {
+        kind: DiscussionKind::Requirement,
+        project_id,
+        parent_id,
+        comment_id,
+    };
+    let actor = DiscussionActor::from(access.auth());
+    let service = CommentService::new(state);
+    Ok(Json(service.history(&actor, target)?))
+}
+
+#[patch(
+    "/projects/<project_id>/use-cases/<parent_id>/comments/<comment_id>",
+    data = "<body>"
+)]
+pub fn edit_use_case(
+    access: ProjectUseCasesWrite,
+    project_id: i32,
+    parent_id: i32,
+    comment_id: i32,
+    body: Json<EditCommentRequest>,
+    state: &State<AppState>,
+) -> ApiResult<Json<CommentMutation>> {
+    let target = DiscussionTarget {
+        kind: DiscussionKind::UseCase,
+        project_id,
+        parent_id,
+        comment_id,
+    };
+    let actor = DiscussionActor::from(access.auth());
+    let service = CommentService::new(state);
+    Ok(Json(service.mutate(
+        &actor,
+        target,
+        body.expected_revision,
+        CommentChange::Edit(&body.body),
+    )?))
+}
+
+#[delete("/projects/<project_id>/use-cases/<parent_id>/comments/<comment_id>?<expected_revision>")]
+pub fn delete_use_case(
+    access: ProjectUseCasesWrite,
+    project_id: i32,
+    parent_id: i32,
+    comment_id: i32,
+    expected_revision: i32,
+    state: &State<AppState>,
+) -> ApiResult<Status> {
+    let target = DiscussionTarget {
+        kind: DiscussionKind::UseCase,
+        project_id,
+        parent_id,
+        comment_id,
+    };
+    let actor = DiscussionActor::from(access.auth());
+    let service = CommentService::new(state);
+    service.mutate(&actor, target, expected_revision, CommentChange::Delete)?;
+    Ok(Status::NoContent)
+}
+
+#[get("/projects/<project_id>/use-cases/<parent_id>/comments/<comment_id>/history")]
+pub fn history_use_case(
+    access: ProjectUseCasesRead,
+    project_id: i32,
+    parent_id: i32,
+    comment_id: i32,
+    state: &State<AppState>,
+) -> ApiResult<Json<Vec<CommentRevision>>> {
+    let target = DiscussionTarget {
+        kind: DiscussionKind::UseCase,
+        project_id,
+        parent_id,
+        comment_id,
+    };
+    let actor = DiscussionActor::from(access.auth());
+    let service = CommentService::new(state);
+    Ok(Json(service.history(&actor, target)?))
 }
 
 #[cfg(test)]
@@ -395,6 +714,9 @@ mod tests {
             author_id: ADMIN_ID,
             body: "A comment".into(),
             created_at: epoch(),
+            revision: None,
+            updated_at: None,
+            deleted_at: None,
         });
         let client = client_with_repo(repo).await;
         let response = client
@@ -489,8 +811,11 @@ mod tests {
             author_id: ADMIN_ID,
             body: "Hi".into(),
             created_at: epoch(),
+            revision: None,
+            updated_at: None,
+            deleted_at: None,
         };
-        let r = comment_to_response(&c, Some("Alice".into()));
+        let r = comment_to_response(&c, Some("Alice".into()), (true, true));
         assert_eq!(r.author_name, "Alice");
         assert_eq!(r.body, "Hi");
     }
@@ -504,8 +829,11 @@ mod tests {
             author_id: 42,
             body: "Hi".into(),
             created_at: epoch(),
+            revision: None,
+            updated_at: None,
+            deleted_at: None,
         };
-        let r = comment_to_response(&c, None);
+        let r = comment_to_response(&c, None, (false, false));
         assert_eq!(r.author_name, "User#42");
     }
 }

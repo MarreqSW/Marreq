@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
-import CommentBody from '@/components/CommentBody';
+import DiscussionComment from '@/components/DiscussionComment';
 import RequirementCommentComposer, {
   commentsLockedForApproval,
 } from '@/components/RequirementCommentComposer';
@@ -913,7 +913,14 @@ export default function ViewRequirementPage() {
                         </span>
                       ) : null}
                     </div>
-                    <CommentBody body={c.body} members={members} className="text-sm text-stitch-fg/90 leading-relaxed whitespace-pre-wrap" />
+                    <DiscussionComment
+                      comment={c} members={members} csrfToken={csrfToken ?? null}
+                      discussion={{ projectId: pid, parentId: rid, resource: 'requirements' }}
+                      formatTimestamp={formatTs} bodyClassName="text-sm text-stitch-fg/90 leading-relaxed whitespace-pre-wrap"
+                      onChanged={(id, update) => setComments((all) => update
+                        ? all.map((comment) => comment.id === id ? { ...comment, ...update } : comment)
+                        : all.filter((comment) => comment.id !== id))}
+                    />
                   </div>
                 </div>
               ))

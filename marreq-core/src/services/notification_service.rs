@@ -13,17 +13,6 @@ use crate::repository::{NotificationRepository, ProjectReviewersRepository, User
 use crate::services::email_sender;
 use std::collections::HashSet;
 
-/// Longest comment excerpt, in characters, carried in a notification body.
-const EXCERPT_CHARS: usize = 100;
-
-/// The first [`EXCERPT_CHARS`] characters of a comment, with an ellipsis when cut.
-fn excerpt(body: &str) -> String {
-    match body.char_indices().nth(EXCERPT_CHARS) {
-        Some((cut, _)) => format!("{}…", &body[..cut]),
-        None => body.to_string(),
-    }
-}
-
 pub struct NotificationService<'a> {
     state: &'a AppState<DieselCachedRepo>,
 }
@@ -102,7 +91,6 @@ impl<'a> NotificationService<'a> {
         &self,
         actor: &User,
         requirement: &Requirement,
-        comment_body: &str,
         skip: &HashSet<i32>,
     ) {
         let title = format!("{} commented on {}", actor.name, requirement.reference_code);
@@ -115,7 +103,7 @@ impl<'a> NotificationService<'a> {
                     project_id: Some(requirement.project_id),
                     notification_type: "comment_added".into(),
                     title: title.clone(),
-                    body: Some(excerpt(comment_body)),
+                    body: None,
                     entity_type: Some("requirement".into()),
                     entity_id: Some(requirement.id),
                     actor_id: Some(actor.id),
@@ -131,7 +119,6 @@ impl<'a> NotificationService<'a> {
         &self,
         actor: &User,
         requirement: &Requirement,
-        comment_body: &str,
         mentioned_ids: &[i32],
     ) -> HashSet<i32> {
         let title = format!(
@@ -148,7 +135,7 @@ impl<'a> NotificationService<'a> {
                 project_id: Some(requirement.project_id),
                 notification_type: "mentioned".into(),
                 title: title.clone(),
-                body: Some(excerpt(comment_body)),
+                body: None,
                 entity_type: Some("requirement".into()),
                 entity_id: Some(requirement.id),
                 actor_id: Some(actor.id),
@@ -186,7 +173,6 @@ impl<'a> NotificationService<'a> {
         &self,
         actor: &User,
         use_case: &UseCase,
-        comment_body: &str,
         mentioned_ids: &[i32],
     ) -> HashSet<i32> {
         let title = format!(
@@ -198,14 +184,7 @@ impl<'a> NotificationService<'a> {
             if uid == actor.id || !notified.insert(uid) {
                 continue;
             }
-            self.use_case_notification(
-                actor,
-                use_case,
-                uid,
-                "mentioned",
-                title.clone(),
-                Some(excerpt(comment_body)),
-            );
+            self.use_case_notification(actor, use_case, uid, "mentioned", title.clone(), None);
         }
         notified
     }
@@ -216,7 +195,6 @@ impl<'a> NotificationService<'a> {
         &self,
         actor: &User,
         use_case: &UseCase,
-        comment_body: &str,
         recipients: &[i32],
         skip: &HashSet<i32>,
     ) {
@@ -231,7 +209,7 @@ impl<'a> NotificationService<'a> {
                     uid,
                     "comment_added",
                     title.clone(),
-                    Some(excerpt(comment_body)),
+                    None,
                 );
             }
         }
@@ -351,6 +329,13 @@ impl<'a> NotificationService<'a> {
 
     fn create_notification(&self, new: NewNotification) {
         let user_id = new.user_id;
+        if matches!(
+            new.notification_type.as_str(),
+            "comment_added" | "mentioned"
+        ) && !self.can_read_discussion(&new)
+        {
+            return;
+        }
         let wants_email = self.user_wants_email(user_id, new.project_id);
 
         let title_for_email = new.title.clone();
@@ -365,6 +350,31 @@ impl<'a> NotificationService<'a> {
         if wants_email && email_sender::is_email_enabled() {
             self.try_send_email(user_id, &title_for_email, body_for_email.as_deref());
         }
+    }
+
+    /// Edit notices are inserted in the comment transaction. Email is only attempted
+    /// after commit, using a generic subject and the recipient's current access.
+    pub(crate) fn deliver_discussion_mention(&self, notice: &NewNotification) {
+        if self.can_read_discussion(notice)
+            && email_sender::is_email_enabled()
+            && self.user_wants_email(notice.user_id, notice.project_id)
+        {
+            self.try_send_email(notice.user_id, &notice.title, None);
+        }
+    }
+
+    fn can_read_discussion(&self, notice: &NewNotification) -> bool {
+        use crate::permissions::{Permission, has_permission};
+
+        let Some(project_id) = notice.project_id else {
+            return false;
+        };
+        self.state.try_repo_read().is_ok_and(|repo| {
+            let repo = repo.inner_repo();
+            repo.get_user_by_id(notice.user_id).is_ok_and(|user| {
+                has_permission(repo, &user, project_id, Permission::ViewRequirements)
+            })
+        })
     }
 
     fn user_wants_email(&self, user_id: i32, project_id: Option<i32>) -> bool {
@@ -484,13 +494,22 @@ mod tests {
             .insert(2, DieselRepoMock::make_user(2, "bob", ""));
         repo.users
             .insert(3, DieselRepoMock::make_user(3, "carol", ""));
+        for user_id in [2, 3] {
+            repo.project_members.push(crate::models::ProjectMember {
+                project_id: 10,
+                user_id,
+                role: crate::permissions::ROLE_VIEWER,
+                created_at: actor().creation_date,
+                updated_at: actor().creation_date,
+            });
+        }
         let state = state_with_repo(repo);
         let service = NotificationService::new(&state);
 
         let mut req = requirement(1, 10);
         req.author_id = 2;
         req.reviewer_id = 3;
-        service.notify_comment_added(&actor(), &req, "Great work!", &HashSet::new());
+        service.notify_comment_added(&actor(), &req, &HashSet::new());
 
         assert_eq!(service.unread_count(2).unwrap(), 1);
         assert_eq!(service.unread_count(3).unwrap(), 1);
@@ -505,11 +524,20 @@ mod tests {
             .insert(2, DieselRepoMock::make_user(2, "bob", ""));
         repo.users
             .insert(3, DieselRepoMock::make_user(3, "carol", ""));
+        for user_id in [2, 3] {
+            repo.project_members.push(crate::models::ProjectMember {
+                project_id: 10,
+                user_id,
+                role: crate::permissions::ROLE_VIEWER,
+                created_at: actor().creation_date,
+                updated_at: actor().creation_date,
+            });
+        }
         let state = state_with_repo(repo);
         let service = NotificationService::new(&state);
 
         let req = requirement(1, 10);
-        let notified = service.notify_mentioned(&actor(), &req, "@bob @carol", &[2, 3, 2, 1]);
+        let notified = service.notify_mentioned(&actor(), &req, &[2, 3, 2, 1]);
 
         assert_eq!(notified, HashSet::from([2, 3]));
         assert_eq!(service.unread_count(1).unwrap(), 0);
@@ -528,14 +556,23 @@ mod tests {
             .insert(2, DieselRepoMock::make_user(2, "bob", ""));
         repo.users
             .insert(3, DieselRepoMock::make_user(3, "carol", ""));
+        for user_id in [2, 3] {
+            repo.project_members.push(crate::models::ProjectMember {
+                project_id: 10,
+                user_id,
+                role: crate::permissions::ROLE_VIEWER,
+                created_at: actor().creation_date,
+                updated_at: actor().creation_date,
+            });
+        }
         let state = state_with_repo(repo);
         let service = NotificationService::new(&state);
 
         let mut req = requirement(1, 10);
         req.author_id = 2;
         req.reviewer_id = 3;
-        let mentioned = service.notify_mentioned(&actor(), &req, "@bob", &[2]);
-        service.notify_comment_added(&actor(), &req, "@bob", &mentioned);
+        let mentioned = service.notify_mentioned(&actor(), &req, &[2]);
+        service.notify_comment_added(&actor(), &req, &mentioned);
 
         let bob = service.list_for_user(2, 10, false).unwrap();
         assert_eq!(bob.len(), 1);
@@ -543,15 +580,6 @@ mod tests {
         let carol = service.list_for_user(3, 10, false).unwrap();
         assert_eq!(carol.len(), 1);
         assert_eq!(carol[0].notification_type, "comment_added");
-    }
-
-    #[test]
-    fn comment_excerpt_cuts_on_character_boundaries() {
-        let body = "é".repeat(150);
-        let cut = excerpt(&body);
-        assert_eq!(cut.chars().count(), EXCERPT_CHARS + 1);
-        assert!(cut.ends_with('…'));
-        assert_eq!(excerpt("short"), "short");
     }
 
     #[test]

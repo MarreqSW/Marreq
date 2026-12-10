@@ -13,6 +13,8 @@ export default function MentionTextarea({
   className,
   placeholder,
   ariaLabel,
+  autoFocus = false,
+  disabled = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -20,6 +22,8 @@ export default function MentionTextarea({
   className?: string;
   placeholder?: string;
   ariaLabel: string;
+  autoFocus?: boolean;
+  disabled?: boolean;
 }) {
   const listId = useId();
   const ref = useRef<HTMLTextAreaElement | null>(null);
@@ -77,6 +81,8 @@ export default function MentionTextarea({
     <div>
       <textarea
         ref={ref}
+        autoFocus={autoFocus}
+        disabled={disabled}
         className={className}
         placeholder={placeholder}
         value={value}

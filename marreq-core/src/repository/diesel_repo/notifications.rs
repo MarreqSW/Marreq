@@ -9,6 +9,41 @@ use crate::repository::errors::RepoError;
 use crate::schema;
 use diesel::prelude::*;
 
+fn visible_notifications(
+    user_id: i32,
+) -> schema::notifications::BoxedQuery<'static, diesel::pg::Pg> {
+    use crate::permissions::{
+        Permission, ROLE_ADMIN, ROLE_AUTHOR, ROLE_REVIEWER, ROLE_VIEWER, project_role_allows,
+    };
+    use diesel::dsl::{exists, not};
+    use schema::{
+        notifications::dsl as notice, project_members::dsl as member, users::dsl as user,
+    };
+
+    let reader_roles = [ROLE_ADMIN, ROLE_REVIEWER, ROLE_AUTHOR, ROLE_VIEWER]
+        .into_iter()
+        .filter(|role| project_role_allows(false, Some(*role), Permission::ViewRequirements))
+        .collect::<Vec<_>>();
+    let administrator = exists(
+        user::users
+            .filter(user::id.eq(user_id))
+            .filter(user::is_admin),
+    );
+    let membership = exists(
+        member::project_members
+            .filter(member::user_id.eq(user_id))
+            .filter(member::project_id.nullable().eq(notice::project_id))
+            .filter(member::role.eq_any(reader_roles)),
+    );
+    notice::notifications
+        .filter(notice::user_id.eq(user_id))
+        .filter(
+            not(notice::notification_type.eq_any(["comment_added", "mentioned"]))
+                .or(administrator.or(membership)),
+        )
+        .into_boxed()
+}
+
 impl NotificationRepository for DieselRepo {
     fn insert_notification(&mut self, new: &NewNotification) -> Result<i32, RepoError> {
         use schema::notifications::dsl;
@@ -28,24 +63,28 @@ impl NotificationRepository for DieselRepo {
     ) -> Result<Vec<Notification>, RepoError> {
         use schema::notifications::dsl;
         let mut conn = self.get_conn()?;
-        let mut query = dsl::notifications
-            .filter(dsl::user_id.eq(user_id))
+        let mut query = visible_notifications(user_id)
             .order((dsl::read.asc(), dsl::created_at.desc()))
-            .limit(limit)
-            .into_boxed();
+            .limit(limit);
         if unread_only {
             query = query.filter(dsl::read.eq(false));
         }
-        query
-            .load::<Notification>(conn.as_mut())
-            .map_err(RepoError::from)
+        let mut notifications = query.load::<Notification>(conn.as_mut())?;
+        for notification in &mut notifications {
+            if matches!(
+                notification.notification_type.as_str(),
+                "comment_added" | "mentioned"
+            ) {
+                notification.body = None;
+            }
+        }
+        Ok(notifications)
     }
 
     fn count_unread_notifications(&self, user_id: i32) -> Result<i64, RepoError> {
         use schema::notifications::dsl;
         let mut conn = self.get_conn()?;
-        dsl::notifications
-            .filter(dsl::user_id.eq(user_id))
+        visible_notifications(user_id)
             .filter(dsl::read.eq(false))
             .count()
             .get_result(conn.as_mut())

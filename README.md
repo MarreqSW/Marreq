@@ -20,7 +20,7 @@ Documentation index (by audience): [docs/README.md](docs/README.md)
 - **Project reviewers**: Per-project list of members who may change **requirement status**, **verification status**, and **version approval** (draft / reviewed / approved); configured in the SPA **Settings** or via `GET`/`PUT /api/projects/<id>/reviewers`
 
 ### 🏷️ Advanced Features
-- **Requirement comments**: Comment threads on requirements and optional requirement versions; author, timestamp, optional version reference; chronological list; immutable after creation. UI panel on requirement/version detail pages; approved versions can be locked from new comments (`LOCK_APPROVED_VERSION_COMMENTS`). Comments in audit logs and in Excel/ReqIF exports.
+- **Discussion comments**: Requirement, requirement-version, use case, version, and element discussions support author edits and confirmed deletion, with restricted revision history. Project moderators can delete comments. Approved-version discussion locks also apply to edits and deletion. Current requirement comments appear in Excel and ReqIF exports.
 - **Requirement version diff**: Compare two requirement versions or a baseline snapshot vs current; API returns structured diff (metadata, verification, text) with optional **labels** (e.g. Status “Draft”, verification method titles) in addition to IDs; UI diff modal shows these labels for easier reading
 - **Verification snapshot diff**: Compare two verification snapshots reconstructed from the audit log; SPA dialog on view/edit pages
 - **Categories**: User-defined categories for organizing requirements (project-specific)

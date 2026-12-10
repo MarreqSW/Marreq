@@ -765,6 +765,9 @@ export default function ViewUseCasePage() {
           focusElement={commentFocus}
           onFocusElement={setCommentFocus}
           onPosted={(c) => setComments((all) => [...all, c])}
+          onChanged={(commentId, update) => setComments((all) => update
+            ? all.map((comment) => comment.id === commentId ? { ...comment, ...update } : comment)
+            : all.filter((comment) => comment.id !== commentId))}
         />
         </div>
 

@@ -244,6 +244,13 @@ The consumer-facing OpenAPI contract starts at [`openapi/root.yaml`](openapi/roo
 
 See [`../../docker/README.md`](../../docker/README.md).
 
+## Discussion mutations
+
+Project-scoped requirement and use case comments support revision-checked
+`PATCH`, `DELETE`, and permission-controlled history. Existing creation and
+list endpoints retain their paths. See [discussion comments](discussion-comments.md)
+for request fields, statuses, roles, and idempotent replay behavior.
+
 ## Consumer-aware contract verification (#423 / #424)
 
 `docs/developer/openapi/root.yaml` and its domain files are the authoritative wire contract. Only operations used by
@@ -253,12 +260,10 @@ audit and cannot be used in a releasable consumer bundle. Unconsumed backend
 endpoints are outside this contract; adding/changing them does not itself block
 an existing consumer.
 
-The current source selects **195 frontend operations and 79 MCP operations: 217
-distinct HTTP dependencies, all wire-audited** against the Rust routes, serializers
-and guards. This includes JSON, multipart uploads, downloads, browser navigation,
-sessions, OAuth and Server/Cloud differences. The unconsumed index-status inventory
-entry remains outside mandatory consumer compatibility. Newly consumed unverified
-or undocumented operations still fail closed.
+Selection covers JSON, multipart uploads, downloads, browser navigation,
+sessions, OAuth, and Server/Cloud differences. The unconsumed index-status
+inventory entry remains outside mandatory consumer compatibility. Newly
+consumed operations fail validation until their wire contract is verified.
 
 ### Architecture and rationale
 
@@ -374,8 +379,8 @@ client. Test processes use a clean directory/environment, loopback addresses and
 synthetic credentials; existing `.env`/database/SMTP configuration is excluded.
 Transcripts omit headers/cookies and redact login credentials. Default workspace
 unit tests can unify `test-helpers`; the separate production-path run is essential.
-It validates 87 exchanges with no unverified exchanges, requiring critical
-evidence from **both** deployment variants. The existing Rocket integration tests
+It validates the recorded exchanges and requires critical evidence from **both**
+deployment variants. The existing Rocket integration tests
 also assert actual response status, media, required headers and JSON bodies against
 OpenAPI. Request mutation tests compare schema acceptance with the real handler
 deserializers; report defaults and catalogs use their actual Rust serializers.

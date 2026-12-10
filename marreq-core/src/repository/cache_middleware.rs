@@ -3,6 +3,7 @@
 
 use super::cache::keys::Keyspace;
 use super::cache::{Cache, keys};
+use super::discussions::*;
 use crate::models::*;
 use crate::namespaces::project_namespace_segment;
 use crate::repository::errors::RepoError;
@@ -1898,6 +1899,28 @@ impl<R: LogRepository> LogRepository for CacheRepository<R> {
     }
 }
 
+// Discussion reads and permissions used by mutations are never cached.
+impl<R: DiscussionRepository> DiscussionRepository for CacheRepository<R> {
+    fn mutate_comment(
+        &mut self,
+        actor: &DiscussionActor,
+        target: DiscussionTarget,
+        expected_revision: i32,
+        change: CommentChange<'_>,
+    ) -> Result<(CommentMutation, Vec<NewNotification>), RepoError> {
+        self.inner
+            .mutate_comment(actor, target, expected_revision, change)
+    }
+
+    fn comment_history(
+        &self,
+        actor: &DiscussionActor,
+        target: DiscussionTarget,
+    ) -> Result<Vec<CommentRevision>, RepoError> {
+        self.inner.comment_history(actor, target)
+    }
+}
+
 impl<R: RequirementCommentsRepository> RequirementCommentsRepository for CacheRepository<R> {
     fn insert_requirement_comment(
         &mut self,
@@ -2223,6 +2246,7 @@ mod tests {
             custom_field_values: Vec::new(),
             next_custom_field_id: 1,
             requirement_comments: Vec::new(),
+            discussion_revisions: Default::default(),
             next_comment_id: 1,
             requirement_version_links: Vec::new(),
             next_link_id: 1,

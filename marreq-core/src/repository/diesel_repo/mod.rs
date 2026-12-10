@@ -273,6 +273,7 @@ pub(crate) mod attachments;
 pub(crate) mod baselines;
 pub(crate) mod comments;
 pub(crate) mod custom_fields;
+mod discussions;
 pub(crate) mod groups;
 pub(crate) mod identities;
 pub(crate) mod logs;

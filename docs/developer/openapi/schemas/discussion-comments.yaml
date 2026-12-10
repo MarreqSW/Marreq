@@ -1,0 +1,25 @@
+EditCommentRequest:
+  type: object
+  additionalProperties: false
+  required: [expected_revision, body]
+  properties:
+    expected_revision: {type: integer, minimum: 1, maximum: 2147483647}
+    body: {type: string, minLength: 1}
+CommentMutation:
+  type: object
+  required: [revision, body, updated_at]
+  properties:
+    revision: {type: integer, minimum: 1}
+    body: {type: string}
+    updated_at: {type: [string, 'null']}
+CommentRevision:
+  type: object
+  required: [revision, body, actor_id, recorded_at, version_id, element_id, operation]
+  properties:
+    revision: {type: integer, minimum: 1}
+    body: {type: [string, 'null']}
+    actor_id: {type: integer}
+    recorded_at: {type: string}
+    version_id: {type: [integer, 'null']}
+    element_id: {type: [string, 'null']}
+    operation: {type: string, enum: [created, edited, deleted]}

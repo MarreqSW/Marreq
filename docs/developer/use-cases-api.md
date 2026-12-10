@@ -158,7 +158,9 @@ Elements are matched by id. **added** / **removed**: the id is on one side only.
 | `GET` | `/use-cases/{id}/comments` | `use_cases:read` | Oldest first: `[{id, use_case_id, use_case_version_id, element_id, element_label, author_id, author_name, body, created_at}]`. `?version_id=` keeps that version's comments and the ones on no version; `?element_id=` one element's. |
 | `POST` | `/use-cases/{id}/comments` | `use_cases:write` | `{body, use_case_version_id?, element_id?}`. **201**. The element must exist in that version, the current version or the draft (**400**). With `LOCK_APPROVED_VERSION_COMMENTS`, an approved version refuses comments (**403**). |
 
-Comments are immutable. `@username` mentions of project members send a `mentioned` notification; the use case's creator and the publisher of its current version get `comment_added` (nobody gets two for one comment, and never for their own). Publishing a version sends `approval_requested` to the project's reviewers. These notifications have `entity_type: "use_case"`. On the start screen (`/api/home/attention`), notification items carry `use_case_id`, and current use case versions marked reviewed appear as approvals for reviewers.
+Lists and creation responses include `revision`, `updated_at`, `can_edit` and `can_delete`. Author edits and moderator deletion use the same permission and revision rules as requirement discussions. See [discussion comments](discussion-comments.md) for mutation and history endpoints.
+
+Mentioned project members receive a `mentioned` notification. The use case's creator and the publisher of its current version receive `comment_added` unless they already received the mention. Publishing a version sends `approval_requested` to project reviewers. The start screen uses `use_case_id` to link these notifications to the use case.
 
 ### Baselines, search, bundle and MCP
 

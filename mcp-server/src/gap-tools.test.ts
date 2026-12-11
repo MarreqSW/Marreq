@@ -112,6 +112,7 @@ describe("client methods", () => {
     await client.getBaselineContents(8, "verifications");
     await client.diffBaselineVerificationVsCurrent(8, 2);
     await client.askRequirements({ query: "what?", k: 5 });
+    await client.listProjectMembers();
     await client.listReviewers();
     await client.getMyPermissions();
     await client.listSavedViews();
@@ -129,6 +130,7 @@ describe("client methods", () => {
       "/api/projects/1/baselines/8/verifications",
       "/api/projects/1/baselines/8/verifications/2/diff/current",
       "/api/projects/1/requirements/ask",
+      "/api/projects/1/members",
       "/api/projects/1/reviewers",
       "/api/projects/1/me/permissions",
       "/api/projects/1/saved_views",
@@ -157,7 +159,7 @@ async function tools(options: Partial<SessionContext> = {}) {
 
 const CORE = ["list_linked_use_cases", "ask_requirements", "list_use_case_versions", "get_baseline_contents"];
 const RX = [
-  "list_requirement_link_types", "list_requirement_links", "list_reviewers", "get_my_permissions",
+  "list_requirement_link_types", "list_requirement_links", "list_project_members", "list_reviewers", "get_my_permissions",
   "list_saved_views", "list_attachments", "get_attention", "list_use_case_comments", "get_close_out",
   "impacted_tests", "list_verification_snapshots", "compare_verification_snapshots",
   "diff_baseline_verification_vs_current",
@@ -188,10 +190,10 @@ describe("tool registration per mode", () => {
     }
   });
 
-  it("offers the 24 new tools and no deletion of requirements, verifications or use cases", async () => {
+  it("offers the 25 gap tools and no deletion of requirements, verifications or use cases", async () => {
     const all = (await tools()).map((t) => t.name);
     for (const name of [...CORE, ...RX, ...DW, ...TW]) expect(all).toContain(name);
-    expect([...CORE, ...RX, ...DW, ...TW]).toHaveLength(24);
+    expect([...CORE, ...RX, ...DW, ...TW]).toHaveLength(25);
     expect(all.filter((n) => /^(delete|remove)_/.test(n))).toEqual([]);
     expect(all).not.toContain("unlink_verification");
   });

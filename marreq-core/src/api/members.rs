@@ -40,7 +40,7 @@ pub async fn get_my_permissions(
 /// GET /api/projects/<project_id>/members — list project members. Requires ViewRequirements.
 #[get("/projects/<project_id>/members")]
 pub async fn list_members(
-    access: ProjectAccessOrBearer,
+    access: ProjectProjectsRead,
     project_id: i32,
     state: &State<AppState>,
 ) -> ApiResult<Json<Vec<MemberResponse>>> {

@@ -180,6 +180,7 @@ describe("remote Streamable HTTP transport", () => {
       link_requirements: ["traceability:write"],
       unlink_requirements: ["traceability:write"],
       list_requirement_links: ["traceability:read"],
+      list_project_members: ["projects:read"],
       get_my_permissions: ["projects:read"],
       list_saved_views: ["requirements:read"],
       impacted_tests: ["requirements:read", "verifications:read"],

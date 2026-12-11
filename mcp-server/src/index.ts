@@ -162,6 +162,7 @@ export function createMarreqServer(ctx: SessionContext) {
     clear_use_case_link_suspect: ["use_cases:write"],
     list_linked_use_cases: ["use_cases:read"],
     ask_requirements: ["requirements:read"],
+    list_project_members: ["projects:read"],
     list_reviewers: ["projects:read"],
     get_my_permissions: ["projects:read"],
     list_saved_views: ["requirements:read"],

@@ -52,7 +52,7 @@ export default function UseCaseDiscussion({
   }, [focusElement]);
 
   const labelOf = (id: string | null) => elements.find((e) => e.id === id)?.label ?? null;
-  const shown = focusElement ? comments.filter((c) => c.element_id === focusElement) : comments;
+  const isVisible = (comment: UseCaseComment) => !focusElement || comment.element_id === focusElement;
 
   async function post() {
     const text = body.trim();
@@ -95,36 +95,36 @@ export default function UseCaseDiscussion({
         ) : null}
       </div>
       <ul className="divide-y divide-stitch-border">
-        {shown.length === 0 ? (
+        {!comments.some(isVisible) ? (
           <li className="px-4 py-4 text-sm text-stitch-muted">
             {focusElement ? 'No comments on this element yet.' : 'No comments yet.'}
           </li>
-        ) : (
-          shown.map((c) => (
-            <li key={c.id} className="px-4 py-3">
-              <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-semibold text-stitch-fg">{c.author_name}</span>
-                <span className="text-stitch-muted">{formatRelative(c.created_at)}</span>
-                {c.element_id ? (
-                  <button
-                    type="button"
-                    onClick={() => onFocusElement(c.element_id)}
-                    className="rounded-sm bg-stitch-elevated px-1.5 py-0.5 font-mono text-[10px] font-semibold text-stitch-fg hover:text-stitch-accent"
-                  >
-                    {labelOf(c.element_id) ?? c.element_label ?? 'removed element'}
-                  </button>
-                ) : null}
-              </div>
-              <DiscussionComment
-                comment={c} members={members} csrfToken={csrfToken}
-                discussion={{ projectId, parentId: useCaseId, resource: 'use-cases' }}
-                bodyClassName="whitespace-pre-wrap text-sm text-stitch-fg"
-                formatTimestamp={(date) => new Date(date).toLocaleString()}
-                onChanged={onChanged}
-              />
-            </li>
-          ))
-        )}
+        ) : null}
+        {/* Keep pending comment edits when switching the thread filter. */}
+        {comments.map((c) => (
+          <li key={c.id} hidden={!isVisible(c)} className="px-4 py-3">
+            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-stitch-fg">{c.author_name}</span>
+              <span className="text-stitch-muted">{formatRelative(c.created_at)}</span>
+              {c.element_id ? (
+                <button
+                  type="button"
+                  onClick={() => onFocusElement(c.element_id)}
+                  className="rounded-sm bg-stitch-elevated px-1.5 py-0.5 font-mono text-[10px] font-semibold text-stitch-fg hover:text-stitch-accent"
+                >
+                  {labelOf(c.element_id) ?? c.element_label ?? 'removed element'}
+                </button>
+              ) : null}
+            </div>
+            <DiscussionComment
+              comment={c} members={members} csrfToken={csrfToken}
+              discussion={{ projectId, parentId: useCaseId, resource: 'use-cases' }}
+              bodyClassName="whitespace-pre-wrap text-sm text-stitch-fg"
+              formatTimestamp={(date) => new Date(date).toLocaleString()}
+              onChanged={onChanged}
+            />
+          </li>
+        ))}
       </ul>
       {canComment ? (
         <div className="border-t border-stitch-border px-4 py-3">

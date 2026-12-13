@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   getRequirementByProject: vi.fn(),
   listUseCaseComments: vi.fn(),
   createUseCaseComment: vi.fn(),
+  updateComment: vi.fn(),
   listProjectMembers: vi.fn(),
   getUseCaseDraftDiff: vi.fn(),
   getUseCaseVersionDiff: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('@/api/client', async () => ({
   ...mocks,
   ApiError: (await vi.importActual<typeof import('@/api/transport')>('@/api/transport')).ApiError,
 }));
+vi.mock('@/api/discussions', () => ({ updateComment: mocks.updateComment }));
 vi.mock('@/components/useCases/UseCaseFlowView', () => ({
   default: ({ onSelect, selected }: { onSelect: (id: string | null) => void; selected: string | null }) => (
     <div data-testid="use-case-flow">
@@ -153,7 +155,7 @@ function expectNoWrites() {
   for (const write of [
     mocks.applyUseCaseOperations, mocks.publishUseCaseDraft, mocks.discardUseCaseDraft,
     mocks.setUseCaseVersionApproval, mocks.deleteUseCase, mocks.createUseCaseLink,
-    mocks.deleteUseCaseLink, mocks.clearUseCaseLinkSuspect, mocks.createUseCaseComment,
+    mocks.deleteUseCaseLink, mocks.clearUseCaseLinkSuspect, mocks.createUseCaseComment, mocks.updateComment,
   ]) {
     expect(write).not.toHaveBeenCalled();
   }
@@ -266,6 +268,84 @@ describe('ViewUseCasePage', () => {
     expect(screen.getByText('User selects requirements.')).toBeInTheDocument();
     expect(screen.queryByText('Reviewer scans a sample label.')).toBeNull();
     expectNoWrites();
+  });
+
+  it('shows the author and timestamp returned with the previewed revision', async () => {
+    const user = userEvent.setup();
+    const summary = { ...draftSummary, base_version_id: 31 };
+    const newerDraft = {
+      ...workingDraft,
+      ...summary,
+      revision: 3,
+      updated_by: 3,
+      updated_by_name: 'Second Fictional Reviewer',
+      updated_at: '2026-10-16T10:00:00',
+    };
+    mocks.getUseCase.mockResolvedValue({ ...detail, draft: summary });
+    let finish!: (draft: UseCaseDraft) => void;
+    mocks.getUseCaseDraft.mockReturnValue(new Promise<UseCaseDraft>((resolve) => { finish = resolve; }));
+    renderPage();
+
+    expect(await screen.findByText(/Last change by Fictional Reviewer/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'View draft' }));
+    expect(await screen.findByText('Loading working draft…')).toBeVisible();
+    expect(screen.queryByText(/Last change by Fictional Reviewer/)).toBeNull();
+    await act(async () => finish(newerDraft));
+
+    expect(await screen.findByText('Reviewer scans a sample label.')).toBeVisible();
+    const attribution = screen.getByText(/Last change by Second Fictional Reviewer/);
+    expect(attribution).toBeVisible();
+    expect(attribution.querySelector('time')).toHaveAttribute('datetime', newerDraft.updated_at);
+    expect(screen.queryByText(/Last change by Fictional Reviewer/)).toBeNull();
+    expectNoWrites();
+  });
+
+  it('pauses a comment edit during preview and saves the pending text only after returning', async () => {
+    const user = userEvent.setup();
+    mocks.getUseCase.mockResolvedValue({ ...detail, draft: { ...draftSummary, base_version_id: 31 } });
+    mocks.getUseCaseDraft.mockResolvedValue({ ...workingDraft, base_version_id: 31 });
+    mocks.listUseCaseComments.mockResolvedValue([
+      {
+        id: 12, use_case_id: 7, use_case_version_id: 31, revision: 4,
+        element_id: 's_Pick', element_label: '2', author_id: 2, author_name: 'Dr. Smith',
+        body: 'Saved comment.', created_at: '2026-10-15T08:00:00', can_edit: true, can_delete: true,
+      },
+      {
+        id: 13, use_case_id: 7, use_case_version_id: null, revision: 1,
+        element_id: 's_Setup', element_label: '1', author_id: 2, author_name: 'Dr. Smith',
+        body: 'Preview step comment.', created_at: '2026-10-15T08:01:00',
+      },
+    ]);
+    mocks.updateComment.mockResolvedValue({ revision: 5, body: 'Pending edit.', updated_at: null });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: '1 comment on 2' }));
+    await user.click(screen.getByText('Comment actions'));
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const input = screen.getByRole('combobox', { name: 'Edit comment' });
+    await user.clear(input);
+    await user.type(input, 'Pending edit.');
+    await user.type(screen.getByRole('combobox', { name: 'Add a comment' }), 'Pending new comment.');
+
+    await user.click(screen.getByRole('button', { name: 'View draft' }));
+    expect(await screen.findByText('Reviewer scans a sample label.')).toBeVisible();
+    expect(screen.getByText('Saved comment.')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Edit comment' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Add a comment' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '1 comment on 1' }));
+    expect(screen.getByText('Preview step comment.')).toBeVisible();
+    expectNoWrites();
+
+    await user.click(screen.getByRole('button', { name: 'View published' }));
+    expect(screen.getByText('On Step 2')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Edit comment' })).toHaveValue('Pending edit.');
+    expect(screen.getByRole('combobox', { name: 'Add a comment' })).toHaveValue('Pending new comment.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mocks.updateComment).toHaveBeenCalledExactlyOnceWith(
+      { projectId: 5, parentId: 7, resource: 'use-cases' }, 12, 4, 'Pending edit.', 'csrf',
+    );
+    expect(await screen.findByText('Pending edit.')).toBeVisible();
   });
 
   it('does not replace the published version when an abandoned preview finishes loading', async () => {

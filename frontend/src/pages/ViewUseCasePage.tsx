@@ -135,6 +135,7 @@ export default function ViewUseCasePage() {
   const [comments, setComments] = useState<UseCaseComment[]>([]);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [commentFocus, setCommentFocus] = useState<string | null>(null);
+  const [draftCommentFocus, setDraftCommentFocus] = useState<string | null>(null);
   const [flowSelected, setFlowSelected] = useState<string | null>(null);
 
   const editorRef = useRef<Editor | null>(null);
@@ -149,6 +150,8 @@ export default function ViewUseCasePage() {
       : null;
   const previewingDraft = draftToPreview != null;
   const preview = draftPreview?.summary === draftToPreview ? draftPreview : null;
+  const previewedDraft = preview?.status === 'ready' ? preview.draft : null;
+  const focusComment = previewingDraft ? setDraftCommentFocus : setCommentFocus;
   const view: 'document' | 'flow' | 'review' =
     params.get('view') === 'review' && !previewingDraft ? 'review' : params.get('view') === 'flow' ? 'flow' : 'document';
   const reviewing = view === 'review';
@@ -481,15 +484,13 @@ export default function ViewUseCasePage() {
   const shown = useMemo(() => {
     if (editor) return { doc: editor.doc, labels: editor.labels };
     if (previewingDraft) {
-      return preview?.status === 'ready'
-        ? { doc: preview.draft.document, labels: preview.draft.labels }
-        : null;
+      return previewedDraft ? { doc: previewedDraft.document, labels: previewedDraft.labels } : null;
     }
     if (detail?.current_version) {
       return { doc: detail.current_version.document, labels: detail.current_version.labels };
     }
     return null;
-  }, [editor, detail, previewingDraft, preview]);
+  }, [editor, detail, previewingDraft, previewedDraft]);
 
   const linksByElement = useMemo(() => {
     const m = new Map<string, UseCaseLink[]>();
@@ -540,7 +541,7 @@ export default function ViewUseCasePage() {
     next.delete('from');
     setSelectedBranch(null);
     setFlowSelected(null);
-    setCommentFocus(null);
+    setDraftCommentFocus(null);
     setParams(next);
   }
 
@@ -583,6 +584,7 @@ export default function ViewUseCasePage() {
   const chip = approvalChip(version?.approval_state);
   const doc = shown?.doc;
   const draft = detail.draft;
+  const draftAttribution = previewingDraft ? previewedDraft : draft;
 
   return (
     <div>
@@ -665,7 +667,12 @@ export default function ViewUseCasePage() {
         <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-stitch-fg">
           <span className="material-symbols-outlined text-lg text-amber-700">edit_note</span>
           <span>{previewingDraft ? 'Unpublished working draft' : 'A draft of the next version is in progress'}</span>
-          <span>{draft.updated_by_name ? `Last change by ${draft.updated_by_name} · ` : ''}{formatRelative(draft.updated_at)}</span>
+          {draftAttribution ? (
+            <span>
+              {draftAttribution.updated_by_name ? `Last change by ${draftAttribution.updated_by_name} · ` : ''}
+              <time dateTime={draftAttribution.updated_at}>{formatRelative(draftAttribution.updated_at)}</time>
+            </span>
+          ) : null}
           {detail.current_version && requestedVersion == null ? (
             <button
               type="button"
@@ -784,7 +791,7 @@ export default function ViewUseCasePage() {
             versions={versions}
             hasDraft={draft != null}
             comments={comments}
-            onCommentElement={setCommentFocus}
+            onCommentElement={focusComment}
             initialFrom={params.get('from') ? Number(params.get('from')) : undefined}
           />
         ) : doc && shown ? (
@@ -806,7 +813,7 @@ export default function ViewUseCasePage() {
                 : undefined
             }
             commentCounts={commentCounts}
-            onCommentElement={setCommentFocus}
+            onCommentElement={focusComment}
           />
         ) : previewingDraft ? (
           <div
@@ -833,8 +840,8 @@ export default function ViewUseCasePage() {
           canComment={canLink}
           locked={false}
           csrfToken={previewingDraft ? null : csrfToken}
-          focusElement={commentFocus}
-          onFocusElement={setCommentFocus}
+          focusElement={previewingDraft ? draftCommentFocus : commentFocus}
+          onFocusElement={focusComment}
           onPosted={(c) => setComments((all) => [...all, c])}
           onChanged={(commentId, update) => setComments((all) => update
             ? all.map((comment) => comment.id === commentId ? { ...comment, ...update } : comment)

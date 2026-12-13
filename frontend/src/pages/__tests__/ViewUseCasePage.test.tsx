@@ -1,13 +1,14 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UseCaseDetail, UseCaseDocument } from '@/api/types';
+import type { UseCaseDetail, UseCaseDocument, UseCaseDraft } from '@/api/types';
 import { ApiError } from '@/api/transport';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 import ViewUseCasePage from '../ViewUseCasePage';
 
 const mocks = vi.hoisted(() => ({
+  useProjectArchived: vi.fn(),
   getUseCase: vi.fn(),
   listUseCaseVersions: vi.fn(),
   getMyPermissions: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock('@/components/useCases/UseCaseFlowView', () => ({
     </div>
   ),
 }));
+vi.mock('@/hooks/useProjectArchived', () => ({ useProjectArchived: mocks.useProjectArchived }));
 vi.mock('@/context/DashboardContext', () => ({
   useDashboard: () => ({ csrfToken: 'csrf', dashboard: { projects: [{ id: 5, name: 'Space Project' }] } }),
 }));
@@ -111,6 +113,52 @@ const detail: UseCaseDetail = {
   draft: null,
 };
 
+const draftDocument: UseCaseDocument = {
+  ...doc,
+  title: 'Inspect fictional parcels',
+  primary_actor: 'Parcel reviewer',
+  secondary_actors: ['Sorting station'],
+  summary: 'Confirm each fictional parcel is routed correctly.',
+  preconditions: [{ id: 'p_Ready', text: 'The staging bin is ready.' }],
+  main: [{ id: 's_Setup', text: 'Reviewer scans a sample label.' }],
+  branches: [
+    {
+      id: 'b_Alt1', kind: 'alternative', title: 'Manual lookup', from_step: 's_Setup',
+      steps: [{ id: 's_Find', text: 'Reviewer finds the parcel manually.' }],
+      end: { type: 'end', outcome: 'success' },
+    },
+    {
+      id: 'b_Err1', kind: 'exception', title: 'Unreadable label', from_step: 's_Setup',
+      steps: [{ id: 's_Fail', text: 'Reviewer flags the parcel.' }],
+      end: { type: 'end', outcome: 'failure' },
+    },
+  ],
+  postconditions: [{ id: 'q_Done', text: 'The sample is routed.' }],
+};
+const draftSummary = {
+  revision: 2, base_version_id: null, updated_by: 2,
+  updated_by_name: 'Fictional Reviewer', updated_at: '2026-10-15T08:00:00',
+};
+const workingDraft: UseCaseDraft = {
+  ...draftSummary, use_case_id: 7, document: draftDocument,
+  labels: { p_Ready: 'P1', s_Setup: '1', b_Alt1: 'A1', s_Find: 'A1.1', b_Err1: 'E1', s_Fail: 'E1.1', q_Done: 'Q1' },
+};
+
+function loadUnpublished() {
+  mocks.getUseCase.mockResolvedValue({ ...detail, current_version: null, draft: draftSummary });
+  mocks.listUseCaseVersions.mockResolvedValue([]);
+}
+
+function expectNoWrites() {
+  for (const write of [
+    mocks.applyUseCaseOperations, mocks.publishUseCaseDraft, mocks.discardUseCaseDraft,
+    mocks.setUseCaseVersionApproval, mocks.deleteUseCase, mocks.createUseCaseLink,
+    mocks.deleteUseCaseLink, mocks.clearUseCaseLinkSuspect, mocks.createUseCaseComment,
+  ]) {
+    expect(write).not.toHaveBeenCalled();
+  }
+}
+
 function renderPage() {
   vi.mocked(useOutletContext).mockReturnValue({
     projectId: 5,
@@ -134,6 +182,7 @@ function changed(document: UseCaseDocument, revision: number, effects: unknown[]
 describe('ViewUseCasePage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.useProjectArchived.mockReturnValue(false);
     mocks.getUseCase.mockResolvedValue(detail);
     mocks.listUseCaseVersions.mockResolvedValue([version]);
     mocks.getMyPermissions.mockResolvedValue({ edit_requirements: true, is_project_reviewer: true });
@@ -156,6 +205,131 @@ describe('ViewUseCasePage', () => {
     mocks.setUseCaseVersionApproval.mockResolvedValue({ ...version, approval_state: 'reviewed' });
     await user.click(screen.getByRole('button', { name: 'Mark as reviewed' }));
     expect(mocks.setUseCaseVersionApproval).toHaveBeenCalledWith(5, 7, 31, 'reviewed', 'csrf');
+  });
+
+  it('previews every section of a never-published working draft for an authorized reader', async () => {
+    loadUnpublished();
+    mocks.getMyPermissions.mockResolvedValue({ edit_requirements: false, is_project_reviewer: false });
+    mocks.getUseCaseDraft.mockResolvedValue(workingDraft);
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: draftDocument.title })).toBeInTheDocument();
+    expect(screen.getByText('Unpublished working draft')).toBeInTheDocument();
+    for (const snippet of [
+      'Parcel reviewer', 'Sorting station', 'Confirm each fictional parcel is routed correctly.',
+      'The staging bin is ready.', 'Reviewer scans a sample label.', 'Manual lookup', 'Unreadable label',
+      'Reviewer finds the parcel manually.', 'Reviewer flags the parcel.', 'The sample is routed.',
+    ]) {
+      expect(screen.getAllByText(snippet).length).toBeGreaterThan(0);
+    }
+    expect(screen.queryByText(/^v[0-9]+$/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Draft', { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /continue editing|publish|mark as reviewed|approve/i })).toBeNull();
+    expect(mocks.getUseCaseDraft).toHaveBeenCalledExactlyOnceWith(5, 7);
+    expectNoWrites();
+  });
+
+  it('shows the published version first and switches explicitly between draft, history and current', async () => {
+    const user = userEvent.setup();
+    const current = { ...version, id: 32, version_number: 2 };
+    const summary = { ...draftSummary, base_version_id: 32 };
+    mocks.getUseCase.mockImplementation(async (_project, _id, versionId) => ({
+      ...detail,
+      current_version: versionId === 31 ? version : current,
+      draft: summary,
+    }));
+    mocks.listUseCaseVersions.mockResolvedValue([current, version]);
+    mocks.getUseCaseDraft.mockResolvedValue({ ...workingDraft, ...summary });
+    renderPage();
+
+    expect(await screen.findByText('User selects requirements.')).toBeInTheDocument();
+    expect(screen.queryByText('Reviewer scans a sample label.')).toBeNull();
+    expect(mocks.getUseCaseDraft).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'View draft' }));
+    expect(await screen.findByText('Reviewer scans a sample label.')).toBeInTheDocument();
+    expect(screen.queryByText('User selects requirements.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(mark as reviewed|approve|publish version)$/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /continue editing/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'v1' }));
+    expect(await screen.findByText(/Viewing version 1/)).toBeInTheDocument();
+    expect(screen.getByText('User selects requirements.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View draft' })).toBeNull();
+    expect(screen.queryByText('Reviewer scans a sample label.')).toBeNull();
+
+    await user.click(screen.getByRole('link', { name: 'View current' }));
+    expect(await screen.findByRole('button', { name: 'View draft' })).toBeInTheDocument();
+    expect(screen.getByText('User selects requirements.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'View draft' }));
+    expect(await screen.findByText('Reviewer scans a sample label.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'View published' }));
+    expect(screen.getByText('User selects requirements.')).toBeInTheDocument();
+    expect(screen.queryByText('Reviewer scans a sample label.')).toBeNull();
+    expectNoWrites();
+  });
+
+  it('does not replace the published version when an abandoned preview finishes loading', async () => {
+    const user = userEvent.setup();
+    mocks.getUseCase.mockResolvedValue({ ...detail, draft: { ...draftSummary, base_version_id: 31 } });
+    mocks.getMyPermissions.mockResolvedValue({ edit_requirements: false, is_project_reviewer: false });
+    let finish!: (draft: UseCaseDraft) => void;
+    mocks.getUseCaseDraft.mockReturnValue(new Promise<UseCaseDraft>((resolve) => { finish = resolve; }));
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'View draft' }));
+    expect(await screen.findByText('Loading working draft…')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'View published' }));
+    await act(async () => { finish(workingDraft); });
+    expect(await screen.findByText('User selects requirements.')).toBeInTheDocument();
+    expect(screen.queryByText('Reviewer scans a sample label.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /continue editing/i })).toBeNull();
+    expectNoWrites();
+  });
+
+  it('loads an archived draft read-only even if the account can normally edit', async () => {
+    mocks.useProjectArchived.mockReturnValue(true);
+    loadUnpublished();
+    let finish!: (draft: UseCaseDraft) => void;
+    mocks.getUseCaseDraft.mockReturnValue(new Promise<UseCaseDraft>((resolve) => { finish = resolve; }));
+    renderPage();
+
+    expect(await screen.findByText('Loading working draft…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /continue editing|delete|publish/i })).toBeNull();
+    finish(workingDraft);
+    expect(await screen.findByText('Reviewer scans a sample label.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /continue editing|delete|publish/i })).toBeNull();
+    expectNoWrites();
+  });
+
+  it('distinguishes a saved draft without steps from missing and denied drafts', async () => {
+    loadUnpublished();
+    mocks.getUseCaseDraft.mockResolvedValue({
+      ...workingDraft, document: { ...draftDocument, summary: null, preconditions: [], main: [], branches: [], postconditions: [] },
+    });
+    const empty = renderPage();
+    expect(await screen.findByText('No steps yet.')).toBeInTheDocument();
+    expect(screen.getByText('Unpublished working draft')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    empty.unmount();
+
+    mocks.getUseCaseDraft.mockResolvedValue(null);
+    const missing = renderPage();
+    expect(await screen.findByText('The working draft is no longer available.')).toBeInTheDocument();
+    missing.unmount();
+
+    mocks.getUseCaseDraft.mockRejectedValue(new ApiError(403, 'Forbidden'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the working draft.');
+    expect(screen.queryByText('No steps yet.')).toBeNull();
+    expectNoWrites();
+  });
+
+  it('does not request a draft for a published use case without one', async () => {
+    renderPage();
+    expect(await screen.findByText('User selects requirements.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View draft' })).toBeNull();
+    expect(mocks.getUseCaseDraft).not.toHaveBeenCalled();
+    expectNoWrites();
   });
 
   it('edits from the current version, opening the draft on the first change', async () => {

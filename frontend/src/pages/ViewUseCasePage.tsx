@@ -59,6 +59,13 @@ type Editor = {
   baseVersionId: number | null;
 };
 
+type DraftPreview = {
+  summary: UseCaseDraftSummary;
+} & (
+  | { status: 'ready'; draft: UseCaseDraft }
+  | { status: 'missing' | 'error' }
+);
+
 type Entry = { forward: UseCaseOperation[]; inverse: UseCaseOperation[] };
 
 type Toast = { message: string; undo: boolean };
@@ -91,7 +98,7 @@ function describeEffects(effects: UseCaseEffect[], doc: UseCaseDocument): string
   return parts.length ? parts.join(' ') : null;
 }
 
-/** A use case: read the current or an older version, edit the shared draft, publish and approve (issue #399). */
+/** Read a use case version or working draft, edit the shared draft, publish and approve. */
 export default function ViewUseCasePage() {
   const { projectId: pid, basePath } = useOutletContext<ProjectOutletContext>();
   const { useCaseId } = useParams();
@@ -107,6 +114,7 @@ export default function ViewUseCasePage() {
   const [versions, setVersions] = useState<UseCaseVersionSummary[]>([]);
   const [perms, setPerms] = useState<EffectivePermissions | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [draftPreview, setDraftPreview] = useState<DraftPreview | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
   const [undo, setUndo] = useState<Entry[]>([]);
@@ -127,9 +135,7 @@ export default function ViewUseCasePage() {
   const [comments, setComments] = useState<UseCaseComment[]>([]);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [commentFocus, setCommentFocus] = useState<string | null>(null);
-  const view: 'document' | 'flow' | 'review' =
-    params.get('view') === 'review' ? 'review' : params.get('view') === 'flow' ? 'flow' : 'document';
-  const reviewing = view === 'review';
+  const [draftCommentFocus, setDraftCommentFocus] = useState<string | null>(null);
   const [flowSelected, setFlowSelected] = useState<string | null>(null);
 
   const editorRef = useRef<Editor | null>(null);
@@ -137,6 +143,18 @@ export default function ViewUseCasePage() {
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const editing = editor != null;
+  const draftToPreview =
+    !editing && requestedVersion == null && detail?.id === id && detail.project_id === pid &&
+    (!detail.current_version || params.get('draft') === '1')
+      ? detail.draft
+      : null;
+  const previewingDraft = draftToPreview != null;
+  const preview = draftPreview?.summary === draftToPreview ? draftPreview : null;
+  const previewedDraft = preview?.status === 'ready' ? preview.draft : null;
+  const focusComment = previewingDraft ? setDraftCommentFocus : setCommentFocus;
+  const view: 'document' | 'flow' | 'review' =
+    params.get('view') === 'review' && !previewingDraft ? 'review' : params.get('view') === 'flow' ? 'flow' : 'document';
+  const reviewing = view === 'review';
   const canEdit = Boolean(perms?.edit_requirements) && !archived && requestedVersion == null;
   const canApprove = Boolean(perms?.is_project_reviewer) && !archived;
 
@@ -165,6 +183,25 @@ export default function ViewUseCasePage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setDraftPreview(null);
+    if (!draftToPreview) return;
+    let active = true;
+    void getUseCaseDraft(pid, id).then(
+      (draft) => {
+        if (active) {
+          setDraftPreview(draft
+            ? { summary: draftToPreview, status: 'ready', draft }
+            : { summary: draftToPreview, status: 'missing' });
+        }
+      },
+      () => {
+        if (active) setDraftPreview({ summary: draftToPreview, status: 'error' });
+      },
+    );
+    return () => { active = false; };
+  }, [draftToPreview, pid, id]);
 
   const openEditor = useCallback(async () => {
     setEditError(null);
@@ -446,11 +483,14 @@ export default function ViewUseCasePage() {
 
   const shown = useMemo(() => {
     if (editor) return { doc: editor.doc, labels: editor.labels };
+    if (previewingDraft) {
+      return previewedDraft ? { doc: previewedDraft.document, labels: previewedDraft.labels } : null;
+    }
     if (detail?.current_version) {
       return { doc: detail.current_version.document, labels: detail.current_version.labels };
     }
     return null;
-  }, [editor, detail]);
+  }, [editor, detail, previewingDraft, previewedDraft]);
 
   const linksByElement = useMemo(() => {
     const m = new Map<string, UseCaseLink[]>();
@@ -477,7 +517,7 @@ export default function ViewUseCasePage() {
     }));
   }, [shown]);
 
-  const canLink = Boolean(perms?.edit_requirements) && !archived;
+  const canLink = Boolean(perms?.edit_requirements) && !archived && !previewingDraft;
 
   const commentCounts = useMemo(() => {
     const m = new Map<string, number>();
@@ -491,6 +531,18 @@ export default function ViewUseCasePage() {
     else p.set('view', next);
     if (next !== 'review') p.delete('from');
     setParams(p, { replace: true });
+  }
+
+  function switchDraftPreview(showDraft: boolean) {
+    const next = new URLSearchParams(params);
+    if (showDraft) next.set('draft', '1');
+    else next.delete('draft');
+    next.delete('view');
+    next.delete('from');
+    setSelectedBranch(null);
+    setFlowSelected(null);
+    setDraftCommentFocus(null);
+    setParams(next);
   }
 
   /** From the flow: select a branch (shared with the document) or a step. */
@@ -526,12 +578,13 @@ export default function ViewUseCasePage() {
     return <div className="p-8 text-center text-sm text-stitch-muted">Loading use case…</div>;
   }
 
-  const version = detail.current_version;
+  const version = previewingDraft ? null : detail.current_version;
   const latest = versions[0];
   const isHistorical = requestedVersion != null && latest != null && version?.id !== latest.id;
   const chip = approvalChip(version?.approval_state);
   const doc = shown?.doc;
   const draft = detail.draft;
+  const draftAttribution = previewingDraft ? previewedDraft : draft;
 
   return (
     <div>
@@ -547,9 +600,11 @@ export default function ViewUseCasePage() {
         <div className="min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs font-semibold text-stitch-accent">{detail.reference_code}</span>
-            <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${chip.className}`}>
-              {chip.label}
-            </span>
+            {!previewingDraft ? (
+              <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${chip.className}`}>
+                {chip.label}
+              </span>
+            ) : null}
             {version ? (
               <span className="rounded-sm bg-stitch-elevated px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-stitch-fg">
                 v{version.version_number}
@@ -611,8 +666,22 @@ export default function ViewUseCasePage() {
       {!editing && draft && !isHistorical ? (
         <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-stitch-fg">
           <span className="material-symbols-outlined text-lg text-amber-700">edit_note</span>
-          {version ? 'A draft of the next version is in progress' : 'Not published yet: this use case only has a draft'}
-          {draft.updated_by_name ? ` · last change by ${draft.updated_by_name}` : ''} · {formatRelative(draft.updated_at)}
+          <span>{previewingDraft ? 'Unpublished working draft' : 'A draft of the next version is in progress'}</span>
+          {draftAttribution ? (
+            <span>
+              {draftAttribution.updated_by_name ? `Last change by ${draftAttribution.updated_by_name} · ` : ''}
+              <time dateTime={draftAttribution.updated_at}>{formatRelative(draftAttribution.updated_at)}</time>
+            </span>
+          ) : null}
+          {detail.current_version && requestedVersion == null ? (
+            <button
+              type="button"
+              onClick={() => switchDraftPreview(!previewingDraft)}
+              className="ml-auto text-xs font-bold uppercase tracking-wider text-stitch-accent hover:underline"
+            >
+              {previewingDraft ? 'View published' : 'View draft'}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -684,7 +753,7 @@ export default function ViewUseCasePage() {
               [
                 ['document', 'article', 'Document'],
                 ['flow', 'schema', 'Flow'],
-                ...(versions.length > 1 || (draft && versions.length > 0)
+                ...(!previewingDraft && (versions.length > 1 || (draft && versions.length > 0))
                   ? ([['review', 'compare', 'Review changes']] as const)
                   : []),
               ] as const
@@ -722,7 +791,7 @@ export default function ViewUseCasePage() {
             versions={versions}
             hasDraft={draft != null}
             comments={comments}
-            onCommentElement={setCommentFocus}
+            onCommentElement={focusComment}
             initialFrom={params.get('from') ? Number(params.get('from')) : undefined}
           />
         ) : doc && shown ? (
@@ -744,8 +813,17 @@ export default function ViewUseCasePage() {
                 : undefined
             }
             commentCounts={commentCounts}
-            onCommentElement={setCommentFocus}
+            onCommentElement={focusComment}
           />
+        ) : previewingDraft ? (
+          <div
+            role={preview?.status === 'error' ? 'alert' : 'status'}
+            className="flex-1 rounded-lg border border-dashed border-stitch-border p-8 text-center text-sm text-stitch-muted"
+          >
+            {preview?.status === 'error' ? 'Could not load the working draft.'
+              : preview?.status === 'missing' ? 'The working draft is no longer available.'
+              : 'Loading working draft…'}
+          </div>
         ) : (
           <div className="flex-1 rounded-lg border border-dashed border-stitch-border p-8 text-center text-sm text-stitch-muted">
             Nothing published yet.
@@ -761,9 +839,9 @@ export default function ViewUseCasePage() {
           versionId={version?.id ?? null}
           canComment={canLink}
           locked={false}
-          csrfToken={csrfToken}
-          focusElement={commentFocus}
-          onFocusElement={setCommentFocus}
+          csrfToken={previewingDraft ? null : csrfToken}
+          focusElement={previewingDraft ? draftCommentFocus : commentFocus}
+          onFocusElement={focusComment}
           onPosted={(c) => setComments((all) => [...all, c])}
           onChanged={(commentId, update) => setComments((all) => update
             ? all.map((comment) => comment.id === commentId ? { ...comment, ...update } : comment)

@@ -551,6 +551,10 @@ export class MarreqClient {
     return this.request(this.project("/requirements/ask"), { method: "POST", body: JSON.stringify(payload) });
   }
 
+  async listProjectMembers() {
+    return this.request(this.project("/members"));
+  }
+
   async listReviewers() {
     return this.request(this.project("/reviewers"));
   }

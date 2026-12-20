@@ -3,17 +3,22 @@
 
 //! `@username` mentions in comment bodies.
 //!
-//! A mention is `@` followed by a username (`[A-Za-z0-9_]`, 3–50 characters, the
-//! same rule user validation applies). The `@` must start the text or follow a
-//! character that is neither a word character nor `@`, so e-mail addresses such as
-//! `alice@example.com` are not mentions. The frontend mirrors this rule in
-//! `frontend/src/utils/mentions.ts`.
+//! A mention is `@` followed by a username (`[A-Za-z0-9_-]`, 3–50 characters, with
+//! no hyphen at either end: the same rule user validation applies). Hyphens that
+//! end the run are punctuation, so `@bob-` mentions `bob`. The `@` must start the
+//! text or follow a character that is neither a word character nor `@`, so e-mail
+//! addresses such as `alice@example.com` are not mentions. The frontend mirrors
+//! this rule in `frontend/src/utils/mentions.ts`.
 
 const MIN_LEN: usize = 3;
 const MAX_LEN: usize = 50;
 
 fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn is_username_char(c: char) -> bool {
+    is_word(c) || c == '-'
 }
 
 /// Usernames mentioned in `body`, lower-cased and de-duplicated, in order of first
@@ -26,13 +31,18 @@ pub fn extract_mentions(body: &str) -> Vec<String> {
         let boundary = prev.is_none_or(|p| !p.is_alphanumeric() && p != '_' && p != '@');
         if c == '@' && boundary {
             let start = i + 1;
-            let end = body[start..]
-                .find(|ch: char| !is_word(ch))
+            let run_end = body[start..]
+                .find(|ch: char| !is_username_char(ch))
                 .map_or(body.len(), |n| start + n);
+            // A username starts and ends with a word character.
+            let name = body[start..run_end].trim_end_matches('-');
+            let end = start + name.len();
             let next = body[end..].chars().next();
-            let len = end - start;
-            if (MIN_LEN..=MAX_LEN).contains(&len) && !next.is_some_and(char::is_alphanumeric) {
-                let name = body[start..end].to_ascii_lowercase();
+            if name.starts_with(is_word)
+                && (MIN_LEN..=MAX_LEN).contains(&name.len())
+                && !next.is_some_and(char::is_alphanumeric)
+            {
+                let name = name.to_ascii_lowercase();
                 if !found.contains(&name) {
                     found.push(name);
                 }
@@ -73,6 +83,35 @@ mod tests {
         let long = format!("@{}", "a".repeat(51));
         assert!(extract_mentions(&format!("@ab @ {long}")).is_empty());
         assert_eq!(extract_mentions(&format!("@{}", "a".repeat(50))).len(), 1);
+    }
+
+    #[test]
+    fn finds_hyphenated_usernames() {
+        assert_eq!(
+            extract_mentions("@ramon-valles, ask @siot-ramon-valles and @a-b"),
+            vec!["ramon-valles", "siot-ramon-valles", "a-b"]
+        );
+    }
+
+    #[test]
+    fn trailing_hyphens_are_punctuation() {
+        assert_eq!(
+            extract_mentions("@bob- then @carol-- and (@ramon-valles-)"),
+            vec!["bob", "carol", "ramon-valles"]
+        );
+    }
+
+    #[test]
+    fn ignores_leading_hyphen_and_hyphen_before_email() {
+        assert!(extract_mentions("@-bob and mail ramon-valles@example.com").is_empty());
+    }
+
+    #[test]
+    fn hyphen_counts_toward_length() {
+        assert!(extract_mentions("@a-").is_empty());
+        assert_eq!(extract_mentions("@a-b"), vec!["a-b"]);
+        let long = format!("@{}-{}", "a".repeat(25), "b".repeat(25));
+        assert!(extract_mentions(&long).is_empty());
     }
 
     #[test]

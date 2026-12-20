@@ -837,16 +837,37 @@ mod tests {
         }
 
         #[test]
-        fn user_username_invalid_with_dash() {
-            let mut user = valid_user();
-            user.username = "user-name".to_string();
-            let result = validate_user(&user);
-            assert!(result.is_err());
-            match result.unwrap_err() {
-                ValidationError::InvalidFormat { field, .. } => {
-                    assert_eq!(field, "username");
+        fn user_username_valid_with_hyphen() {
+            for username in ["user-name", "siot-ramon-valles", "a-b", "user_name-2"] {
+                let mut user = valid_user();
+                user.username = username.to_string();
+                assert!(validate_user(&user).is_ok(), "{username} should be valid");
+            }
+        }
+
+        #[test]
+        fn user_username_invalid_with_leading_or_trailing_hyphen() {
+            for username in ["-username", "username-", "-", "---"] {
+                let mut user = valid_user();
+                user.username = username.to_string();
+                match validate_user(&user) {
+                    Err(ValidationError::InvalidFormat { field, .. }) => {
+                        assert_eq!(field, "username", "{username}");
+                    }
+                    other => panic!("Expected InvalidFormat error for {username}, got {other:?}"),
                 }
-                _ => panic!("Expected InvalidFormat error"),
+            }
+        }
+
+        #[test]
+        fn user_username_hyphenated_reserved_namespace_still_rejected() {
+            let mut user = valid_user();
+            user.username = "Change-Password".to_string();
+            match validate_user(&user) {
+                Err(ValidationError::InvalidFormat { message, .. }) => {
+                    assert!(message.contains("reserved"), "{message}");
+                }
+                other => panic!("Expected reserved namespace error, got {other:?}"),
             }
         }
 
@@ -1431,23 +1452,6 @@ mod tests {
             assert!(!regex.is_match("TAG-NAME")); // dash
             assert!(!regex.is_match("TAG NAME")); // space
             assert!(!regex.is_match("TAG@NAME")); // special char
-        }
-
-        #[test]
-        fn username_regex_valid_patterns() {
-            let regex = Regex::new(r"^[A-Za-z0-9_]+$").unwrap();
-            assert!(regex.is_match("username"));
-            assert!(regex.is_match("user123"));
-            assert!(regex.is_match("user_name"));
-            assert!(regex.is_match("User123"));
-        }
-
-        #[test]
-        fn username_regex_invalid_patterns() {
-            let regex = Regex::new(r"^[A-Za-z0-9_]+$").unwrap();
-            assert!(!regex.is_match("user-name")); // dash
-            assert!(!regex.is_match("user name")); // space
-            assert!(!regex.is_match("user@name")); // special char
         }
 
         #[test]

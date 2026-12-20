@@ -111,10 +111,12 @@ impl UserProvisioningService {
 fn available_username<R: Repository>(repo: &R, candidate: &str) -> Result<String, RepoError> {
     let mut stem: String = candidate
         .chars()
-        .filter(|character| character.is_ascii_alphanumeric() || *character == '_')
+        .filter(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
         .collect::<String>()
         .to_lowercase();
     stem.truncate(42);
+    // Usernames cannot start or end with a hyphen.
+    let mut stem = stem.trim_matches('-').to_owned();
     if stem.len() < 3 {
         stem = "user".into();
     }
@@ -152,6 +154,20 @@ mod tests {
             .unwrap();
         assert!(id > 0);
         assert_eq!(available_username(&repo, "Alice").unwrap(), "alice_3");
+    }
+
+    #[test]
+    fn username_keeps_inner_hyphens() {
+        let repo = DieselRepoMock::default();
+        assert_eq!(
+            available_username(&repo, "Ramon-Valles").unwrap(),
+            "ramon-valles"
+        );
+        assert_eq!(
+            available_username(&repo, "-ramon.valles-").unwrap(),
+            "ramonvalles"
+        );
+        assert_eq!(available_username(&repo, "-a-").unwrap(), "user");
     }
 
     #[test]

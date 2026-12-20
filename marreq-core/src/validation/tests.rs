@@ -838,23 +838,30 @@ mod tests {
 
         #[test]
         fn user_username_valid_with_hyphen() {
-            for username in ["user-name", "siot-ramon-valles", "a-b", "user_name-2"] {
+            for (case, username) in ["user-name", "siot-ramon-valles", "a-b", "user_name-2"]
+                .iter()
+                .enumerate()
+            {
                 let mut user = valid_user();
-                user.username = username.to_string();
-                assert!(validate_user(&user).is_ok(), "{username} should be valid");
+                user.username = (*username).to_string();
+                assert!(validate_user(&user).is_ok(), "case {case} should be valid");
             }
         }
 
         #[test]
         fn user_username_invalid_with_leading_or_trailing_hyphen() {
-            for username in ["-username", "username-", "-", "---"] {
+            for (case, username) in ["-username", "username-", "-ab", "ab-", "---"]
+                .iter()
+                .enumerate()
+            {
                 let mut user = valid_user();
-                user.username = username.to_string();
+                user.username = (*username).to_string();
                 match validate_user(&user) {
                     Err(ValidationError::InvalidFormat { field, .. }) => {
-                        assert_eq!(field, "username", "{username}");
+                        assert_eq!(field, "username", "case {case}");
                     }
-                    other => panic!("Expected InvalidFormat error for {username}, got {other:?}"),
+                    Err(other) => panic!("case {case}: expected InvalidFormat, got {other:?}"),
+                    Ok(()) => panic!("case {case}: expected InvalidFormat, got Ok"),
                 }
             }
         }

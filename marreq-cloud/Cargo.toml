@@ -1,13 +1,10 @@
 [package]
 name = "marreq-cloud"
 version = "0.1.4"
-edition = "2024"
-license = "AGPL-3.0-or-later"
+edition.workspace = true
+license.workspace = true
 description = "Marreq hosted SaaS binary (self-registration, email verification, single bootstrap admin, personal workspaces)."
-authors = [
-    "Màrius Montón <marius.monton@gmail.com>",
-    "Ramon Vallés <vallespuigramon@gmail.com>",
-]
+authors.workspace = true
 
 [[bin]]
 name = "marreq-cloud"

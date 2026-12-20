@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useOutletContext } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,18 @@ vi.mock('@/components/matrix/MatrixView', () => ({ default: () => <p>matrix view
 vi.mock('@/components/RequirementsViewSwitcher', () => ({ default: () => null }));
 vi.mock('@/context/DashboardContext', () => ({
   useDashboard: () => ({ dashboard: { projects: [{ id: 5, name: 'Space Project' }] } }),
+}));
+vi.mock('@/api/client', () => ({
+  listRequirementStatuses: vi.fn(async () => [
+    { id: 2, title: 'Accepted', description: '', tag: 'acc', project_id: 5, is_system: false, tag_color: null },
+  ]),
+  listCategories: vi.fn(async () => []),
+  listSavedViews: vi.fn(async () => [
+    {
+      id: 4, project_id: 5, owner_id: 1, name: 'Open items', description: null, visibility: 'shared',
+      definition: {}, locked: false, locked_at: null, created_at: '', updated_at: '',
+    },
+  ]),
 }));
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
@@ -88,6 +100,27 @@ describe('TraceabilityPage views', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('?view=dsm&mx_suspect=1');
     await user.click(screen.getByRole('button', { name: /Matrix/ }));
     expect(screen.getByText('matrix view')).toBeInTheDocument();
+  });
+});
+
+describe('TraceabilityPage shared toolbar (issue #465)', () => {
+  it('places the Graph views in the shared toolbar and keeps Requirements filters read-only', async () => {
+    const user = userEvent.setup();
+    renderPage('?view=dsm&status=2&approval=draft&saved_view=4');
+
+    const toolbar = screen.getByRole('region', { name: 'Requirements view controls' });
+    expect(within(toolbar).getByRole('group', { name: 'Graph view' })).toBeVisible();
+    expect(within(toolbar).getByRole('button', { name: 'DSM' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await within(toolbar).findByRole('button', { name: 'Saved views: Open items' }))
+      .toHaveAttribute('aria-disabled', 'true');
+    const filters = within(toolbar).getByRole('group', { name: 'Filters' });
+    await waitFor(() => expect(filters).toHaveTextContent('Status: Accepted'));
+    expect(filters).toHaveTextContent('Approval: Draft');
+    expect(within(toolbar).queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
+    expect(within(toolbar).getByRole('button', { name: 'Filter' })).toHaveAttribute('aria-disabled', 'true');
+
+    await user.click(within(toolbar).getByRole('button', { name: 'Matrix' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('?view=matrix&status=2&approval=draft&saved_view=4');
   });
 });
 

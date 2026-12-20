@@ -1,5 +1,6 @@
 import { Link, useLocation, useOutletContext } from 'react-router-dom';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
+import { pickSharedViewParams } from '@/utils/requirementsUrlState';
 
 export default function RequirementsViewSwitcher() {
   const { basePath } = useOutletContext<ProjectOutletContext>();
@@ -15,13 +16,18 @@ export default function RequirementsViewSwitcher() {
   const listActive = onReqSection && listView;
   const graphActive = onGraph;
 
+  // Within Requirements the whole query is kept; to and from Graph only the
+  // shared toolbar state (filters, sort, saved view) travels (issue #465).
   const requirementsUrl = (mode: 'table' | 'list') => {
-    const next = new URLSearchParams(loc.search);
+    const next = onGraph ? pickSharedViewParams(sp) : new URLSearchParams(loc.search);
     if (mode === 'list') next.set('view', 'list');
     else next.delete('view');
     const query = next.toString();
     return `${basePath}/requirements${query ? `?${query}` : ''}`;
   };
+
+  const graphQuery = (onGraph ? new URLSearchParams(loc.search) : pickSharedViewParams(sp)).toString();
+  const graphUrl = `${basePath}/traceability${graphQuery ? `?${graphQuery}` : ''}`;
 
   const seg =
     'flex items-center gap-2 px-4 py-1.5 text-xs font-bold rounded-md transition-colors';
@@ -48,7 +54,7 @@ export default function RequirementsViewSwitcher() {
         List
       </Link>
       <Link
-        to={`${basePath}/traceability`}
+        to={graphUrl}
         aria-current={graphActive ? 'page' : undefined}
         className={`${seg} ${graphActive ? active : inactive}`}
       >

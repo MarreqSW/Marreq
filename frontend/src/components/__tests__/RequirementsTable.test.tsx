@@ -101,7 +101,8 @@ async function downloadRequirementsCsv() {
     clicked(this);
   });
 
-  await userEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+  await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Download CSV' }));
 
   expect(createObjectURL).toHaveBeenCalledTimes(1);
   expect(clicked).toHaveBeenCalledTimes(1);
@@ -111,6 +112,26 @@ async function downloadRequirementsCsv() {
   if (!(blob instanceof Blob)) throw new Error('Expected a CSV Blob');
   expect(blob.type).toBe('text/csv;charset=utf-8');
   return parseCsv(await blob.text());
+}
+
+type User = ReturnType<typeof userEvent.setup> | typeof userEvent;
+
+/** Adds a filter through the two-step "+ Filter" menu (issue #465). */
+async function filterBy(user: User, field: string, value: string) {
+  await user.click(screen.getByRole('button', { name: 'Filter' }));
+  await user.click(screen.getByRole('menuitem', { name: field }));
+  await user.click(screen.getByRole('menuitemradio', { name: value }));
+}
+
+async function sortBy(user: User, column: string) {
+  await user.click(screen.getByRole('button', { name: /^Sort requirements/ }));
+  await user.click(screen.getByRole('menuitemradio', { name: column }));
+}
+
+async function toggleColumn(user: User, column: string) {
+  await user.click(screen.getByRole('button', { name: 'Columns' }));
+  await user.click(screen.getByRole('menuitemcheckbox', { name: column }));
+  await user.keyboard('{Escape}');
 }
 
 function Harness({ search = '', globalSearch = '' }: { search?: string; globalSearch?: string }) {
@@ -288,8 +309,7 @@ describe('RequirementsTable views', () => {
 
     render(<Harness />);
     await screen.findByText(alpha.title);
-    await userEvent.click(screen.getByText('Columns'));
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Author' }));
+    await toggleColumn(userEvent, 'Author');
     expect(screen.queryByRole('columnheader', { name: 'Author' })).not.toBeInTheDocument();
 
     expect(await downloadRequirementsCsv()).toEqual([
@@ -336,8 +356,8 @@ describe('RequirementsTable views', () => {
     ]);
     render(<Harness search="?approval=approved" globalSearch="Requirement" />);
     await screen.findByText('Requirement 001');
-    await userEvent.selectOptions(screen.getByLabelText('Sort requirements'), 'title');
-    await userEvent.click(screen.getByTitle('Toggle sort direction'));
+    await sortBy(userEvent, 'Title');
+    await sortBy(userEvent, 'Descending');
     await screen.findByText('Requirement 026');
     expect(screen.queryByText('Requirement 001')).not.toBeInTheDocument();
 
@@ -352,6 +372,52 @@ describe('RequirementsTable views', () => {
     render(<Harness globalSearch="unmatched phrase" />);
     await screen.findByText('No requirements match filters.');
     expect(await downloadRequirementsCsv()).toEqual([csvHeaders]);
+  });
+
+  it('disables CSV during the initial load and after a load error', async () => {
+    const user = userEvent.setup();
+    const requirements = pendingResult<Requirement[]>();
+    vi.mocked(api.listRequirements).mockReturnValueOnce(requirements.promise);
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL');
+    const registry = render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    const csv = screen.getByRole('menuitem', { name: 'Download CSV' });
+    expect(csv).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: /Download Excel/ })).toHaveFocus();
+    await user.click(csv);
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    await act(async () => requirements.resolve([alpha]));
+    expect(csv).toBeEnabled();
+    registry.unmount();
+
+    vi.mocked(api.listRequirements).mockRejectedValueOnce(new Error('Registry unavailable'));
+    render(<Harness />);
+    await screen.findByText('Registry unavailable');
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Download CSV' })).toBeDisabled();
+  });
+
+  it('waits for the new query before exporting after a filter is removed', async () => {
+    const user = userEvent.setup();
+    const requirements = pendingResult<Requirement[]>();
+    vi.mocked(api.listRequirements)
+      .mockResolvedValueOnce([alpha])
+      .mockReturnValueOnce(requirements.promise);
+    render(<Harness search="?approval=approved" />);
+    await screen.findByText(alpha.title);
+
+    await user.click(screen.getByRole('button', { name: 'Remove Approval filter: Approved' }));
+    const actions = screen.getByRole('button', { name: 'More actions' });
+    await user.click(actions);
+    expect(screen.getByRole('menuitem', { name: 'Download CSV' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+
+    await act(async () => requirements.resolve([alpha, parent]));
+    expect((await downloadRequirementsCsv()).slice(1).map(([key]) => key)).toEqual([
+      alpha.reference_code, parent.reference_code,
+    ]);
   });
 
   it('neutralizes formula-like values throughout the downloaded row without splitting cells', async () => {
@@ -484,19 +550,23 @@ describe('RequirementsTable views', () => {
     expect(requirementsUrl()).toBe('/demo/requirements?page=3');
   });
 
-  it.each(['Filter by status', 'Sort requirements', 'Global Search'])(
+  it.each([
+    ['the status filter', '/demo/requirements?status=2'],
+    ['the sort order', '/demo/requirements?sort=title'],
+    ['Global Search', '/demo/requirements'],
+  ])(
     'resets the page when the user changes %s',
-    async (label) => {
+    async (label, url) => {
       vi.mocked(api.listRequirements).mockResolvedValue(paginatedRequirements);
       const user = userEvent.setup();
       render(<PaginationHarness search="?page=3" />);
       await screen.findByText('Requirement 051');
 
-      const control = screen.getByLabelText(label);
-      if (label === 'Global Search') await user.type(control, 'Requirement');
-      else await user.selectOptions(control, label === 'Filter by status' ? '2' : 'title');
+      if (label === 'Global Search') await user.type(screen.getByLabelText(label), 'Requirement');
+      else if (label === 'the sort order') await sortBy(user, 'Title');
+      else await filterBy(user, 'Status', 'Ready for review');
       expect(await screen.findByText('Requirement 001')).toBeVisible();
-      expect(requirementsUrl()).toBe('/demo/requirements');
+      expect(requirementsUrl()).toBe(url);
     },
   );
 
@@ -523,13 +593,15 @@ describe('RequirementsTable views', () => {
     const user = userEvent.setup();
     render(<PaginationHarness search="?page=3&from=dashboard" />);
     await screen.findByText('Requirement 051');
-    const savedViews = screen.getByLabelText('Saved views');
-    await waitFor(() => expect(savedViews).toBeEnabled());
-    await user.selectOptions(savedViews, '12');
+    const savedViews = screen.getByRole('button', { name: /^Saved views/ });
+    await waitFor(() => expect(savedViews).not.toHaveAttribute('aria-disabled'));
+    await user.click(savedViews);
+    await user.click(screen.getByRole('menuitemradio', { name: 'Review queue' }));
 
     expect(await screen.findByRole('heading', { name: 'Requirement 001' })).toBeVisible();
     expect(screen.getByLabelText('Requirements per page')).toHaveValue('50');
-    expect(requirementsUrl()).toBe('/demo/requirements?from=dashboard&saved_view=12&view=list');
+    expect(requirementsUrl()).toBe('/demo/requirements?from=dashboard&saved_view=12&view=list&sort=title');
+    expect(screen.getByRole('button', { name: 'Saved views: Review queue' })).toBeVisible();
   });
 
   it('waits for a linked saved view before fetching and preserves its page in Strict Mode', async () => {
@@ -547,8 +619,39 @@ describe('RequirementsTable views', () => {
     expect(api.listRequirements).not.toHaveBeenCalled();
     await act(async () => view.resolve(savedView));
     expect(await screen.findByRole('heading', { name: 'Requirement 051' })).toBeVisible();
-    expect(requirementsUrl()).toBe('/demo/requirements?saved_view=12&page=2&view=list');
-    expect(api.listRequirements).toHaveBeenCalledExactlyOnceWith(5, expect.objectContaining({ view_id: 12 }));
+    expect(requirementsUrl()).toBe('/demo/requirements?saved_view=12&page=2&sort=title&view=list');
+    expect(api.listRequirements).toHaveBeenCalledExactlyOnceWith(5, expect.objectContaining({
+      sort_column: 'title',
+    }));
+  });
+
+  it('keeps the last saved-view filter cleared in the results and on reload', async () => {
+    const view = {
+      ...savedView,
+      definition: {
+        ...savedView.definition,
+        filters: { approval_state: 'approved' },
+        sort: { column: null, dir: 'asc' },
+      },
+    } satisfies SavedView;
+    vi.mocked(api.getSavedView).mockResolvedValue(view);
+    vi.mocked(api.listSavedViews).mockResolvedValue([view]);
+    vi.mocked(api.listRequirements).mockImplementation(async (_projectId, query) => (
+      query?.approval_state === 'approved' || query?.view_id === view.id ? [alpha] : [alpha, parent]
+    ));
+    const registry = render(<PaginationHarness search="?saved_view=12" />);
+    await screen.findByRole('heading', { name: alpha.title });
+    expect(screen.queryByText(parent.title)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Approval filter: Approved' }));
+    expect(await screen.findByRole('heading', { name: parent.title })).toBeVisible();
+    const search = new URL(requirementsUrl(), 'https://test.invalid').search;
+    expect(new URLSearchParams(search).get('saved_view')).toBe('12');
+    registry.unmount();
+
+    render(<PaginationHarness search={search} />);
+    expect(await screen.findByRole('heading', { name: parent.title })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Saved views: Review queue (modified)' })).toBeVisible();
   });
 
   it('uses the destination project URL and result set when switching projects', async () => {
@@ -696,10 +799,10 @@ describe('RequirementsTable views', () => {
     render(<RouterProvider router={router} />);
     await user.click(await screen.findByRole('button', { name: 'Edit mode' }));
     await user.type(screen.getByRole('textbox', { name: 'Title for REQ-SYS-010' }), ' staged');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by approval' }), 'approved');
+    await filterBy(user, 'Approval', 'Approved');
     expect(screen.queryByRole('textbox', { name: 'Title for REQ-SYS-010' })).not.toBeInTheDocument();
     expect(screen.getByText('1 requirement with unsaved changes')).toBeVisible();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by approval' }), 'all');
+    await user.click(screen.getByRole('button', { name: 'Remove Approval filter: Approved' }));
     expect(screen.getByRole('textbox', { name: 'Title for REQ-SYS-010' })).toHaveValue('Session security staged');
     const unload = new Event('beforeunload', { cancelable: true });
     expect(window.dispatchEvent(unload)).toBe(false);
@@ -716,7 +819,7 @@ describe('RequirementsTable views', () => {
   it('opens filtered by approval from a ?approval= link', async () => {
     render(<Harness search="?approval=draft" />);
     expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Filter by approval' })).toHaveValue('draft');
+    expect(screen.getByRole('button', { name: 'Remove Approval filter: Draft' })).toBeVisible();
     expect(screen.getByText(parent.title)).toBeInTheDocument();
     expect(screen.queryByText(alpha.title)).not.toBeInTheDocument();
   });
@@ -726,7 +829,7 @@ describe('RequirementsTable views', () => {
 
     expect(await screen.findByRole('list', { name: 'Requirements for review' })).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.queryByText('Columns')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeInTheDocument();
     const article = screen.getByRole('heading', { name: alpha.title }).closest('article');
     expect(article).not.toBeNull();
     expect(article!.querySelector('header')).toHaveClass('flex-col', 'sm:flex-row');
@@ -780,7 +883,7 @@ describe('RequirementsTable views', () => {
     render(<Harness search="?view=list" />);
 
     await screen.findByText(alpha.description);
-    await user.selectOptions(screen.getByLabelText('Filter by category'), '3');
+    await filterBy(user, 'Category', 'Security');
     expect(screen.getByText(alpha.description)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(parent.description)).not.toBeInTheDocument());
   });
@@ -794,8 +897,7 @@ describe('RequirementsTable views', () => {
     );
 
     await screen.findByRole('table');
-    await user.click(screen.getByText('Columns'));
-    await user.click(screen.getByRole('checkbox', { name: 'Modified' }));
+    await toggleColumn(user, 'Modified');
     expect(screen.queryByRole('columnheader', { name: 'Modified' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Show List' }));
@@ -835,7 +937,7 @@ describe('RequirementsTable views', () => {
     render(<Harness search="?saved_view=12" />);
 
     expect(await screen.findByText(alpha.description)).toBeInTheDocument();
-    expect(screen.queryByText('Columns')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeInTheDocument();
     expect(api.getSavedView).toHaveBeenCalledWith(5, 12);
   });
 });

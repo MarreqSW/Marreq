@@ -1,5 +1,6 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/StatusBadge';
+import { useDismissOnOutsidePointer, useMenuKeyboard } from '@/hooks/useMenuKeyboard';
 
 export type StatusOption = { id: number; title: string; tag_color: string | null };
 
@@ -21,55 +22,22 @@ export default function AddStatusMenu({ category, options, selected, onToggle }:
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const menuId = useId();
   const chosen = new Set(selected);
 
-  useEffect(() => {
-    if (!open) return;
-    itemRefs.current[0]?.focus();
-    const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
-
-  function close(returnFocus: boolean) {
+  const close = useCallback((returnFocus: boolean) => {
     setOpen(false);
     if (returnFocus) buttonRef.current?.focus();
-  }
+  }, []);
+  const dismiss = useCallback(() => setOpen(false), []);
+  useDismissOnOutsidePointer(open, rootRef, dismiss);
+  const onMenuKeyDown = useMenuKeyboard(menuRef, close);
 
-  function onMenuKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const items = itemRefs.current.filter((el): el is HTMLButtonElement => el != null);
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    const focus = (i: number) => items[(i + items.length) % items.length]?.focus();
-    switch (e.key) {
-      case 'ArrowDown':
-        e.preventDefault();
-        focus(at + 1);
-        break;
-      case 'ArrowUp':
-        e.preventDefault();
-        focus(at - 1);
-        break;
-      case 'Home':
-        e.preventDefault();
-        focus(0);
-        break;
-      case 'End':
-        e.preventDefault();
-        focus(items.length - 1);
-        break;
-      case 'Escape':
-        e.preventDefault();
-        close(true);
-        break;
-      case 'Tab':
-        close(false);
-        break;
-    }
-  }
+  useEffect(() => {
+    if (open) itemRefs.current[0]?.focus();
+  }, [open]);
 
   return (
     <div className="relative" ref={rootRef}>
@@ -96,6 +64,7 @@ export default function AddStatusMenu({ category, options, selected, onToggle }:
       </button>
       {open ? (
         <div
+          ref={menuRef}
           id={menuId}
           role="menu"
           aria-label={`${category[0].toUpperCase()}${category.slice(1)} filters`}

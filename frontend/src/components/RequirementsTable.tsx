@@ -5,8 +5,11 @@ import { escapeSpreadsheetCsv, downloadCsv } from '@/utils/tableUtils';
 import { formatUserLabel } from '@/utils/userLabel';
 import { preventEditNavigationIfUnconfirmed } from '@/utils/confirmEditApprovedRequirement';
 import { Pagination } from '@/components/table/Pagination';
-import { CsvDownloadButton, ExcelDownloadButton } from '@/components/table/CsvDownloadButton';
-import SavedViewsToolbar from '@/components/SavedViewsToolbar';
+import SavedViewsMenu from '@/components/requirementsToolbar/SavedViewsMenu';
+import RequirementsToolbar from '@/components/requirementsToolbar/RequirementsToolbar';
+import { ColumnsMenu, OverflowMenu, SortMenu } from '@/components/requirementsToolbar/ViewControls';
+import { buildRequirementFilterFields, filterPatch } from '@/components/requirementsToolbar/filterFields';
+import { icon, toolbarButton } from '@/components/requirementsToolbar/toolbarStyles';
 import RequirementReviewCard from '@/components/RequirementReviewCard';
 import { ApiError } from '@/api/transport';
 import RequirementTableNavigationGuard from './RequirementTableNavigationGuard';
@@ -30,7 +33,6 @@ import type {
   ProjectMember,
   Requirement,
   RequirementsColumnId,
-  RequirementsSortColumn,
   RequirementStatus,
   SavedView,
   User,
@@ -41,6 +43,12 @@ import {
   parseSavedViewDefinition,
   type RequirementsQueryState,
 } from '@/utils/savedViewDefinition';
+import {
+  hasFilterParams,
+  readFiltersFromParams,
+  writeFiltersToParams,
+  type RequirementsUrlFilters,
+} from '@/utils/requirementsUrlState';
 import { StatusBadge } from './StatusBadge';
 
 function formatModified(iso: string): string {
@@ -123,15 +131,25 @@ export default function RequirementsTable({
   const discardButton = useRef<HTMLButtonElement>(null);
   const [exportingXlsx, setExportingXlsx] = useState(false);
   const [exportErr, setExportErr] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | number>('all');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | number>('all');
-  // Deep-link: ?approval=draft|reviewed|approved (e.g. from the start screen, issue #387).
-  const [approvalFilter, setApprovalFilter] = useState<'all' | string>(() => {
-    const requested = searchParams.get('approval');
-    return requested && ['draft', 'reviewed', 'approved'].includes(requested) ? requested : 'all';
-  });
-  const [sortColumn, setSortColumn] = useState<RequirementsSortColumn>(null);
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  // Filters and sort live in the URL (issue #465), so Table, List and Graph share them.
+  // ?approval=draft|reviewed|approved deep links still work (issue #387).
+  const { statusFilter, categoryFilter, approvalFilter, sortColumn, sortDir } = useMemo(
+    () => readFiltersFromParams(searchParams),
+    [searchParams],
+  );
+  const updateFilters = useCallback(
+    (patch: Partial<RequirementsUrlFilters>) => {
+      setSearchParams(
+        (prev) => {
+          const next = writeFiltersToParams(prev, patch);
+          if (next.toString() !== prev.toString()) next.delete('page');
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
   const [visibleColumns, setVisibleColumns] = useState<RequirementsColumnId[]>(
     () => defaultQueryState().columns,
   );
@@ -186,15 +204,13 @@ export default function RequirementsTable({
     ],
   );
 
-  const applyQueryState = useCallback(
-    (state: RequirementsQueryState) => {
-      setStatusFilter(state.statusFilter);
-      setCategoryFilter(state.categoryFilter);
-      setApprovalFilter(state.approvalFilter);
-      previousSearch.current = state.q.trim().toLowerCase();
-      setGlobalSearch(state.q);
-      setSortColumn(state.sortColumn);
-      setSortDir(state.sortDir);
+  /** The parts of a saved view that are not URL state. */
+  const applyLocalViewState = useCallback(
+    (state: RequirementsQueryState, withSearch: boolean) => {
+      if (withSearch) {
+        previousSearch.current = state.q.trim().toLowerCase();
+        setGlobalSearch(state.q);
+      }
       setVisibleColumns(state.columns);
       setDefaultPageSize(state.pageSize);
     },
@@ -204,14 +220,14 @@ export default function RequirementsTable({
   const onApplyView = (view: SavedView) => {
     const state = parseSavedViewDefinition(view.definition);
     setSelectedViewId(view.id);
-    applyQueryState(state);
+    applyLocalViewState(state, true);
     const next = new URLSearchParams(searchParams);
     next.set('saved_view', String(view.id));
     if (state.viewMode === 'list') next.set('view', 'list');
     else next.delete('view');
     next.delete('page');
     next.delete('page_size');
-    setSearchParams(next, { replace: true });
+    setSearchParams(writeFiltersToParams(next, state), { replace: true });
   };
 
   const onSelectView = useCallback(
@@ -222,7 +238,7 @@ export default function RequirementsTable({
           const next = new URLSearchParams(prev);
           if (view) next.set('saved_view', String(view.id));
           else next.delete('saved_view');
-          return next;
+          return writeFiltersToParams(next, {});
         },
         { replace: true },
       );
@@ -245,19 +261,25 @@ export default function RequirementsTable({
     });
   }, []);
 
+  // The toolbar resolves the saved view. Sending view_id would fill any
+  // omitted filters from its definition, even when the user cleared them.
   const requirementsQuery = useMemo(() => ({
     projectId,
+    selectedViewId,
     options: {
       status_id: statusFilter === 'all' ? undefined : statusFilter,
       category_id: categoryFilter === 'all' ? undefined : categoryFilter,
       approval_state: approvalFilter === 'all' ? undefined : approvalFilter,
       sort_column: sortColumn ?? undefined,
       sort_dir: sortColumn ? sortDir : undefined,
-      view_id: selectedViewId ?? undefined,
     },
-  }), [projectId, statusFilter, categoryFilter, approvalFilter, sortColumn, sortDir, selectedViewId]);
-  const [completedQuery, setCompletedQuery] = useState<typeof requirementsQuery | null>(null);
-  const loading = restoringSavedView || completedQuery !== requirementsQuery;
+  }), [projectId, selectedViewId, statusFilter, categoryFilter, approvalFilter, sortColumn, sortDir]);
+  const [completedRequest, setCompletedRequest] = useState<{
+    query: typeof requirementsQuery;
+    refreshVersion: number;
+  } | null>(null);
+  const loading = restoringSavedView || completedRequest?.query !== requirementsQuery;
+  const csvDisabled = loading || err !== null || completedRequest?.refreshVersion !== refreshVersion;
 
   useEffect(() => {
     if (restoringSavedView) return;
@@ -286,7 +308,7 @@ export default function RequirementsTable({
       } catch (e) {
         if (!cancelled) setErr(e instanceof Error ? e.message : 'Load failed');
       } finally {
-        if (!cancelled) setCompletedQuery(requirementsQuery);
+        if (!cancelled) setCompletedRequest({ query: requirementsQuery, refreshVersion });
       }
     })();
     return () => {
@@ -295,28 +317,42 @@ export default function RequirementsTable({
   }, [requirementsQuery, restoringSavedView, refreshVersion]);
 
   // Restore the linked view before its filters and page size can be used to validate the page.
+  // Filters already in the URL are the user's working state (e.g. back from Graph) and win.
   const restoreSavedView = useEffectEvent((view: SavedView) => {
     const state = parseSavedViewDefinition(view.definition);
     setSelectedViewId(view.id);
-    applyQueryState(state);
-    const next = new URLSearchParams(searchParams);
+    applyLocalViewState(state, !globalSearch.trim());
+    const next = hasFilterParams(searchParams)
+      ? new URLSearchParams(searchParams)
+      : writeFiltersToParams(searchParams, state);
     if (state.viewMode === 'list') next.set('view', 'list');
     else next.delete('view');
-    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+    if (next.toString() === searchParams.toString()) return false;
+    // The view's filters reach the query through the URL: keep loading until it has changed.
+    restoredFrom.current = searchParams.toString();
+    setSearchParams(next, { replace: true });
+    return true;
   });
+  const restoredFrom = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (restoredFrom.current === null || searchParams.toString() === restoredFrom.current) return;
+    restoredFrom.current = null;
+    setRestoringSavedView(false);
+  }, [searchParams]);
 
   useEffect(() => {
     if (!restoringSavedView) return;
     let cancelled = false;
     (async () => {
+      let waitForUrl = false;
       try {
         const view = await getSavedView(projectId, initialSavedViewId);
-        if (!cancelled) restoreSavedView(view);
+        if (!cancelled) waitForUrl = restoreSavedView(view);
       } catch {
         /* ignore missing / forbidden view */
-      } finally {
-        if (!cancelled) setRestoringSavedView(false);
       }
+      if (!cancelled && !waitForUrl) setRestoringSavedView(false);
     })();
     return () => {
       cancelled = true;
@@ -528,17 +564,13 @@ export default function RequirementsTable({
     [filtered, sliceStart, pageSize],
   );
 
-  const resetFilters = () => {
-    if (statusFilter !== 'all' || categoryFilter !== 'all' || approvalFilter !== 'all' ||
-      sortColumn !== null || sortDir !== 'asc') {
-      setPage(1, true);
-    }
-    setStatusFilter('all');
-    setCategoryFilter('all');
-    setApprovalFilter('all');
-    setSortColumn(null);
-    setSortDir('asc');
-  };
+  const filterFields = useMemo(
+    () => buildRequirementFilterFields({ statusFilter, categoryFilter, approvalFilter }, statusOptions, categories),
+    [statusFilter, categoryFilter, approvalFilter, statusOptions, categories],
+  );
+
+  const clearFilters = () =>
+    updateFilters({ statusFilter: 'all', categoryFilter: 'all', approvalFilter: 'all' });
 
   const exportCsv = useCallback(() => {
     const headers = [
@@ -585,21 +617,17 @@ export default function RequirementsTable({
     }
   }, [projectId]);
 
-  if (loading && !editing) {
-    return (
+  const blockingLoad = loading && !editing;
+  const loadingBlock = (
       <div className="p-8 text-center text-stitch-muted font-mono italic border border-stitch-border rounded-xl bg-stitch-surface">
         Loading registry…
       </div>
-    );
-  }
-
-  if (err && !editing) {
-    return (
+  );
+  const errorBlock = (
       <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/25 text-red-200 text-sm">
         {err}
       </div>
-    );
-  }
+  );
 
   const cellInput =
     'w-full min-w-[90px] text-xs bg-stitch-elevated border border-stitch-accent/50 rounded-md px-2 py-1.5 text-stitch-fg focus-visible:ring-2 focus-visible:ring-stitch-accent disabled:opacity-50';
@@ -613,8 +641,41 @@ export default function RequirementsTable({
     return String(value || '—');
   }
 
+  const editingControls = editing ? (
+    <>
+      <button
+        ref={saveButton}
+        type="button"
+        className={`${toolbarButton} bg-stitch-accent text-stitch-on-accent hover:bg-stitch-accent-dim hover:text-stitch-on-accent`}
+        disabled={!pending.size || saving || !canEdit}
+        onClick={() => setConfirming(true)}
+      >
+        {saving ? 'Saving…' : 'Save changes'}
+      </button>
+      <button ref={discardButton} type="button" className={toolbarButton} disabled={saving} onClick={endEditing}>
+        Discard changes
+      </button>
+    </>
+  ) : canEdit && viewMode === 'table' ? (
+    <button
+      type="button"
+      ref={editButton}
+      aria-label="Edit mode"
+      title="Edit draft requirements in the table"
+      className={toolbarButton}
+      onClick={() => {
+        setSaveMessage('');
+        setEditing(true);
+        requestAnimationFrame(() => discardButton.current?.focus());
+      }}
+    >
+      <span aria-hidden className={icon}>edit</span>
+      <span className="hidden @4xl:inline">Edit mode</span>
+    </button>
+  ) : null;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <RequirementTableNavigationGuard pending={pending.size > 0} saving={saving} />
       {confirming && (
         <RequirementTableSaveDialog
@@ -625,40 +686,66 @@ export default function RequirementsTable({
         />
       )}
       <div role="status" className={saveMessage ? 'text-sm text-stitch-fg' : 'sr-only'}>{saveMessage}</div>
-      {(editing || (canEdit && viewMode === 'table')) && (
-        <section aria-label="Requirement editing" className="flex flex-wrap items-center gap-3">
-          {editing ? (
-            <>
-              <div className="mr-auto text-sm text-stitch-muted">
-                <p className="font-semibold text-stitch-fg">Editing requirements</p>
-                <p role="status">{pending.size} {pending.size === 1 ? 'requirement' : 'requirements'} with unsaved changes</p>
-                <p>Use the detail editor for Reviewed or Approved requirements.</p>
-              </div>
-              <button
-                ref={saveButton}
-                type="button"
-                className={editAction}
-                disabled={!pending.size || saving || !canEdit}
-                onClick={() => setConfirming(true)}
-              >
-                {saving ? 'Saving…' : 'Save changes'}
-              </button>
-              <button ref={discardButton} type="button" className={editAction} disabled={saving} onClick={endEditing}>
-                Discard changes
-              </button>
-            </>
-          ) : (
-            <button type="button" ref={editButton} className={editAction} onClick={() => {
-              setSaveMessage('');
-              setEditing(true);
-              requestAnimationFrame(() => discardButton.current?.focus());
-            }}>
-              Edit mode
-            </button>
-          )}
+      <RequirementsToolbar
+        savedViews={
+          <SavedViewsMenu
+            projectId={projectId}
+            currentUserId={currentUserId}
+            query={queryState}
+            selectedViewId={selectedViewId}
+            onSelectView={onSelectView}
+            onApplyView={onApplyView}
+          />
+        }
+        filterFields={filterFields}
+        onFilterChange={(id, value) => updateFilters(filterPatch(id, value))}
+        onClearFilters={clearFilters}
+        count={completedRequest ? filtered.length : null}
+        contextual={
+          <>
+            <SortMenu
+              column={sortColumn}
+              dir={sortDir}
+              onChange={(column, dir) => updateFilters({ sortColumn: column, sortDir: dir })}
+            />
+            {viewMode === 'table' ? <ColumnsMenu isVisible={colVisible} onToggle={toggleColumn} /> : null}
+            {editingControls}
+          </>
+        }
+        overflow={
+          <OverflowMenu
+            actions={[
+              {
+                id: 'csv',
+                label: 'Download CSV',
+                iconName: 'file_download',
+                onSelect: exportCsv,
+                disabled: csvDisabled,
+              },
+              {
+                id: 'xlsx',
+                label: 'Download Excel (whole project)',
+                iconName: 'table_chart',
+                onSelect: () => void exportXlsx(),
+                busy: exportingXlsx,
+              },
+            ]}
+          />
+        }
+      />
+      {editing ? (
+        <section
+          aria-label="Requirement editing"
+          className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md border border-stitch-accent/40 bg-stitch-accent/5 px-3 py-1.5 text-xs text-stitch-muted"
+        >
+          <span className="font-semibold text-stitch-fg">Editing requirements</span>
+          <span role="status">
+            {pending.size} {pending.size === 1 ? 'requirement' : 'requirements'} with unsaved changes
+          </span>
+          <span>Use the detail editor for Reviewed or Approved requirements.</span>
         </section>
-      )}
-      {err && <p role="alert" className="text-sm text-red-300">Could not refresh requirements. {err}</p>}
+      ) : null}
+      {err && editing && <p role="alert" className="text-sm text-red-300">Could not refresh requirements. {err}</p>}
       {[...pending].filter(([, entry]) => entry.error).map(([id, entry]) => (
         <div key={id} role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-500/30 p-3 text-sm text-stitch-fg">
           <span>{entry.original.reference_code || `REQ-${id}`}: {entry.error}</span>
@@ -671,171 +758,14 @@ export default function RequirementsTable({
         </div>
       ))}
 
-      <SavedViewsToolbar
-        projectId={projectId}
-        currentUserId={currentUserId}
-        query={queryState}
-        selectedViewId={selectedViewId}
-        onSelectView={onSelectView}
-        onApplyView={onApplyView}
-      />
-
-      {/* Filters bar — Image 2.html */}
-      <div className="bg-stitch-elevated p-4 rounded-xl border border-stitch-border flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-2 md:gap-3">
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-stitch-surface border border-stitch-border rounded-sm text-xs text-stitch-muted">
-            <span className="material-symbols-outlined text-sm">filter_list</span>
-            <span>Status:</span>
-            <select
-              aria-label="Filter by status"
-              value={statusFilter === 'all' ? 'all' : String(statusFilter)}
-              onChange={(e) => {
-                const v = e.target.value;
-                setStatusFilter(v === 'all' ? 'all' : Number(v));
-                setPage(1, true);
-              }}
-              className="bg-transparent text-stitch-accent font-bold text-xs border-none outline-hidden cursor-pointer"
-            >
-              <option value="all">All</option>
-              {statusOptions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-stitch-surface border border-stitch-border rounded-sm text-xs text-stitch-muted">
-            <span>Category:</span>
-            <select
-              aria-label="Filter by category"
-              value={categoryFilter === 'all' ? 'all' : String(categoryFilter)}
-              onChange={(e) => {
-                const v = e.target.value;
-                setCategoryFilter(v === 'all' ? 'all' : Number(v));
-                setPage(1, true);
-              }}
-              className="bg-transparent text-stitch-accent font-bold text-xs border-none outline-hidden cursor-pointer"
-            >
-              <option value="all">All</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-stitch-surface border border-stitch-border rounded-sm text-xs text-stitch-muted">
-            <span>Approval:</span>
-            <select
-              aria-label="Filter by approval"
-              value={approvalFilter}
-              onChange={(e) => {
-                setApprovalFilter(e.target.value);
-                setPage(1, true);
-              }}
-              className="bg-transparent text-stitch-accent font-bold text-xs border-none outline-hidden cursor-pointer"
-            >
-              <option value="all">All</option>
-              <option value="draft">Draft</option>
-              <option value="reviewed">Reviewed</option>
-              <option value="approved">Approved</option>
-            </select>
-          </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-stitch-surface border border-stitch-border rounded-sm text-xs text-stitch-muted">
-            <span>Sort:</span>
-            <select
-              aria-label="Sort requirements"
-              value={sortColumn ?? ''}
-              onChange={(e) => {
-                const v = e.target.value;
-                setSortColumn(v ? (v as Exclude<RequirementsSortColumn, null>) : null);
-                setPage(1, true);
-              }}
-              className="bg-transparent text-stitch-accent font-bold text-xs border-none outline-hidden cursor-pointer"
-            >
-              <option value="">Default</option>
-              <option value="key">Key</option>
-              <option value="title">Title</option>
-              <option value="category">Category</option>
-              <option value="status">Status</option>
-              <option value="approval">Approval</option>
-              <option value="modified">Modified</option>
-              <option value="author">Author</option>
-            </select>
-            <button
-              type="button"
-              disabled={!sortColumn}
-              onClick={() => {
-                setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-                setPage(1, true);
-              }}
-              className="text-stitch-accent font-bold disabled:opacity-40"
-              title="Toggle sort direction"
-            >
-              {sortDir === 'asc' ? '↑' : '↓'}
-            </button>
-          </div>
-          {viewMode === 'table' ? (
-            <details className="relative">
-              <summary className="list-none cursor-pointer text-xs text-stitch-accent font-bold flex items-center gap-1">
-                <span className="material-symbols-outlined text-sm">view_column</span>
-                Columns
-              </summary>
-              <div className="absolute z-20 mt-2 left-0 min-w-[160px] rounded-lg border border-stitch-border bg-stitch-surface p-2 shadow-stitch space-y-1">
-                {(
-                  [
-                    ['key', 'Key'],
-                    ['title', 'Title'],
-                    ['category', 'Category'],
-                    ['parents', 'Parents'],
-                    ['status', 'Status'],
-                    ['approval', 'Approval'],
-                    ['verification', 'Verification'],
-                    ['modified', 'Modified'],
-                    ['author', 'Author'],
-                    ['actions', 'Actions'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <label
-                    key={id}
-                    className="flex items-center gap-2 text-xs text-stitch-fg/90 px-1 py-0.5"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={colVisible(id)}
-                      onChange={() => toggleColumn(id)}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </details>
-          ) : null}
-          <div className="hidden sm:block h-4 w-px bg-stitch-border mx-1" />
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="text-xs text-stitch-accent font-bold flex items-center gap-1 hover:underline"
-          >
-            <span className="material-symbols-outlined text-sm">restart_alt</span>
-            Reset Filters
-          </button>
-        </div>
-        <div className="flex items-center gap-4">
-          <p className="text-[10px] text-stitch-muted font-mono">
-            {filtered.length.toLocaleString()} Requirements found
-          </p>
-          <CsvDownloadButton onClick={exportCsv} />
-          <ExcelDownloadButton onClick={exportXlsx} busy={exportingXlsx} />
-        </div>
-      </div>
-
       {exportErr ? (
-        <p className="mb-4 text-xs text-red-300" role="alert">
+        <p className="text-xs text-red-300" role="alert">
           {exportErr}
         </p>
       ) : null}
 
+      {blockingLoad ? loadingBlock : err && !editing ? errorBlock : (
+      <>
       {viewMode === 'list' ? (
         <ul aria-label="Requirements for review" className="space-y-3">
           {pageRows.map((req) => (
@@ -1160,6 +1090,8 @@ export default function RequirementsTable({
             />
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

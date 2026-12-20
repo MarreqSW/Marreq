@@ -239,13 +239,14 @@ Switch between the views with the tabs above the list:
 - **List** for reading and reviewing: one card per requirement with its statement, status, approval, parent, verification method, author and last change. It also works on narrow screens.
 - **Graph** opens **Traceability** ([§6](#6-traceability)), where the coverage graph, the hierarchy graph and the matrices live.
 
-Above the list:
+Table, List and Graph share one toolbar below the view tabs. Its controls keep their place when you switch views; only the view's own controls on the right change.
 
-- **Filters**: **Status**, **Category** and **Approval** (All, Draft, Reviewed, Approved), plus a **Sort** field with a ↑/↓ direction toggle. **Reset Filters** clears them. To search by text, use **Global Search** in the top bar.
-- **Saved views**: save the current filters and sort as a named view with **Save current as…**, either **Private** or **Shared** with the project. Pick a saved view to apply it, **Update** it with the current settings, or **Delete** it. A view used by a baseline is marked *locked* and cannot be changed. A saved view has its own link (`?saved_view=<id>`).
-- **Columns** (Table only): show or hide Key, Title, Category, Parents, Status, Approval, Verification, Modified, Author and Actions.
-- **Downloads**: **CSV** with all matching rows across pages in the current sort order and **Excel** with the whole project ([§9.2](#92-exporting-requirements-to-excel)).
-- The number of requirements found, and **Show rows** (25, 50 or 100 per page).
+- **Saved views** (left): the button shows the active view, or *All requirements*. Open it to apply a **Private** or **Shared** view, **Save current as…** a new view, or **Update** or **Delete** a view you own. A dot on the button means you have changed the filters, sort or columns since applying the view; **Update** saves those changes into it. A view used by a baseline shows a lock, is marked *Used in baseline*, and cannot be changed. A saved view has its own link (`?saved_view=<id>`).
+- **Filters** (middle): select **+ Filter**, choose a field (**Status**, **Category** or **Approval**), then a value. The filter applies at once and appears as a chip such as *Status: Accepted*. Select a chip to change its value, or its **×** to remove it. **Clear all** removes every filter when two or more are set. When the chips do not fit, the rest are grouped under **+N more**. On narrow screens, the chips are under **Filters (n)**. To search by text, use **Global Search** in the top bar.
+- On the right: the number of requirements found, **Sort** (a column, or *Default order*, and **Ascending** or **Descending**), **Columns** (Table only: show or hide Key, Title, Category, Parents, Status, Approval, Verification, Modified, Author and Actions), **Edit mode** (Table only, see below) and **More actions** (⋯) with the downloads: **Download CSV** with all matching rows across pages in the current sort order and **Download Excel** with the whole project ([§9.2](#92-exporting-requirements-to-excel)).
+- Below the list: **Show rows** (25, 50 or 100 per page).
+
+Filters, sort and the saved view are kept in the URL (for example, `?status=2&approval=draft&sort=title&dir=desc`), so they survive switching between Table, List and Graph, reloading and sharing the link. In **Graph**, the toolbar holds the Coverage, Hierarchy, DSM and Matrix tabs; your Requirements filters and saved view are shown dimmed there because they do not apply to the graphs, and they are back in effect when you return to Table or List.
 
 Table and List keep the selected page in the URL (for example, `?page=3`), so you can reload or bookmark it. If that page is no longer available, the view opens the last available page.
 
@@ -701,9 +702,9 @@ You see:
 
 ### 9.2 Exporting Requirements to Excel
 
-- **Reports & exports → Requirements (.xlsx)**, or the **Excel** button on the Requirements list.
+- **Reports & exports → Requirements (.xlsx)**, or **More actions → Download Excel** on the Requirements list.
 - The workbook (`.xlsx`) contains every requirement in the project with all configured fields, and a **Comments** sheet when there are comments.
-- The **CSV** button exports all requirements that match the active filters and Global Search, across all pages in the current sort order. It includes the full **Description** and **Rationale** from the listed requirement version, regardless of which table columns are visible. Rationale is stored as `justification` in the API and exports as an empty cell when unset. Markdown is exported as source text.
+- **More actions → Download CSV** exports all requirements that match the active filters and Global Search, across all pages in the current sort order. It includes the full **Description** and **Rationale** from the listed requirement version, regardless of which table columns are visible. Rationale is stored as `justification` in the API and exports as an empty cell when unset. Markdown is exported as source text.
 - The requirements CSV prefixes formula-like cells with an apostrophe so spreadsheet importers can treat them as text. CSV parsers read the apostrophe as part of the cell value. Spreadsheet behavior can vary, especially after saving the file again.
 
 ### 9.3 Exporting Verifications to Excel

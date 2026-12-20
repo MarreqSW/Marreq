@@ -221,13 +221,13 @@ export default function RequirementsTable({
     const state = parseSavedViewDefinition(view.definition);
     setSelectedViewId(view.id);
     applyLocalViewState(state, true);
-    const next = writeFiltersToParams(searchParams, state);
+    const next = new URLSearchParams(searchParams);
     next.set('saved_view', String(view.id));
     if (state.viewMode === 'list') next.set('view', 'list');
     else next.delete('view');
     next.delete('page');
     next.delete('page_size');
-    setSearchParams(next, { replace: true });
+    setSearchParams(writeFiltersToParams(next, state), { replace: true });
   };
 
   const onSelectView = useCallback(
@@ -238,7 +238,7 @@ export default function RequirementsTable({
           const next = new URLSearchParams(prev);
           if (view) next.set('saved_view', String(view.id));
           else next.delete('saved_view');
-          return next;
+          return writeFiltersToParams(next, {});
         },
         { replace: true },
       );
@@ -261,19 +261,25 @@ export default function RequirementsTable({
     });
   }, []);
 
+  // The toolbar resolves the saved view. Sending view_id would fill any
+  // omitted filters from its definition, even when the user cleared them.
   const requirementsQuery = useMemo(() => ({
     projectId,
+    selectedViewId,
     options: {
       status_id: statusFilter === 'all' ? undefined : statusFilter,
       category_id: categoryFilter === 'all' ? undefined : categoryFilter,
       approval_state: approvalFilter === 'all' ? undefined : approvalFilter,
       sort_column: sortColumn ?? undefined,
       sort_dir: sortColumn ? sortDir : undefined,
-      view_id: selectedViewId ?? undefined,
     },
-  }), [projectId, statusFilter, categoryFilter, approvalFilter, sortColumn, sortDir, selectedViewId]);
-  const [completedQuery, setCompletedQuery] = useState<typeof requirementsQuery | null>(null);
-  const loading = restoringSavedView || completedQuery !== requirementsQuery;
+  }), [projectId, selectedViewId, statusFilter, categoryFilter, approvalFilter, sortColumn, sortDir]);
+  const [completedRequest, setCompletedRequest] = useState<{
+    query: typeof requirementsQuery;
+    refreshVersion: number;
+  } | null>(null);
+  const loading = restoringSavedView || completedRequest?.query !== requirementsQuery;
+  const csvDisabled = loading || err !== null || completedRequest?.refreshVersion !== refreshVersion;
 
   useEffect(() => {
     if (restoringSavedView) return;
@@ -302,7 +308,7 @@ export default function RequirementsTable({
       } catch (e) {
         if (!cancelled) setErr(e instanceof Error ? e.message : 'Load failed');
       } finally {
-        if (!cancelled) setCompletedQuery(requirementsQuery);
+        if (!cancelled) setCompletedRequest({ query: requirementsQuery, refreshVersion });
       }
     })();
     return () => {
@@ -694,7 +700,7 @@ export default function RequirementsTable({
         filterFields={filterFields}
         onFilterChange={(id, value) => updateFilters(filterPatch(id, value))}
         onClearFilters={clearFilters}
-        count={completedQuery ? filtered.length : null}
+        count={completedRequest ? filtered.length : null}
         contextual={
           <>
             <SortMenu
@@ -709,7 +715,13 @@ export default function RequirementsTable({
         overflow={
           <OverflowMenu
             actions={[
-              { id: 'csv', label: 'Download CSV', iconName: 'file_download', onSelect: exportCsv },
+              {
+                id: 'csv',
+                label: 'Download CSV',
+                iconName: 'file_download',
+                onSelect: exportCsv,
+                disabled: csvDisabled,
+              },
               {
                 id: 'xlsx',
                 label: 'Download Excel (whole project)',

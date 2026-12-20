@@ -28,7 +28,7 @@ export const SORT_COLUMNS = [
 export const FILTER_PARAM_KEYS = ['status', 'category', 'approval', 'sort', 'dir'] as const;
 
 /** Keys carried between the Requirements views and Graph. */
-export const SHARED_VIEW_PARAM_KEYS = [...FILTER_PARAM_KEYS, 'saved_view', 'page_size'] as const;
+export const SHARED_VIEW_PARAM_KEYS = [...FILTER_PARAM_KEYS, 'filters', 'saved_view', 'page_size'] as const;
 
 function readId(raw: string | null): 'all' | number {
   if (!raw || !/^[1-9]\d*$/.test(raw)) return 'all';
@@ -37,7 +37,7 @@ function readId(raw: string | null): 'all' | number {
 }
 
 export function hasFilterParams(params: URLSearchParams): boolean {
-  return FILTER_PARAM_KEYS.some((key) => params.has(key));
+  return params.get('filters') === 'none' || FILTER_PARAM_KEYS.some((key) => params.has(key));
 }
 
 export function readFiltersFromParams(params: URLSearchParams): RequirementsUrlFilters {
@@ -72,6 +72,8 @@ export function writeFiltersToParams(
   put('approval', merged.approvalFilter === 'all' ? null : merged.approvalFilter);
   put('sort', merged.sortColumn);
   put('dir', merged.sortColumn && merged.sortDir === 'desc' ? 'desc' : null);
+  // Keep the all-default state distinct from a link to the saved definition.
+  put('filters', next.has('saved_view') && !FILTER_PARAM_KEYS.some((key) => next.has(key)) ? 'none' : null);
   return next;
 }
 

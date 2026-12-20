@@ -374,6 +374,52 @@ describe('RequirementsTable views', () => {
     expect(await downloadRequirementsCsv()).toEqual([csvHeaders]);
   });
 
+  it('disables CSV during the initial load and after a load error', async () => {
+    const user = userEvent.setup();
+    const requirements = pendingResult<Requirement[]>();
+    vi.mocked(api.listRequirements).mockReturnValueOnce(requirements.promise);
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL');
+    const registry = render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    const csv = screen.getByRole('menuitem', { name: 'Download CSV' });
+    expect(csv).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: /Download Excel/ })).toHaveFocus();
+    await user.click(csv);
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    await act(async () => requirements.resolve([alpha]));
+    expect(csv).toBeEnabled();
+    registry.unmount();
+
+    vi.mocked(api.listRequirements).mockRejectedValueOnce(new Error('Registry unavailable'));
+    render(<Harness />);
+    await screen.findByText('Registry unavailable');
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Download CSV' })).toBeDisabled();
+  });
+
+  it('waits for the new query before exporting after a filter is removed', async () => {
+    const user = userEvent.setup();
+    const requirements = pendingResult<Requirement[]>();
+    vi.mocked(api.listRequirements)
+      .mockResolvedValueOnce([alpha])
+      .mockReturnValueOnce(requirements.promise);
+    render(<Harness search="?approval=approved" />);
+    await screen.findByText(alpha.title);
+
+    await user.click(screen.getByRole('button', { name: 'Remove Approval filter: Approved' }));
+    const actions = screen.getByRole('button', { name: 'More actions' });
+    await user.click(actions);
+    expect(screen.getByRole('menuitem', { name: 'Download CSV' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+
+    await act(async () => requirements.resolve([alpha, parent]));
+    expect((await downloadRequirementsCsv()).slice(1).map(([key]) => key)).toEqual([
+      alpha.reference_code, parent.reference_code,
+    ]);
+  });
+
   it('neutralizes formula-like values throughout the downloaded row without splitting cells', async () => {
     const title = '  +1,"literal"\r\n=2';
     vi.mocked(api.listRequirements).mockResolvedValue([
@@ -554,7 +600,7 @@ describe('RequirementsTable views', () => {
 
     expect(await screen.findByRole('heading', { name: 'Requirement 001' })).toBeVisible();
     expect(screen.getByLabelText('Requirements per page')).toHaveValue('50');
-    expect(requirementsUrl()).toBe('/demo/requirements?from=dashboard&sort=title&saved_view=12&view=list');
+    expect(requirementsUrl()).toBe('/demo/requirements?from=dashboard&saved_view=12&view=list&sort=title');
     expect(screen.getByRole('button', { name: 'Saved views: Review queue' })).toBeVisible();
   });
 
@@ -574,7 +620,38 @@ describe('RequirementsTable views', () => {
     await act(async () => view.resolve(savedView));
     expect(await screen.findByRole('heading', { name: 'Requirement 051' })).toBeVisible();
     expect(requirementsUrl()).toBe('/demo/requirements?saved_view=12&page=2&sort=title&view=list');
-    expect(api.listRequirements).toHaveBeenCalledExactlyOnceWith(5, expect.objectContaining({ view_id: 12 }));
+    expect(api.listRequirements).toHaveBeenCalledExactlyOnceWith(5, expect.objectContaining({
+      sort_column: 'title',
+    }));
+  });
+
+  it('keeps the last saved-view filter cleared in the results and on reload', async () => {
+    const view = {
+      ...savedView,
+      definition: {
+        ...savedView.definition,
+        filters: { approval_state: 'approved' },
+        sort: { column: null, dir: 'asc' },
+      },
+    } satisfies SavedView;
+    vi.mocked(api.getSavedView).mockResolvedValue(view);
+    vi.mocked(api.listSavedViews).mockResolvedValue([view]);
+    vi.mocked(api.listRequirements).mockImplementation(async (_projectId, query) => (
+      query?.approval_state === 'approved' || query?.view_id === view.id ? [alpha] : [alpha, parent]
+    ));
+    const registry = render(<PaginationHarness search="?saved_view=12" />);
+    await screen.findByRole('heading', { name: alpha.title });
+    expect(screen.queryByText(parent.title)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Approval filter: Approved' }));
+    expect(await screen.findByRole('heading', { name: parent.title })).toBeVisible();
+    const search = new URL(requirementsUrl(), 'https://test.invalid').search;
+    expect(new URLSearchParams(search).get('saved_view')).toBe('12');
+    registry.unmount();
+
+    render(<PaginationHarness search={search} />);
+    expect(await screen.findByRole('heading', { name: parent.title })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Saved views: Review queue (modified)' })).toBeVisible();
   });
 
   it('uses the destination project URL and result set when switching projects', async () => {

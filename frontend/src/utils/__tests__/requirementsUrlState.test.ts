@@ -40,4 +40,16 @@ describe('requirementsUrlState', () => {
     const shared = pickSharedViewParams(new URLSearchParams('view=dsm&kind=reqs&status=2&saved_view=4&page=3&mx_suspect=1'));
     expect(shared.toString()).toBe('status=2&saved_view=4');
   });
+
+  it('preserves explicit defaults with a saved view and removes the marker when unnecessary', () => {
+    const cleared = writeFiltersToParams(new URLSearchParams('approval=approved&saved_view=4'), {
+      approvalFilter: 'all',
+    });
+    expect(hasFilterParams(new URLSearchParams('saved_view=4'))).toBe(false);
+    expect(hasFilterParams(pickSharedViewParams(cleared))).toBe(true);
+    expect(readFiltersFromParams(cleared).approvalFilter).toBe('all');
+    expect(writeFiltersToParams(cleared, { sortColumn: 'title' }).has('filters')).toBe(false);
+    cleared.delete('saved_view');
+    expect(hasFilterParams(writeFiltersToParams(cleared, {}))).toBe(false);
+  });
 });

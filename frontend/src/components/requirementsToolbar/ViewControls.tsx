@@ -152,6 +152,7 @@ export type OverflowAction = {
   label: string;
   iconName: string;
   onSelect: () => void;
+  disabled?: boolean;
   busy?: boolean;
 };
 
@@ -172,7 +173,8 @@ export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
             key={a.id}
             type="button"
             role="menuitem"
-            disabled={a.busy}
+            aria-disabled={a.disabled || a.busy || undefined}
+            disabled={a.disabled || a.busy}
             onClick={() => {
               close(true);
               a.onSelect();

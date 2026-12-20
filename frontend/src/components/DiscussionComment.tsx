@@ -27,6 +27,7 @@ export default function DiscussionComment({
   const inFlight = useRef(false);
   const menu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
+  const editing = draft !== null && Boolean(csrfToken);
 
   function closeMenu() {
     if (menu.current) menu.current.open = false;
@@ -83,7 +84,7 @@ export default function DiscussionComment({
           Edited {formatTimestamp(comment.updated_at)}
         </time>
       ) : null}
-      {(draft === null || conflict) && !removed ? (
+      {(!editing || conflict) && !removed ? (
         <CommentBody body={comment.body} members={members} className={bodyClassName} />
       ) : null}
       {draft === null && csrfToken && comment.revision != null && (comment.can_edit || comment.can_delete) ? (
@@ -110,12 +111,12 @@ export default function DiscussionComment({
           </div>
         </details>
       ) : null}
-      {error ? <p role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</p> : null}
-      {conflict && !removed ? (
+      {csrfToken && error ? <p role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</p> : null}
+      {csrfToken && conflict && !removed ? (
         <button type="button" disabled={busy} className="text-xs text-stitch-accent underline"
           onClick={() => void submit('reload')}>Load latest comment</button>
       ) : null}
-      {draft !== null ? (
+      {editing ? (
         <div className="grid gap-2">
           {!conflict && !removed && comment.body !== draft ? (
             <details className="text-xs text-stitch-muted">

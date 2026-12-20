@@ -1,13 +1,10 @@
 [package]
 name = "marreq-server"
 version = "0.2.5"
-edition = "2024"
-license = "AGPL-3.0-or-later"
+edition.workspace = true
+license.workspace = true
 description = "Marreq self-hosted server binary (admin-managed users)."
-authors = [
-    "Màrius Montón <marius.monton@gmail.com>",
-    "Ramon Vallés <vallespuigramon@gmail.com>",
-]
+authors.workspace = true
 
 [[bin]]
 name = "marreq-server"

@@ -3,13 +3,10 @@
 [package]
 name = "marreq-core"
 version = "0.1.0"
-edition = "2024"
+edition.workspace = true
 description = "Marreq shared core library: domain, persistence, Rocket primitives."
-license = "AGPL-3.0-or-later"
-authors = [
-    "Màrius Montón <marius.monton@gmail.com>",
-    "Ramon Vallés <vallespuigramon@gmail.com>",
-]
+license.workspace = true
+authors.workspace = true
 
 [lib]
 

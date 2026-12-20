@@ -54,6 +54,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        AvailableMove: {
+            allowed: boolean;
+            blocked_reason?: string;
+            to_state: components["schemas"]["WorkflowState"];
+            transition: components["schemas"]["WorkflowTransition"];
+        } & {
+            [key: string]: unknown;
+        };
         BuildInfo: {
             backend_git_sha: string;
             backend_version: string;
@@ -77,6 +85,95 @@ export interface components {
             /** @enum {string} */
             mode: "server" | "cloud";
             requires_email_verification: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        RequirementTransitions: {
+            current_version_id?: number | null;
+            edit_outcomes: components["schemas"]["WorkflowTransition"][];
+            moves: components["schemas"]["AvailableMove"][];
+            requirement_id: number;
+            status_id: number;
+            workflow_enabled: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description A requirement workflow document, as sent to PUT and validate. */
+        RequirementWorkflow: {
+            enabled: boolean;
+            states: components["schemas"]["WorkflowState"][];
+            transitions: components["schemas"]["WorkflowTransition"][];
+        } & {
+            [key: string]: unknown;
+        };
+        RequirementWorkflowDocument: {
+            enabled: boolean;
+            issues: components["schemas"]["WorkflowIssue"][];
+            project_id: number;
+            states: components["schemas"]["WorkflowState"][];
+            transitions: components["schemas"]["WorkflowTransition"][];
+            updated_at?: string | null;
+            updated_by?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        TransitionRequest: {
+            expected_version_id?: number | null;
+            reason?: string | null;
+            to_status_id: number;
+        };
+        WorkflowIssue: {
+            code: string;
+            message: string;
+            /** @enum {string} */
+            severity: "error" | "warning";
+            state_key?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description One state of a project's requirement workflow. Every state is a requirement status of the project; `key` is the status id as a string, or `new:<name>` for a state the next save creates. */
+        WorkflowState: {
+            /** @description Approval a requirement takes on entering the state; null keeps the current approval. */
+            approval_level?: ("draft" | "reviewed" | "approved") | null;
+            canvas_x?: number | null;
+            canvas_y?: number | null;
+            description?: string;
+            is_final?: boolean;
+            is_initial?: boolean;
+            is_system?: boolean;
+            key: string;
+            position?: number;
+            /** @description Requirements whose current version is in this state (read only). */
+            requirement_count?: number;
+            /** @description Entering the state needs a closed verification close-out. */
+            requires_closed_out?: boolean;
+            status_id?: number | null;
+            tag: string;
+            tag_color?: string | null;
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description `move` changes the state without changing the text. `edit` names the state a requirement in `from_key` takes when its text is saved; several edit outcomes from one state are told apart by `label` (the change kind). */
+        WorkflowTransition: {
+            from_key: string;
+            from_status_id?: number | null;
+            id?: number | null;
+            /** @enum {string} */
+            kind: "move" | "edit";
+            label?: string;
+            position?: number;
+            requires_reason?: boolean;
+            reviewers_only?: boolean;
+            to_key: string;
+            to_status_id?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        WorkflowValidation: {
+            can_enable: boolean;
+            can_save: boolean;
+            issues: components["schemas"]["WorkflowIssue"][];
         } & {
             [key: string]: unknown;
         };

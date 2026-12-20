@@ -1,0 +1,7 @@
+{
+  "phase": "expand",
+  "compatibility_window": "Adds three new tables and changes no existing table. Retained Server/Cloud binaries never read them and keep the legacy status and approval behavior for every project, including projects with an enabled workflow.",
+  "lock_risk": "CREATE TABLE and CREATE INDEX on empty new tables. Foreign keys take brief SHARE ROW EXCLUSIVE locks on projects, users and requirement_status without scanning rows.",
+  "rollback_limit": "The down migration drops the workflow configuration of every project. Requirement statuses, versions and approval states are untouched, so retained binaries continue to work after a rollback.",
+  "validation": "Apply on PostgreSQL with dev-init and check, save and read a workflow, verify the one-initial-state and unique-transition indexes, exercise move and edit transitions through the API, and run the down migration."
+}

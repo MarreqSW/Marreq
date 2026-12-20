@@ -614,6 +614,55 @@ diesel::table! {
     use diesel::sql_types::*;
     use pgvector::sql_types::*;
 
+    requirement_workflow_states (status_id) {
+        status_id -> Int4,
+        project_id -> Int4,
+        #[max_length = 20]
+        approval_level -> Nullable<Varchar>,
+        is_initial -> Bool,
+        is_final -> Bool,
+        requires_closed_out -> Bool,
+        position -> Int4,
+        canvas_x -> Nullable<Float4>,
+        canvas_y -> Nullable<Float4>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use pgvector::sql_types::*;
+
+    requirement_workflow_transitions (id) {
+        id -> Int4,
+        project_id -> Int4,
+        from_status_id -> Int4,
+        to_status_id -> Int4,
+        #[max_length = 8]
+        kind -> Varchar,
+        #[max_length = 80]
+        label -> Varchar,
+        reviewers_only -> Bool,
+        requires_reason -> Bool,
+        position -> Int4,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use pgvector::sql_types::*;
+
+    requirement_workflows (project_id) {
+        project_id -> Int4,
+        enabled -> Bool,
+        updated_at -> Timestamp,
+        updated_by -> Nullable<Int4>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use pgvector::sql_types::*;
+
     requirements (id) {
         id -> Int4,
         project_id -> Int4,
@@ -966,6 +1015,10 @@ diesel::joinable!(requirement_versions -> applicability (applicability_id));
 diesel::joinable!(requirement_versions -> categories (category_id));
 diesel::joinable!(requirement_versions -> requirement_status (status_id));
 diesel::joinable!(requirements -> projects (project_id));
+diesel::joinable!(requirement_workflow_states -> projects (project_id));
+diesel::joinable!(requirement_workflow_states -> requirement_status (status_id));
+diesel::joinable!(requirement_workflow_transitions -> projects (project_id));
+diesel::joinable!(requirement_workflows -> projects (project_id));
 diesel::joinable!(saved_views -> projects (project_id));
 diesel::joinable!(saved_views -> users (owner_id));
 diesel::joinable!(sessions -> users (user_id));
@@ -1033,6 +1086,9 @@ diesel::allow_tables_to_appear_in_same_query!(
     requirement_version_links,
     requirement_version_verification_methods,
     requirement_versions,
+    requirement_workflow_states,
+    requirement_workflow_transitions,
+    requirement_workflows,
     requirements,
     saved_views,
     sessions,

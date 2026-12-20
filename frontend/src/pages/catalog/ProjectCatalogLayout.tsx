@@ -4,7 +4,7 @@ import SubNav, { type SubNavItem } from '@/components/SubNav';
 const tabs: SubNavItem[] = [
   { to: 'categories', label: 'Categories' },
   { to: 'applicability', label: 'Applicability' },
-  { to: 'requirement-statuses', label: 'Requirement statuses' },
+  { to: 'workflow', label: 'Workflow' },
   { to: 'verification-statuses', label: 'Verification statuses' },
   { to: 'custom-fields', label: 'Custom fields' },
   { to: 'verification-methods', label: 'Verification methods' },
@@ -16,7 +16,7 @@ export default function ProjectCatalogLayout() {
   return (
     <div>
       <p className="text-sm text-stitch-muted mb-4">
-        Categories, applicability, statuses, custom fields and verification methods used by this project.
+        Categories, applicability, the requirement workflow, statuses, custom fields and verification methods used by this project.
       </p>
       <SubNav items={tabs} ariaLabel="Catalog sections" variant="secondary" />
       <Outlet context={context} />

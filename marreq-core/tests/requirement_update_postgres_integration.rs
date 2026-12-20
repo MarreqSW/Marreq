@@ -148,6 +148,7 @@ fn requirement_update_keeps_or_replaces_custom_field_values() {
     let draft_guard = RequirementUpdateGuard {
         version_id: draft_id,
         approval_state: Some("draft".into()),
+        new_version_approval: None,
     };
     repo.set_requirement_version_approval(draft_id.unwrap(), "reviewed", 1)
         .expect("review current version");
@@ -174,6 +175,7 @@ fn requirement_update_keeps_or_replaces_custom_field_values() {
     let approved_guard = RequirementUpdateGuard {
         version_id: draft_id,
         approval_state: Some("approved".into()),
+        new_version_approval: None,
     };
     let writers = std::sync::Barrier::new(2);
     std::thread::scope(|scope| {

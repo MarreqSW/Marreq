@@ -54,7 +54,7 @@ import ViewUseCasePage from '@/pages/ViewUseCasePage';
 import ProjectCatalogLayout from '@/pages/catalog/ProjectCatalogLayout';
 import CatalogCategoriesPage from '@/pages/catalog/CatalogCategoriesPage';
 import CatalogApplicabilityPage from '@/pages/catalog/CatalogApplicabilityPage';
-import CatalogRequirementStatusesPage from '@/pages/catalog/CatalogRequirementStatusesPage';
+import CatalogWorkflowPage from '@/pages/catalog/CatalogWorkflowPage';
 import CatalogVerificationStatusesPage from '@/pages/catalog/CatalogVerificationStatusesPage';
 import CatalogCustomFieldsPage from '@/pages/catalog/CatalogCustomFieldsPage';
 import CatalogVerificationMethodsPage from '@/pages/catalog/CatalogVerificationMethodsPage';
@@ -176,7 +176,9 @@ export const appRoutes = createRoutesFromElements(
               <Route index element={<Navigate to="categories" replace />} />
               <Route path="categories" element={<CatalogCategoriesPage />} />
               <Route path="applicability" element={<CatalogApplicabilityPage />} />
-              <Route path="requirement-statuses" element={<CatalogRequirementStatusesPage />} />
+              <Route path="workflow" element={<CatalogWorkflowPage />} />
+              {/* Requirement statuses are the workflow's states now. */}
+              <Route path="requirement-statuses" element={<Navigate to="../workflow" replace />} />
               <Route path="verification-statuses" element={<CatalogVerificationStatusesPage />} />
               <Route path="custom-fields" element={<CatalogCustomFieldsPage />} />
               <Route path="verification-methods" element={<CatalogVerificationMethodsPage />} />

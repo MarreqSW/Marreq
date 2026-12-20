@@ -233,6 +233,16 @@ paths:
     $ref: ./paths/requirements.yaml#/~1api~1requirements~1{id}
   /api/projects/{project_id}/requirements/{id}:
     $ref: ./paths/requirements.yaml#/~1api~1projects~1{project_id}~1requirements~1{id}
+  /api/projects/{project_id}/requirement-workflow:
+    $ref: ./paths/requirement-workflow.yaml#/~1api~1projects~1{project_id}~1requirement-workflow
+  /api/projects/{project_id}/requirement-workflow/template:
+    $ref: ./paths/requirement-workflow.yaml#/~1api~1projects~1{project_id}~1requirement-workflow~1template
+  /api/projects/{project_id}/requirement-workflow/validate:
+    $ref: ./paths/requirement-workflow.yaml#/~1api~1projects~1{project_id}~1requirement-workflow~1validate
+  /api/projects/{project_id}/requirements/{id}/transitions:
+    $ref: ./paths/requirement-workflow.yaml#/~1api~1projects~1{project_id}~1requirements~1{id}~1transitions
+  /api/projects/{project_id}/requirements/{id}/transition:
+    $ref: ./paths/requirement-workflow.yaml#/~1api~1projects~1{project_id}~1requirements~1{id}~1transition
   /api/projects/{project_id}/requirements/{id}/versions:
     $ref: ./paths/requirement-history.yaml#/~1api~1projects~1{project_id}~1requirements~1{id}~1versions
   /api/projects/{project_id}/requirements/{req_id}/versions/{version_id}:

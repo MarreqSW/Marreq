@@ -48,7 +48,10 @@ def check(migrations=MIGRATIONS, baseline=BASELINE):
             directory.name == REPORT_TYPE_EXPANSION
             and ' '.join(sql.split()) == REPORT_TYPE_EXPANSION_SQL
         )
-        assert widens_report_types or not re.search(r'\b(DROP|TRUNCATE|DELETE|UPDATE|RENAME)\b|\bSET\s+NOT\s+NULL\b', sql, re.I), 'potentially breaking/data-changing SQL requires separate review'
+        # A foreign key's referential action (ON DELETE CASCADE, ...) declares
+        # future behavior and changes no existing row.
+        statements = re.sub(r'\bON\s+(DELETE|UPDATE)\s+(CASCADE|RESTRICT|NO\s+ACTION|SET\s+NULL|SET\s+DEFAULT)\b', '', sql, flags=re.I)
+        assert widens_report_types or not re.search(r'\b(DROP|TRUNCATE|DELETE|UPDATE|RENAME)\b|\bSET\s+NOT\s+NULL\b', statements, re.I), 'potentially breaking/data-changing SQL requires separate review'
         assert not re.search(r'\bADD\b[^;]*\bNOT\s+NULL\b', sql, re.I), 'new NOT NULL columns/constraints require transition review'
         assert (directory / 'down.sql').is_file(), 'Diesel down.sql required; not an automatic recovery operation'
     print(f'Migration policy passed: {len(seen)} identities; released files unchanged')

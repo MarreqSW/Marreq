@@ -279,6 +279,8 @@ For Phase 2 requirement/baseline writes, set `MARREQ_MODE=draft_write`. For trac
 | `get_close_out` | Close-out status of the project, or of one requirement |
 | `impacted_tests` | Suspect tests linked to a requirement that changed |
 | `list_verification_snapshots`, `compare_verification_snapshots` | Verification history from the audit log, and the diff of two snapshots |
+| `get_requirement_workflow`, `get_requirement_workflow_template`, `validate_requirement_workflow` | The project's requirement workflow (states, moves, edit rules, issues), the default template over its statuses, and a check of a document without saving |
+| `list_requirement_transitions` | Moves open to one requirement (allowed or why not) and its edit outcomes, the valid `change_kind` values |
 
 Comment list tools return visible current comments. Creation retries with the same idempotency key return the current comment if the caller still has access. A deleted comment returns HTTP 404. Comment edits, deletion and restricted history are available through the scoped REST API. See [discussion comments](discussion-comments.md).
 
@@ -291,8 +293,10 @@ Comment list tools return visible current comments. Creation retries with the sa
 | `create_requirement` | Create a requirement, including structured parent links; requires a persistent idempotency key in remote mode |
 | `create_verification` | Create a project-scoped verification with persistent idempotency |
 | `update_verification` | Update a project-scoped verification (status changes retain reviewer rules) |
-| `patch_requirement` | Create the next Draft version. Pass `expected_version_id` and `expected_approval_state` from the last read to reject stale edits. Changing `status_id` requires project reviewer permission |
-| `set_approval` | Set requirement version approval to `reviewed` or `approved` |
+| `patch_requirement` | Create the next version. Pass `expected_version_id` and `expected_approval_state` from the last read to reject stale edits. Without a workflow, changing `status_id` requires project reviewer permission; with one, pass `change_kind` (and `change_reason` when asked) to choose where the edit lands |
+| `set_approval` | Set requirement version approval to `reviewed` or `approved`; with an enabled workflow, the one move into a state with that approval |
+| `transition_requirement` | Move a requirement along a workflow move (`to_status_id`, `reason` when required, `expected_version_id`) |
+| `update_requirement_workflow` | Replace the project's requirement workflow (needs `configuration:write`). A full replace: statuses left out are deleted. Read, edit, validate, then update |
 | `create_baseline` | Create a new baseline snapshot |
 | `create_requirement_comment` | Add a comment on a requirement (`@username` mentions notify project members) |
 | `create_use_case` | Create a use case (a draft until published); idempotent |

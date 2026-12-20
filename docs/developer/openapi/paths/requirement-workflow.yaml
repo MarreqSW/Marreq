@@ -1,0 +1,231 @@
+/api/projects/{project_id}/requirement-workflow:
+  get:
+    operationId: requirement_workflow_get
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/requirement-workflow.yaml#/RequirementWorkflowDocument}}}
+      '400':
+        $ref: ../components/responses.yaml#/ApiError
+      '401':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '403':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Workflow rule, validation failure or Rocket input failure; body may be empty or framework-generated.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    description: >-
+      The project's requirement workflow: every requirement status as a state, the transitions between
+      them, and validation issues. `enabled: false` means the project keeps the legacy status and approval
+      rules.
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: [requirements:read]
+    x-marreq-authorization: project-membership;ViewRequirements
+  put:
+    operationId: requirement_workflow_put
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/requirement-workflow.yaml#/RequirementWorkflowDocument}}}
+      '400':
+        $ref: ../components/responses.yaml#/ApiError
+      '401':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '403':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Workflow rule, validation failure or Rocket input failure; body may be empty or framework-generated.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    description: >-
+      Replace the project's workflow in one transaction. States with a `new:` key create statuses; project
+      statuses missing from the document are deleted, which is refused (422 or 400) while a requirement
+      version uses them or when they are default statuses. A document with errors is refused with 422;
+      a disabled workflow may be saved with errors other than structural ones.
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json: {schema: {$ref: ../schemas/requirement-workflow.yaml#/RequirementWorkflow}}
+    x-marreq-bearer-scopes: [configuration:write]
+    x-marreq-authorization: project-membership;ManageProjectConfiguration;not-archived
+    x-marreq-csrf: session-csrf
+/api/projects/{project_id}/requirement-workflow/template:
+  get:
+    operationId: requirement_workflow_template
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/requirement-workflow.yaml#/RequirementWorkflowDocument}}}
+      '400':
+        $ref: ../components/responses.yaml#/ApiError
+      '401':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '403':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Workflow rule, validation failure or Rocket input failure; body may be empty or framework-generated.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    description: >-
+      The default workflow laid over the project's statuses (matching statuses are reused and renamed).
+      Nothing is stored; send it to PUT with `enabled: true` to adopt it.
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: [requirements:read]
+    x-marreq-authorization: project-membership;ViewRequirements
+/api/projects/{project_id}/requirement-workflow/validate:
+  post:
+    operationId: requirement_workflow_validate
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/requirement-workflow.yaml#/WorkflowValidation}}}
+      '400':
+        $ref: ../components/responses.yaml#/ApiError
+      '401':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '403':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Workflow rule, validation failure or Rocket input failure; body may be empty or framework-generated.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    description: Check a workflow document without saving it.
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json: {schema: {$ref: ../schemas/requirement-workflow.yaml#/RequirementWorkflow}}
+    x-marreq-bearer-scopes: [requirements:read]
+    x-marreq-authorization: project-membership;ViewRequirements
+    x-marreq-csrf: session-csrf
+/api/projects/{project_id}/requirements/{id}/transitions:
+  get:
+    operationId: requirements_list_transitions
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+      - in: path
+        name: id
+        required: true
+        schema: {type: integer}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/requirement-workflow.yaml#/RequirementTransitions}}}
+      '400':
+        $ref: ../components/responses.yaml#/ApiError
+      '401':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '403':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Workflow rule, validation failure or Rocket input failure; body may be empty or framework-generated.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    description: >-
+      Moves out of the requirement's current state, each marked `allowed` for the caller or with a
+      `blocked_reason`, and the edit outcomes (change kinds) of that state. Empty when the workflow is
+      disabled.
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes: [requirements:read]
+    x-marreq-authorization: project-membership;ViewRequirements
+/api/projects/{project_id}/requirements/{id}/transition:
+  post:
+    operationId: requirements_transition
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+      - in: path
+        name: id
+        required: true
+        schema: {type: integer}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {type: object, properties: {success: {type: boolean}, requirement: {$ref: ../schemas/requirements.yaml#/Requirement}}, required: [success, requirement], additionalProperties: true}}}
+      '400':
+        $ref: ../components/responses.yaml#/ApiError
+      '401':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '403':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Workflow rule, validation failure or Rocket input failure; body may be empty or framework-generated.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    description: >-
+      Move the requirement to another state along a `move` transition. A new version records the state and
+      the approval the target state carries (stamped with the caller). Reviewer-only moves, and moves that
+      raise approval, need a project reviewer; a delegated token also needs `requirements:approve` for those.
+      422 when the move is not in the workflow, a reason is missing, the target needs a closed close-out,
+      or the workflow is disabled; 409 when `expected_version_id` is stale.
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json: {schema: {$ref: ../schemas/requirement-workflow.yaml#/TransitionRequest}}
+    x-marreq-bearer-scopes: [requirements:write]
+    x-marreq-authorization: project-membership;EditRequirements;conditional-project-reviewer;not-archived
+    x-marreq-csrf: session-csrf

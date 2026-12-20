@@ -74,6 +74,21 @@ Clients that support them can read `marreq://projects/{project_id}/requirements/
 prompts `review_requirement`, `derive_children`, `coverage_gap_analysis` and
 `use_case_from_requirement`.
 
+## Requirement workflow
+
+A project may define which states a requirement passes through. Read it with
+`get_requirement_workflow`; `enabled: false` means the legacy status and
+approval rules apply. Before changing a requirement's state, call
+`list_requirement_transitions` and use `transition_requirement` with an allowed
+target, `expected_version_id` and a `reason` when the move asks for one. With
+the workflow enabled, a text edit through `patch_requirement` lands in the
+state its edit outcome names; pass `change_kind` when the state has several.
+`update_requirement_workflow` replaces the whole workflow and deletes the
+statuses the document leaves out: get the workflow, change it, run
+`validate_requirement_workflow`, confirm deletions with the user, then update.
+`get_requirement_workflow_template` returns the default workflow, which nothing
+stores until it is sent to `update_requirement_workflow`.
+
 ## Approval
 
 Never approve automatically. Approval requires explicit user instruction, the

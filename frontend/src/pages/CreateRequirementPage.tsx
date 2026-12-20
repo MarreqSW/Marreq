@@ -41,6 +41,7 @@ import { duplicateSourceQueryId, parsePositiveQueryId } from '@/utils/createQuer
 import StatementEditor from '@/components/StatementEditor';
 import DraftStatus from '@/components/DraftStatus';
 import { useDraftAutosave } from '@/hooks/useDraftAutosave';
+import { useProjectWorkflow } from '@/hooks/useProjectWorkflow';
 import {
   clearDraft,
   formatDraftTime,
@@ -91,6 +92,12 @@ export default function CreateRequirementPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { csrfToken, dashboard, refresh: refreshDashboard } = useDashboard();
+  const projectWorkflow = useProjectWorkflow(pid);
+  /** With the workflow on, new requirements start in an initial state. */
+  const workflowInitialIds = useMemo(
+    () => (projectWorkflow.enabled ? projectWorkflow.initialStatusIds : []),
+    [projectWorkflow],
+  );
 
   const me = useMemo(() => parseUser(dashboard?.user), [dashboard?.user]);
   const duplicateFrom = duplicateSourceQueryId(searchParams);
@@ -332,17 +339,25 @@ export default function CreateRequirementPage() {
   );
 
   const statusChoicesForForm = useMemo(() => {
+    if (workflowInitialIds.length) {
+      return statusOptions.filter((s) => workflowInitialIds.includes(s.id));
+    }
     if (!perms || perms.is_project_reviewer) return statusOptions;
     if (defaultAuthorRequirementStatusId == null) return statusOptions;
     return statusOptions.filter((s) => s.id === defaultAuthorRequirementStatusId);
-  }, [perms, statusOptions, defaultAuthorRequirementStatusId]);
+  }, [perms, statusOptions, defaultAuthorRequirementStatusId, workflowInitialIds]);
 
   useEffect(() => {
-    if (!perms || perms.is_project_reviewer) return;
+    if (!workflowInitialIds.length) return;
+    setStatusId((id) => (workflowInitialIds.includes(id) ? id : workflowInitialIds[0]!));
+  }, [workflowInitialIds]);
+
+  useEffect(() => {
+    if (!perms || perms.is_project_reviewer || workflowInitialIds.length) return;
     if (defaultAuthorRequirementStatusId != null && defaultAuthorRequirementStatusId > 0) {
       setStatusId(defaultAuthorRequirementStatusId);
     }
-  }, [perms, perms?.is_project_reviewer, defaultAuthorRequirementStatusId]);
+  }, [perms, perms?.is_project_reviewer, defaultAuthorRequirementStatusId, workflowInitialIds]);
 
   const statusMeta = useMemo(() => statuses.find((s) => s.id === statusId), [statuses, statusId]);
 
@@ -468,8 +483,11 @@ export default function CreateRequirementPage() {
     setSaveError(null);
     setSaving(true);
     try {
-      const resolvedStatusId =
-        perms && !perms.is_project_reviewer && defaultAuthorRequirementStatusId != null
+      const resolvedStatusId = workflowInitialIds.length
+        ? workflowInitialIds.includes(statusId)
+          ? statusId
+          : workflowInitialIds[0]!
+        : perms && !perms.is_project_reviewer && defaultAuthorRequirementStatusId != null
           ? defaultAuthorRequirementStatusId
           : statusId;
       const { id } = await createRequirementByProject(
@@ -694,7 +712,12 @@ export default function CreateRequirementPage() {
               <label className="block text-[10px] font-bold text-stitch-muted uppercase tracking-wider mb-1">
                 Status
               </label>
-              {perms && !perms.is_project_reviewer ? (
+              {workflowInitialIds.length ? (
+                <p className="text-[11px] text-stitch-muted mb-2">
+                  The project workflow starts new requirements in its initial state. Move them on from the
+                  requirement page once created.
+                </p>
+              ) : perms && !perms.is_project_reviewer ? (
                 <p className="text-[11px] text-stitch-muted mb-2">
                   As a non-reviewer you can only create requirements in the default draft (initial) status. Ask a
                   project reviewer to change it after creation.
@@ -709,7 +732,11 @@ export default function CreateRequirementPage() {
                 <select
                   className={`${selectClass} flex-1 min-w-0`}
                   value={statusId}
-                  disabled={perms != null && !perms.is_project_reviewer}
+                  disabled={
+                    workflowInitialIds.length
+                      ? workflowInitialIds.length < 2
+                      : perms != null && !perms.is_project_reviewer
+                  }
                   onChange={(e) => setStatusId(Number(e.target.value))}
                 >
                   {statusChoicesForForm.map((s) => (

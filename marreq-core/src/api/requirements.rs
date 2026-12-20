@@ -10,6 +10,7 @@ use crate::auth::guards::{
     ProjectRequirementsAndVerificationsRead, ProjectRequirementsApprove, ProjectRequirementsRead,
     ProjectRequirementsWrite,
 };
+use crate::models::User;
 use crate::models::{
     CustomFieldValueDisplay, CustomFieldValueInput, NewRequirement, Requirement,
     RequirementVersion, RequirementVersionLink, Verification,
@@ -19,6 +20,9 @@ use crate::repository::{
     UserRepository, errors::RepoError,
 };
 use crate::services::RequirementService;
+use crate::services::requirement_workflow_service::{
+    AvailableMove, RequirementWorkflowService, WorkflowPlan,
+};
 use rocket::form::FromForm;
 use std::collections::HashSet;
 
@@ -124,6 +128,11 @@ pub struct RequirementPatch {
     pub applicability_id: Option<i32>,
     pub justification: Option<String>,
     pub custom_fields: Option<Vec<CustomFieldValueInput>>,
+    /// Requirement workflow: the change kind of an edit, when the current
+    /// state has several edit outcomes.
+    pub change_kind: Option<String>,
+    /// Requirement workflow: why the change is made, when the transition asks for one.
+    pub change_reason: Option<String>,
 }
 
 type ParentLinkCommand = (i32, String, Option<String>);
@@ -165,6 +174,131 @@ fn require_patch_updates(patch: &RequirementPatch) -> ApiResult<()> {
         Ok(())
     } else {
         Err(ApiError::BadRequest("no fields provided".into()))
+    }
+}
+
+impl RequirementPatch {
+    /// Only the status changes: a workflow move rather than an edit.
+    fn is_status_only(&self) -> bool {
+        self.status_id.is_some()
+            && self.title.is_none()
+            && self.description.is_none()
+            && self.verification_method_ids.is_none()
+            && self.author_id.is_none()
+            && self.reviewer_id.is_none()
+            && self.category_id.is_none()
+            && self.applicability_id.is_none()
+            && self.justification.is_none()
+            && self.custom_fields.is_none()
+    }
+}
+
+/// Whether a delegated (OAuth) principal may grant approval. Sessions and API
+/// tokens carry the user's own permissions; the reviewer check still applies.
+fn may_grant_approval(auth: &crate::auth::guards::ApiUserOrBearer) -> bool {
+    auth.delegated_scopes()
+        .is_none_or(|scopes| scopes.iter().any(|s| s == "requirements:approve"))
+}
+
+/// The requirement workflow's plan for a patch; `None` when the project's
+/// workflow is disabled and the legacy rules apply.
+fn workflow_plan_for_patch(
+    state: &State<AppState>,
+    actor: &User,
+    requirement: &Requirement,
+    patch: &RequirementPatch,
+) -> ApiResult<Option<WorkflowPlan>> {
+    let workflow = RequirementWorkflowService::new(state.inner());
+    let plan = match patch.status_id {
+        Some(to) if patch.is_status_only() && to != requirement.status_id => {
+            workflow.plan_move(actor, requirement, to, patch.change_reason.as_deref())?
+        }
+        _ => workflow.plan_edit(
+            actor,
+            requirement,
+            patch.status_id,
+            patch.change_kind.as_deref(),
+            patch.change_reason.as_deref(),
+        )?,
+    };
+    Ok(plan)
+}
+
+/// Create-time status rule: the workflow's initial state, or the legacy
+/// reviewer rule when the workflow is disabled.
+fn require_create_status_allowed(
+    state: &State<AppState>,
+    actor: &User,
+    project_id: i32,
+    status_id: i32,
+) -> ApiResult<()> {
+    if RequirementWorkflowService::new(state.inner())
+        .plan_create(project_id, status_id)?
+        .is_none()
+    {
+        require_project_reviewer_unless_requirement_create_status_is_draft_like(
+            state, actor, project_id, status_id,
+        )?;
+    }
+    Ok(())
+}
+
+/// Save a new version of `requirement` that only changes its status, as a
+/// workflow plan describes.
+fn execute_move(
+    state: &State<AppState>,
+    actor: &User,
+    requirement: Requirement,
+    plan: &WorkflowPlan,
+) -> ApiResult<Requirement> {
+    let service = RequirementService::new(state.inner());
+    let id = requirement.id;
+    let guard = RequirementUpdateGuard {
+        version_id: requirement.current_version_id,
+        approval_state: Some(requirement.approval_state.clone()),
+        new_version_approval: plan.approval.clone(),
+    };
+    let verification_method_ids = service.get_verification_method_ids(id)?;
+    let patch = RequirementPatch {
+        status_id: Some(plan.status_id),
+        ..RequirementPatch::empty()
+    };
+    let UpdateRequirementCommand {
+        requirement: payload,
+        verification_method_ids,
+        custom_fields,
+    } = apply_requirement_patch(requirement, patch, verification_method_ids)?;
+    let updated = service.update_checked(
+        actor,
+        id,
+        payload,
+        &verification_method_ids,
+        custom_fields.as_deref(),
+        None,
+        Some(&guard),
+    )?;
+    RequirementWorkflowService::new(state.inner()).log_transition(actor, &updated, plan);
+    Ok(updated)
+}
+
+impl RequirementPatch {
+    fn empty() -> Self {
+        Self {
+            expected_version_id: None,
+            expected_approval_state: None,
+            title: None,
+            description: None,
+            status_id: None,
+            verification_method_ids: None,
+            author_id: None,
+            reviewer_id: None,
+            category_id: None,
+            applicability_id: None,
+            justification: None,
+            custom_fields: None,
+            change_kind: None,
+            change_reason: None,
+        }
     }
 }
 
@@ -836,6 +970,11 @@ pub async fn set_version_approval(
             "state must be 'reviewed' or 'approved'".into(),
         ));
     }
+    if let Some(moved) =
+        approval_as_workflow_move(state, u, requirement.clone(), version_id, new_state)?
+    {
+        return Ok(Json(moved));
+    }
     let updated = state
         .repo_write()
         .set_requirement_version_approval(version_id, new_state, u.id)?;
@@ -861,12 +1000,7 @@ pub async fn create(
         payload.project_id,
         Permission::EditRequirements,
     )?;
-    require_project_reviewer_unless_requirement_create_status_is_draft_like(
-        state,
-        user.user(),
-        payload.project_id,
-        payload.status_id,
-    )?;
+    require_create_status_allowed(state, user.user(), payload.project_id, payload.status_id)?;
 
     let CreateRequirementCommand {
         requirement,
@@ -923,13 +1057,15 @@ pub async fn patch_requirement(
         requirement.project_id,
         Permission::EditRequirements,
     )?;
-    if status_id_is_changed {
+    let plan = workflow_plan_for_patch(state, user.user(), &requirement, &patch)?;
+    if plan.is_none() && status_id_is_changed {
         require_project_reviewer(state, user.user(), requirement.project_id)?;
     }
 
     let guard = RequirementUpdateGuard {
         version_id: patch.expected_version_id.or(requirement.current_version_id),
         approval_state: patch.expected_approval_state.clone(),
+        new_version_approval: plan.as_ref().and_then(|p| p.approval.clone()),
     };
     guard.check(requirement.current_version_id, &requirement.approval_state)?;
     let default_verification_method_ids = if patch.verification_method_ids.is_some() {
@@ -942,6 +1078,10 @@ pub async fn patch_requirement(
         verification_method_ids,
         custom_fields,
     } = apply_requirement_patch(requirement, patch, default_verification_method_ids)?;
+    let mut payload = payload;
+    if let Some(plan) = &plan {
+        payload.status_id = plan.status_id;
+    }
 
     let updated = service.update_checked(
         user.user(),
@@ -952,6 +1092,9 @@ pub async fn patch_requirement(
         None,
         Some(&guard),
     )?;
+    if let Some(plan) = &plan {
+        RequirementWorkflowService::new(state.inner()).log_transition(user.user(), &updated, plan);
+    }
 
     Ok(json!({
         "success": true,
@@ -981,12 +1124,7 @@ pub async fn create_by_project(
             "payload.project_id must match route project_id".into(),
         ));
     }
-    require_project_reviewer_unless_requirement_create_status_is_draft_like(
-        state,
-        access.user(),
-        project_id,
-        payload.status_id,
-    )?;
+    require_create_status_allowed(state, access.user(), project_id, payload.status_id)?;
 
     let CreateRequirementCommand {
         requirement,
@@ -1072,13 +1210,22 @@ pub async fn patch_by_project(
     if requirement.project_id != project_id {
         return Err(ApiError::NotFound("requirement not in project".into()));
     }
-    if status_id_is_changed {
-        require_project_reviewer(state, access.user(), project_id)?;
+    let plan = workflow_plan_for_patch(state, access.user(), &requirement, &patch)?;
+    match &plan {
+        None if status_id_is_changed => require_project_reviewer(state, access.user(), project_id)?,
+        Some(plan) if plan.grants_approval && !may_grant_approval(access.auth()) => {
+            return Err(ApiError::Forbidden(
+                "this change approves the requirement and needs the requirements:approve scope"
+                    .into(),
+            ));
+        }
+        _ => {}
     }
 
     let guard = RequirementUpdateGuard {
         version_id: patch.expected_version_id.or(requirement.current_version_id),
         approval_state: patch.expected_approval_state.clone(),
+        new_version_approval: plan.as_ref().and_then(|p| p.approval.clone()),
     };
     guard.check(requirement.current_version_id, &requirement.approval_state)?;
     let default_verification_method_ids = if patch.verification_method_ids.is_some() {
@@ -1091,6 +1238,10 @@ pub async fn patch_by_project(
         verification_method_ids,
         custom_fields,
     } = apply_requirement_patch(requirement, patch, default_verification_method_ids)?;
+    let mut payload = payload;
+    if let Some(plan) = &plan {
+        payload.status_id = plan.status_id;
+    }
 
     let updated = service.update_checked(
         access.user(),
@@ -1101,6 +1252,13 @@ pub async fn patch_by_project(
         None,
         Some(&guard),
     )?;
+    if let Some(plan) = &plan {
+        RequirementWorkflowService::new(state.inner()).log_transition(
+            access.user(),
+            &updated,
+            plan,
+        );
+    }
     Ok(json!({
         "success": true,
         "message": "Field updated successfully",
@@ -1140,6 +1298,11 @@ pub async fn set_version_approval_by_project(
             "state must be 'reviewed' or 'approved'".into(),
         ));
     }
+    if let Some(moved) =
+        approval_as_workflow_move(state, u, requirement.clone(), version_id, new_state)?
+    {
+        return Ok(Json(moved));
+    }
     let updated = state
         .repo_write()
         .set_requirement_version_approval(version_id, new_state, u.id)?;
@@ -1150,6 +1313,141 @@ pub async fn set_version_approval_by_project(
     }
 
     Ok(Json(updated))
+}
+
+/// With an enabled requirement workflow, a legacy approval request moves the
+/// requirement to the state that carries that approval. Returns the new
+/// current version, or `None` when the workflow is disabled.
+fn approval_as_workflow_move(
+    state: &State<AppState>,
+    actor: &User,
+    requirement: Requirement,
+    version_id: i32,
+    new_state: &str,
+) -> ApiResult<Option<RequirementVersion>> {
+    let Some(target) = crate::status_enums::ApprovalState::from_db_string(new_state) else {
+        return Ok(None);
+    };
+    let workflow = RequirementWorkflowService::new(state.inner());
+    let Some(plan) = workflow.plan_approval(actor, &requirement, target)? else {
+        return Ok(None);
+    };
+    if requirement.current_version_id != Some(version_id) {
+        return Err(ApiError::Conflict(
+            "Only the current version can be approved.".into(),
+        ));
+    }
+    let moved = execute_move(state, actor, requirement, &plan)?;
+    let version_id = moved
+        .current_version_id
+        .ok_or_else(|| ApiError::Internal("moved requirement has no version".into()))?;
+    Ok(Some(
+        RequirementService::new(state.inner()).get_version_by_id(version_id)?,
+    ))
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(crate = "rocket::serde", rename_all = "snake_case")]
+pub struct TransitionRequest {
+    /// Target state (a requirement status id of the project).
+    pub to_status_id: i32,
+    /// Why the requirement moves; required when the transition asks for a reason.
+    pub reason: Option<String>,
+    /// The version the client saw; a different current version is a 409 conflict.
+    pub expected_version_id: Option<i32>,
+}
+
+/// Moves out of the requirement's current state under the project's workflow.
+#[get("/projects/<project_id>/requirements/<id>/transitions")]
+pub async fn list_transitions(
+    access: ProjectRequirementsRead,
+    project_id: i32,
+    id: i32,
+    state: &State<AppState>,
+) -> ApiResult<Json<Value>> {
+    require_project_permission(
+        state,
+        access.user(),
+        project_id,
+        Permission::ViewRequirements,
+    )?;
+    let requirement = RequirementService::new(state.inner()).get_by_id(id)?;
+    if requirement.project_id != project_id {
+        return Err(ApiError::NotFound("requirement not in project".into()));
+    }
+    let workflow = RequirementWorkflowService::new(state.inner());
+    let active = workflow.active(project_id)?;
+    let moves: Vec<AvailableMove> = workflow.available_moves(access.user(), &requirement)?;
+    let edit_outcomes = active
+        .as_ref()
+        .map(|w| {
+            w.edit_outcomes(requirement.status_id)
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    Ok(Json(json!({
+        "requirement_id": requirement.id,
+        "status_id": requirement.status_id,
+        "current_version_id": requirement.current_version_id,
+        "workflow_enabled": active.is_some(),
+        "moves": moves,
+        "edit_outcomes": edit_outcomes,
+    })))
+}
+
+/// Move a requirement to another state of the project's workflow. The text
+/// does not change; a new version records the state.
+#[post(
+    "/projects/<project_id>/requirements/<id>/transition",
+    data = "<payload>"
+)]
+pub async fn transition(
+    access: ProjectRequirementsWrite,
+    project_id: i32,
+    id: i32,
+    state: &State<AppState>,
+    payload: Json<TransitionRequest>,
+) -> ApiResult<Value> {
+    require_project_permission(
+        state,
+        access.user(),
+        project_id,
+        Permission::EditRequirements,
+    )?;
+    let payload = payload.into_inner();
+    let requirement = RequirementService::new(state.inner()).get_current_for_update(id)?;
+    if requirement.project_id != project_id {
+        return Err(ApiError::NotFound("requirement not in project".into()));
+    }
+    if let Some(expected) = payload.expected_version_id
+        && requirement.current_version_id != Some(expected)
+    {
+        return Err(ApiError::Conflict(
+            "The requirement version changed. Review the current requirement before moving it."
+                .into(),
+        ));
+    }
+    let plan = RequirementWorkflowService::new(state.inner())
+        .plan_move(
+            access.user(),
+            &requirement,
+            payload.to_status_id,
+            payload.reason.as_deref(),
+        )?
+        .ok_or_else(|| {
+            ApiError::UnprocessableEntity(
+                "This project has no enabled requirement workflow; change the status by editing the requirement.".into(),
+            )
+        })?;
+    if plan.grants_approval && !may_grant_approval(access.auth()) {
+        return Err(ApiError::Forbidden(
+            "this move approves the requirement and needs the requirements:approve scope".into(),
+        ));
+    }
+    let updated = execute_move(state, access.user(), requirement, &plan)?;
+    Ok(json!({ "success": true, "requirement": updated }))
 }
 
 #[cfg(test)]

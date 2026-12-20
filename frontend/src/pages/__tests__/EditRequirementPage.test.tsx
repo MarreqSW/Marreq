@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useOutletContext } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,7 @@ import * as apiClient from '@/api/client';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 import { EDIT_APPROVED_CONFIRM_MESSAGE, resetApprovedEditPromptsForTests, setEditApprovedAck } from '@/utils/confirmEditApprovedRequirement';
 import EditRequirementPage from '../EditRequirementPage';
+import { transition } from '@/test/workflowFixtures';
 
 vi.mock('@/api/client');
 
@@ -343,5 +344,124 @@ describe('EditRequirementPage rationale', { timeout: 15_000 }, () => {
     // does "not called" show the ack skipped the prompt (issue #345).
     await waitFor(() => expect(sessionStorage.getItem('marreq-edit-approved-ack:4')).toBeNull(), LOADED);
     expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  describe('with the requirement workflow on', () => {
+    function renderEditor() {
+      render(
+        <MemoryRouter initialEntries={['/space-project/requirements/4/edit']}>
+          <Routes>
+            <Route path="/:projectSlug/requirements/:requirementId/edit" element={<EditRequirementPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    }
+
+    beforeEach(() => {
+      // A failed save keeps a local draft; start each case without one.
+      localStorage.clear();
+      vi.mocked(apiClient.listRequirementStatuses).mockResolvedValue([
+        { id: 13, title: 'Verified', description: '', tag: 'VER', project_id: 5, is_system: false, tag_color: '#16a34a' },
+        { id: 20, title: 'In review', description: '', tag: 'REV', project_id: 5, is_system: false, tag_color: '#d97706' },
+        { id: 22, title: 'Approved', description: '', tag: 'APP', project_id: 5, is_system: false, tag_color: '#2563eb' },
+      ]);
+      vi.mocked(apiClient.getRequirementTransitions).mockResolvedValue({
+        requirement_id: 4,
+        status_id: 13,
+        current_version_id: 30,
+        workflow_enabled: true,
+        moves: [],
+        edit_outcomes: [
+          transition(4, '13', '20', 'edit', 'Substantive'),
+          transition(5, '13', '22', 'edit', 'Editorial', { reviewers_only: true, requires_reason: true }),
+        ],
+      });
+    });
+
+    it('asks the change kind before saving and sends it with the patch', async () => {
+      const user = userEvent.setup();
+      renderEditor();
+      const rationale = await screen.findByLabelText('Rationale (optional)', {}, LOADED);
+      expect(screen.getByText('Saving creates a new version: you choose which kind of change it is.')).toBeInTheDocument();
+      await user.type(rationale, ' (updated)');
+      await user.click(screen.getByRole('button', { name: /save requirement/i }));
+
+      const dialog = await screen.findByRole('dialog', { name: 'Save changes to REQ-PWR-001' });
+      expect(apiClient.patchRequirementByProject).not.toHaveBeenCalled();
+      expect(within(dialog).getByText(/This requirement is Verified/)).toBeInTheDocument();
+      const save = within(dialog).getByRole('button', { name: 'Save version' });
+      expect(save).toBeDisabled();
+
+      await user.click(within(dialog).getByRole('radio', { name: /Editorial/ }));
+      expect(within(dialog).getByText(/Goes to Approved · reviewers only · reason required/)).toBeInTheDocument();
+      expect(save).toBeDisabled();
+      await user.type(within(dialog).getByLabelText('Reason (required)'), 'Typo in the unit');
+      await user.click(save);
+
+      await waitFor(() =>
+        expect(apiClient.patchRequirementByProject).toHaveBeenCalledWith(
+          5,
+          4,
+          {
+            justification: 'Customer power budget (updated)',
+            change_kind: 'Editorial',
+            change_reason: 'Typo in the unit',
+            expected_version_id: 30,
+            expected_approval_state: 'draft',
+          },
+          'csrf-test',
+        ),
+        LOADED,
+      );
+    });
+
+    it('shows a workflow rule refused by the server in the dialog', async () => {
+      vi.mocked(apiClient.patchRequirementByProject).mockRejectedValue(
+        new Error("Only project reviewers can save this kind of change in 'Approved'."),
+      );
+      const user = userEvent.setup();
+      renderEditor();
+      const rationale = await screen.findByLabelText('Rationale (optional)', {}, LOADED);
+      await user.type(rationale, '!');
+      await user.click(screen.getByRole('button', { name: /save requirement/i }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('radio', { name: /Substantive/ }));
+      await user.click(within(dialog).getByRole('button', { name: 'Save version' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Only project reviewers can save');
+    });
+
+    it('saves without asking when the state has a single outcome', async () => {
+      vi.mocked(apiClient.getRequirementTransitions).mockResolvedValue({
+        requirement_id: 4,
+        status_id: 13,
+        current_version_id: 30,
+        workflow_enabled: true,
+        moves: [],
+        edit_outcomes: [transition(4, '13', '20', 'edit', '')],
+      });
+      const user = userEvent.setup();
+      renderEditor();
+      const rationale = await screen.findByLabelText('Rationale (optional)', {}, LOADED);
+      expect(screen.getByText('Saving creates a new version in In review.')).toBeInTheDocument();
+      await user.type(rationale, '!');
+      await user.click(screen.getByRole('button', { name: /save requirement/i }));
+      await waitFor(() =>
+        expect(apiClient.patchRequirementByProject).toHaveBeenCalledWith(
+          5,
+          4,
+          { justification: 'Customer power budget!', expected_version_id: 30, expected_approval_state: 'draft' },
+          'csrf-test',
+        ),
+        LOADED,
+      );
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('does not let the status be changed in the form', async () => {
+      renderEditor();
+      await screen.findByLabelText('Rationale (optional)', {}, LOADED);
+      const status = screen.getByTitle(/use Move to on the requirement page/);
+      expect(status).toBeDisabled();
+    });
   });
 });

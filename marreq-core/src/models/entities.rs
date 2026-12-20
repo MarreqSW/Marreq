@@ -1131,3 +1131,35 @@ pub struct NewSession {
     pub user_agent: Option<String>,
     pub ip_addr: Option<String>,
 }
+
+/// Workflow properties of a requirement status (`requirement_workflow_states`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Queryable, Selectable, Insertable)]
+#[diesel(table_name = crate::schema::requirement_workflow_states)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct RequirementWorkflowStateRow {
+    pub status_id: i32,
+    pub project_id: i32,
+    pub approval_level: Option<String>,
+    pub is_initial: bool,
+    pub is_final: bool,
+    pub requires_closed_out: bool,
+    pub position: i32,
+    pub canvas_x: Option<f32>,
+    pub canvas_y: Option<f32>,
+}
+
+/// A stored workflow transition (`requirement_workflow_transitions`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Queryable, Selectable)]
+#[diesel(table_name = crate::schema::requirement_workflow_transitions)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct RequirementWorkflowTransitionRow {
+    pub id: i32,
+    pub project_id: i32,
+    pub from_status_id: i32,
+    pub to_status_id: i32,
+    pub kind: String,
+    pub label: String,
+    pub reviewers_only: bool,
+    pub requires_reason: bool,
+    pub position: i32,
+}

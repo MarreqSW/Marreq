@@ -61,7 +61,7 @@ flowchart LR
   - **Categories** (e.g. Safety, Performance, Usability), used to tag requirements.
   - **Applicability** (e.g. Product A, Product B, All), for product lines or scope.
   - **Verification methods** (e.g. Test, Analysis, Review, Inspection), how each requirement will be verified. At least one is needed to create requirements.
-  - **Requirement statuses** (e.g. Draft, Accepted, Rejected), the requirement lifecycle.
+  - **Workflow**: the requirement states (Draft, In review, Approved, Verified, Rejected, Obsolete by default) and the moves and edit rules between them. See [Requirement workflow](user-manual.md#81-requirement-workflow).
   - **Verification statuses** (e.g. Passed, Failed, Not run, Blocked), each with an **outcome** that drives requirement close-out.
   - **Custom fields** for extra requirement attributes.
 
@@ -103,7 +103,8 @@ Having these in place before bulk-adding requirements keeps data consistent and 
 
 - **Review**: authors and reviewers read the requirement on its page, check the linked verifications and their status, and discuss in the **Discussion** section.
 - **Who can change status and approval**: only **project reviewers** can change **requirement status**, **verification status**, and move the current version through **draft → reviewed → approved**. While the reviewer list is empty, site administrators can; once it has members, administrators must be on it too. Others with edit rights can still edit text and most metadata.
-- **Mark as Reviewed**, then **Approve Requirement** (each with a confirmation) on the requirement page. An approved requirement shows the approver and date; comments on it are locked, and editing it creates a new **Draft** version.
+- **Move through the workflow**: with the project's requirement workflow enabled (the default for new projects), use **Move to…** on the requirement page: *Submit* to review, then a reviewer *Approves*, *Requests changes* or *Rejects* with a reason. Editing an approved requirement creates a new version and sends it back to review, or asks for the kind of change when the workflow offers several. See [Requirement workflow](user-manual.md#81-requirement-workflow).
+- **Projects without the workflow**: **Mark as Reviewed**, then **Approve Requirement** (each with a confirmation) on the requirement page. An approved requirement shows the approver and date; comments on it are locked, and editing it creates a new **Draft** version.
 - **Filter by approval**: on the Requirements list, select **+ Filter → Approval** and choose Draft, Reviewed or Approved to focus on what still needs review.
 
 ---

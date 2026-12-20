@@ -22,3 +22,4 @@ export * from './attachments';
 export * from './verificationControl';
 export * from './reports';
 export * from './useCases';
+export * from './requirementWorkflow';

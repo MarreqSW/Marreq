@@ -10,6 +10,7 @@ import type { SessionContext } from "./context.js";
 import { MarreqAuthenticationError, MarreqClient } from "./client.js";
 import { loadTransportConfig, startRemoteServer } from "./remote.js";
 import { registerGapTools } from "./gap-tools.js";
+import { registerWorkflowTools } from "./workflow-tools.js";
 import { paginate, paginationFields } from "./pagination.js";
 import { registerResources } from "./resources.js";
 import { registerPrompts } from "./prompts.js";
@@ -178,6 +179,13 @@ export function createMarreqServer(ctx: SessionContext) {
     set_verification_field: ["verifications:write"],
     get_baseline_contents: ["baselines:read"],
     diff_baseline_verification_vs_current: ["verifications:read", "baselines:read"],
+    // Requirement workflow
+    get_requirement_workflow: ["requirements:read"],
+    get_requirement_workflow_template: ["requirements:read"],
+    validate_requirement_workflow: ["requirements:read"],
+    list_requirement_transitions: ["requirements:read"],
+    update_requirement_workflow: ["configuration:write"],
+    transition_requirement: ["requirements:write"],
   };
   const originalRegisterTool = server.registerTool.bind(server);
   const unsafeRegisterTool = originalRegisterTool as unknown as (
@@ -957,7 +965,7 @@ export function createMarreqServer(ctx: SessionContext) {
       "patch_requirement",
       {
         description:
-          "Update a requirement (creates new version). Requires draft_write mode. Changing status_id requires the token user to be in the project's reviewer list (or admin).",
+          "Update a requirement (creates new version). Requires draft_write mode. Changing status_id requires the token user to be in the project's reviewer list (or admin). With the project's requirement workflow enabled, a text edit lands in the state the current state's edit outcome names; when there are several, pass change_kind (see list_requirement_transitions), and change_reason when the outcome asks for one. A status_id-only patch is a move; prefer transition_requirement for it.",
         inputSchema: z.object({
           ...projectField,
           requirement_id: z.string(),
@@ -979,6 +987,10 @@ export function createMarreqServer(ctx: SessionContext) {
             custom_fields: z
               .array(z.object({ field_id: z.number(), value: z.string() }))
               .optional(),
+            change_kind: z.string().min(1).optional()
+              .describe("Workflow change kind (edit outcome label) when the current state has several edit outcomes; ignored when the workflow is disabled."),
+            change_reason: z.string().min(1).optional()
+              .describe("Why the change is made, when the workflow transition asks for a reason."),
           }),
         }),
       },
@@ -1000,7 +1012,7 @@ export function createMarreqServer(ctx: SessionContext) {
       "set_approval",
       {
         description:
-          "Set requirement version approval state (reviewed or approved). Requires draft_write mode; the token user must be a designated project reviewer (or admin).",
+          "Set requirement version approval state (reviewed or approved). Requires draft_write mode; the token user must be a designated project reviewer (or admin). With the project's requirement workflow enabled, this takes the unique move into a state carrying that approval and is refused (422) when there is none or several; then use list_requirement_transitions and transition_requirement.",
         inputSchema: z.object({
           ...projectField,
           requirement_id: z.string(),
@@ -1283,6 +1295,16 @@ export function createMarreqServer(ctx: SessionContext) {
   }
 
   registerGapTools({
+    server: server as unknown as { registerTool: (...args: unknown[]) => unknown },
+    ctx,
+    client,
+    forProject,
+    projectField,
+    operationKey,
+    withAudit,
+    jsonContent,
+  });
+  registerWorkflowTools({
     server: server as unknown as { registerTool: (...args: unknown[]) => unknown },
     ctx,
     client,

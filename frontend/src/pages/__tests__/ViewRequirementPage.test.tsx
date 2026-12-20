@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useOutletContext } from 'react-router-dom';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,8 @@ import * as apiClient from '@/api/client';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 import type { RequirementDetailPayload, RequirementVersion } from '@/api/types';
 import ViewRequirementPage from '../ViewRequirementPage';
+import { ApiError } from '@/api/transport';
+import { state, transition } from '@/test/workflowFixtures';
 import { EDIT_APPROVED_CONFIRM_MESSAGE, resetApprovedEditPromptsForTests } from '@/utils/confirmEditApprovedRequirement';
 
 vi.mock('@/api/client');
@@ -384,5 +386,103 @@ describe('ViewRequirementPage snapshot', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Current title' })).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /mark as reviewed/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /approve requirement/i })).not.toBeInTheDocument();
+  });
+
+  describe('with the requirement workflow on', () => {
+    const inReview = state({ key: '20', title: 'In review', tag_color: '#d97706' });
+    const draftState = state({ key: '13', title: 'Draft', is_initial: true });
+    const rejected = state({ key: '21', title: 'Rejected', tag_color: '#dc2626' });
+    const approved = state({ key: '22', title: 'Approved', approval_level: 'approved' });
+
+    beforeEach(() => {
+      vi.mocked(apiClient.getRequirementTransitions).mockResolvedValue({
+        requirement_id: 42,
+        status_id: 20,
+        current_version_id: 102,
+        workflow_enabled: true,
+        moves: [
+          { transition: transition(2, '20', '22', 'move', 'Approve', { reviewers_only: true }), to_state: approved, allowed: false, blocked_reason: 'Only project reviewers can take this move.' },
+          { transition: transition(3, '20', '13', 'move', 'Request changes'), to_state: draftState, allowed: true },
+          { transition: transition(4, '20', '21', 'move', 'Reject', { requires_reason: true }), to_state: rejected, allowed: true },
+        ],
+        edit_outcomes: [transition(9, '20', '13', 'edit', '')],
+      });
+      vi.mocked(apiClient.transitionRequirement).mockResolvedValue({ success: true, requirement: current });
+    });
+
+    it('replaces the approval buttons with a Move to menu', async () => {
+      const user = userEvent.setup();
+      renderView('/space-project/requirements/42');
+      const trigger = await screen.findByRole('button', { name: /move to/i });
+      expect(screen.queryByRole('button', { name: /mark as reviewed/i })).not.toBeInTheDocument();
+
+      await user.click(trigger);
+      const menu = screen.getByRole('menu', { name: 'Move to' });
+      const approve = within(menu).getByRole('menuitem', { name: /approve/i });
+      expect(approve).toHaveAttribute('aria-disabled', 'true');
+      expect(approve).toHaveTextContent('Only project reviewers can take this move.');
+
+      await user.click(approve);
+      expect(apiClient.transitionRequirement).not.toHaveBeenCalled();
+
+      await user.click(within(menu).getByRole('menuitem', { name: /request changes/i }));
+      await waitFor(() =>
+        expect(apiClient.transitionRequirement).toHaveBeenCalledWith(
+          5,
+          42,
+          { to_status_id: 13, reason: null, expected_version_id: 102 },
+          'csrf-test',
+        ),
+      );
+      // The page reloads after the move.
+      await waitFor(() => expect(apiClient.getRequirementTransitions).toHaveBeenCalledTimes(2));
+    });
+
+    it('asks for the reason a move requires', async () => {
+      const user = userEvent.setup();
+      renderView('/space-project/requirements/42');
+      await user.click(await screen.findByRole('button', { name: /move to/i }));
+      await user.click(screen.getByRole('menuitem', { name: /reject/i }));
+
+      const dialog = screen.getByRole('dialog', { name: 'Reject' });
+      const move = within(dialog).getByRole('button', { name: 'Move' });
+      expect(move).toBeDisabled();
+      await user.type(within(dialog).getByLabelText('Reason'), 'Duplicates SYS-FUN-003');
+      await user.click(move);
+      await waitFor(() =>
+        expect(apiClient.transitionRequirement).toHaveBeenCalledWith(
+          5,
+          42,
+          { to_status_id: 21, reason: 'Duplicates SYS-FUN-003', expected_version_id: 102 },
+          'csrf-test',
+        ),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('explains a conflict when the requirement changed meanwhile', async () => {
+      vi.mocked(apiClient.transitionRequirement).mockRejectedValue(new ApiError(409, 'stale version'));
+      const user = userEvent.setup();
+      renderView('/space-project/requirements/42');
+      await user.click(await screen.findByRole('button', { name: /move to/i }));
+      await user.click(screen.getByRole('menuitem', { name: /request changes/i }));
+      expect(await screen.findByText(/changed since you opened it/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Reload' }));
+      await waitFor(() => expect(apiClient.getRequirementByProject).toHaveBeenCalledTimes(2));
+    });
+
+    it('keeps the legacy buttons when the workflow is off', async () => {
+      vi.mocked(apiClient.getRequirementTransitions).mockResolvedValue({
+        requirement_id: 42,
+        status_id: 13,
+        current_version_id: 102,
+        workflow_enabled: false,
+        moves: [],
+        edit_outcomes: [],
+      });
+      renderView('/space-project/requirements/42');
+      expect(await screen.findByRole('button', { name: /mark as reviewed/i })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /move to/i })).not.toBeInTheDocument();
+    });
   });
 });

@@ -32,6 +32,7 @@ pub mod permissions;
 pub mod reports;
 pub mod repository;
 pub mod reqif;
+pub mod requirement_workflow;
 pub mod rich_text;
 pub mod routes;
 pub mod saved_view_definition;

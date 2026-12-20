@@ -50,6 +50,8 @@ import {
   type RequirementsUrlFilters,
 } from '@/utils/requirementsUrlState';
 import { StatusBadge } from './StatusBadge';
+import { useProjectWorkflow } from '@/hooks/useProjectWorkflow';
+import { editNeedsChoice } from '@/components/workflow/ChangeKindDialog';
 
 function formatModified(iso: string): string {
   try {
@@ -393,14 +395,26 @@ export default function RequirementsTable({
   }, [requirements]);
 
   const canEdit = Boolean(perms?.edit_requirements && (csrfToken ?? '').length);
+  const projectWorkflow = useProjectWorkflow(projectId);
+  // With the requirement workflow on, states change through its moves (requirement page).
   const canEditStatus = Boolean(
-    perms?.edit_requirements && perms?.is_project_reviewer && (csrfToken ?? '').length,
+    perms?.edit_requirements &&
+      perms?.is_project_reviewer &&
+      (csrfToken ?? '').length &&
+      !projectWorkflow.enabled,
+  );
+  /** The workflow asks which kind of change (or why) for edits in this state: edit in detail. */
+  const needsChangeKind = useCallback(
+    (req: Requirement) =>
+      projectWorkflow.enabled && editNeedsChoice(projectWorkflow.editOutcomes(req.status_id)),
+    [projectWorkflow],
   );
 
   function changeField<K extends EditableField>(req: Requirement, field: K, value: EditValues[K]) {
     const currentVersion = req.current_version_id;
     if (!editing || !canEdit || submitting.current || currentVersion == null) return;
     if (req.approval_state.toLowerCase() !== 'draft') return;
+    if (needsChangeKind(req)) return;
     if (field === 'status_id' && !canEditStatus) return;
     setPending((current) => stageEdit(current, { ...req, current_version_id: currentVersion }, field, value));
     setSaveMessage('');
@@ -854,7 +868,9 @@ export default function RequirementsTable({
                 const parentIds = parentRequirementIdsForDisplay(req);
                 const reference = req.reference_code || `REQ-${req.id}`;
                 const approval = req.approval_state.toLowerCase();
-                const editable = editing && canEdit && approval === 'draft' && req.current_version_id != null;
+                const workflowLocked = needsChangeKind(req);
+                const editable =
+                  editing && canEdit && approval === 'draft' && req.current_version_id != null && !workflowLocked;
                 const protectedRow = approval === 'reviewed' || approval === 'approved';
                 return (
                   <tr key={req.id} className={entry ? 'bg-stitch-accent/5' : 'hover:bg-white/3 transition-colors'}>
@@ -885,6 +901,9 @@ export default function RequirementsTable({
                         {entry?.changes.title !== undefined && pendingLabel}
                         {editing && protectedRow && (
                           <span className="block text-[10px] text-stitch-muted px-1.5">{approvalLabel(approval)} · Edit in detail</span>
+                        )}
+                        {editing && !protectedRow && workflowLocked && (
+                          <span className="block text-[10px] text-stitch-muted px-1.5">Change kind needed · Edit in detail</span>
                         )}
                       </td>
                     )}
@@ -954,6 +973,9 @@ export default function RequirementsTable({
                           />
                         )}
                         {entry?.changes.status_id !== undefined && pendingLabel}
+                        {editable && projectWorkflow.enabled && (
+                          <span className="block text-[10px] text-stitch-muted px-1.5">Workflow · Move in detail</span>
+                        )}
                       </td>
                     )}
                     {colVisible('approval') && (

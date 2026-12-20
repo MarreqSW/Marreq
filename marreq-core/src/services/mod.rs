@@ -93,6 +93,7 @@ pub mod reqifz_service;
 pub mod requirement_analytics_service;
 pub mod requirement_diff_service;
 pub mod requirement_service;
+pub mod requirement_workflow_service;
 pub mod saved_view_service;
 pub mod semantic_search;
 pub mod status_service;

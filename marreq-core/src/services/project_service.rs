@@ -171,6 +171,8 @@ impl<'a> ProjectService<'a> {
         // actor need not be a member (e.g. `owner_id` names someone else).
         let bootstrap = ProjectBootstrap { project_id: id };
         StatusService::new(self.state).initialize_default_statuses(&bootstrap)?;
+        super::requirement_workflow_service::RequirementWorkflowService::new(self.state)
+            .initialize_default_workflow(&bootstrap)?;
 
         let default_methods = [
             (
@@ -578,9 +580,27 @@ mod tests {
             .iter()
             .map(|s| s.title.as_str())
             .collect();
-        assert!(req_titles.contains(&"Draft"));
-        assert!(req_titles.contains(&"Accepted"));
-        assert!(req_titles.contains(&"Finished"));
+        // The default requirement workflow takes over the seeded statuses.
+        for title in [
+            "Draft",
+            "In review",
+            "Approved",
+            "Verified",
+            "Rejected",
+            "Obsolete",
+        ] {
+            assert!(
+                req_titles.contains(&title),
+                "missing {title}: {req_titles:?}"
+            );
+        }
+        let workflow =
+            crate::services::requirement_workflow_service::RequirementWorkflowService::new(&state)
+                .load(project_id)
+                .unwrap();
+        assert!(workflow.enabled);
+        assert_eq!(workflow.initial_state().unwrap().title, "Draft");
+        assert!(crate::requirement_workflow::validate(&workflow).is_empty());
 
         let test_titles: Vec<_> = project_test_statuses
             .iter()

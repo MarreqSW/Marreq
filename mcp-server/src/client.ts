@@ -9,6 +9,11 @@ type PatchCatalogEntry = components["schemas"]["PatchCatalogEntry"];
 type CreatedCatalogEntry = components["schemas"]["CreatedCatalogEntry"];
 type Category = components["schemas"]["Category"];
 type Applicability = components["schemas"]["Applicability"];
+type RequirementWorkflowDocument = components["schemas"]["RequirementWorkflowDocument"];
+type RequirementWorkflow = components["schemas"]["RequirementWorkflow"];
+type WorkflowValidation = components["schemas"]["WorkflowValidation"];
+type RequirementTransitions = components["schemas"]["RequirementTransitions"];
+type TransitionRequest = components["schemas"]["TransitionRequest"];
 import type { SessionContext } from "./context.js";
 import { currentBearer } from "./credentials.js";
 
@@ -214,6 +219,8 @@ export class MarreqClient {
       applicability_id?: number;
       justification?: string;
       custom_fields?: Array<{ field_id: number; value: string }>;
+      change_kind?: string;
+      change_reason?: string;
     }
   ) {
     return this.request(
@@ -632,6 +639,43 @@ export class MarreqClient {
 
   async diffBaselineVerificationVsCurrent(baselineId: number, verificationId: number) {
     return this.request(this.project(`/baselines/${baselineId}/verifications/${verificationId}/diff/current`));
+  }
+
+  // ----- Requirement workflow -----
+
+  async getRequirementWorkflow(): Promise<RequirementWorkflowDocument> {
+    return this.request(this.project("/requirement-workflow"));
+  }
+
+  /** The default workflow over the project's statuses; nothing is stored. */
+  async getRequirementWorkflowTemplate(): Promise<RequirementWorkflowDocument> {
+    return this.request(this.project("/requirement-workflow/template"));
+  }
+
+  async validateRequirementWorkflow(workflow: RequirementWorkflow): Promise<WorkflowValidation> {
+    return this.request(this.project("/requirement-workflow/validate"), {
+      method: "POST",
+      body: JSON.stringify(workflow),
+    });
+  }
+
+  /** Full replace: project statuses missing from `states` are deleted. */
+  async updateRequirementWorkflow(workflow: RequirementWorkflow): Promise<RequirementWorkflowDocument> {
+    return this.request(this.project("/requirement-workflow"), {
+      method: "PUT",
+      body: JSON.stringify(workflow),
+    });
+  }
+
+  async listRequirementTransitions(requirementId: number): Promise<RequirementTransitions> {
+    return this.request(this.project(`/requirements/${requirementId}/transitions`));
+  }
+
+  async transitionRequirement(requirementId: number, request: TransitionRequest) {
+    return this.request(this.project(`/requirements/${requirementId}/transition`), {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
   }
 
   get projectId() {

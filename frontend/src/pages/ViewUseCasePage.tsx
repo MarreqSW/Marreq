@@ -713,6 +713,7 @@ export default function ViewUseCasePage() {
             labels={shown.labels}
             selected={flowSelected ?? selectedBranch}
             onSelect={selectInFlow}
+            storageKey={`marreq:use-case-flow:${pid}:${id}`}
           />
         ) : null}
         {view === 'flow' && !editing && shown ? null : reviewing && !editing ? (

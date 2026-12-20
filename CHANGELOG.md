@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Edit and delete discussion comments with revision checks, project moderation, and restricted history (#483).
+- Allow hyphens inside usernames, such as `ramon-valles`, and treat `@ramon-valles` as one mention in comments, autocomplete, and notifications (#478).
 
 ### Fixed
 - Show linked verification descriptions in PDF and ODT Verification Control Documents (#488).

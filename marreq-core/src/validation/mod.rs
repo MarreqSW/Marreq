@@ -334,12 +334,16 @@ pub fn validate_user(user: &NewUser) -> Result<(), ValidationError> {
         });
     }
 
-    // Validate username format (alphanumeric and underscores only)
-    let username_regex = Regex::new(r"^[A-Za-z0-9_]+$").unwrap();
+    // Validate username format: letters, digits, underscores and hyphens, with no
+    // hyphen at either end. `services::mentions` and `frontend/src/utils/mentions.ts`
+    // parse `@username` with the same rule.
+    let username_regex = Regex::new(r"^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$").unwrap();
     if !username_regex.is_match(&user.username) {
         return Err(ValidationError::InvalidFormat {
             field: "username".to_string(),
-            message: "Username should contain only letters, numbers, and underscores".to_string(),
+            message: "Username should contain only letters, numbers, underscores, and hyphens, \
+                      and cannot start or end with a hyphen"
+                .to_string(),
         });
     }
 

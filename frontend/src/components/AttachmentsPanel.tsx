@@ -18,6 +18,8 @@ type Props = {
   canEdit: boolean;
   csrfToken: string;
   className?: string;
+  /** `plain` drops the card chrome and visual heading so the panel can sit inside a tab. */
+  variant?: 'card' | 'plain';
 };
 
 function iconFor(contentType: string): string {
@@ -70,6 +72,7 @@ export default function AttachmentsPanel({
   canEdit,
   csrfToken,
   className = '',
+  variant = 'card',
 }: Props) {
   const [items, setItems] = useState<Attachment[] | null>(null);
   const [storage, setStorage] = useState<ProjectStorage | null>(null);
@@ -160,10 +163,10 @@ export default function AttachmentsPanel({
   return (
     <section
       aria-label="Attachments"
-      className={`bg-stitch-surface rounded-xl border border-stitch-border p-6 shadow-stitch ${className}`}
+      className={`${variant === 'card' ? 'bg-stitch-surface rounded-xl border border-stitch-border p-6 shadow-stitch' : ''} ${className}`}
     >
       <div className="flex items-center justify-between gap-2 mb-4">
-        <div className="flex items-center gap-2">
+        <div className={variant === 'card' ? 'flex items-center gap-2' : 'sr-only'}>
           <span className="material-symbols-outlined text-stitch-accent text-xl">attach_file</span>
           <h2 className="text-sm font-bold font-headline text-stitch-accent">Attachments</h2>
           {items && items.length > 0 ? (
@@ -177,7 +180,7 @@ export default function AttachmentsPanel({
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={uploading !== null}
-            className="inline-flex items-center gap-1 text-xs font-bold text-stitch-accent hover:underline disabled:opacity-50"
+            className="ml-auto inline-flex items-center gap-1 text-xs font-bold text-stitch-accent hover:underline disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-base" aria-hidden>
               upload_file

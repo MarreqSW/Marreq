@@ -269,17 +269,20 @@ In the **List** view, select a card's title to open the requirement; its menu ha
 - For a specific version: `/<project-slug>/requirements/<requirement_id>/versions/<version_id>`.
 - Classic bookmarks `/<project-slug>/requirements/show/<requirement_id>` and `/<project-slug>/requirements/show/<requirement_id>/version/<version_id>` redirect to those URLs.
 
-On the detail page you see:
+The page has a header, the requirement text, a details sidebar and tabs for related information:
 
-- **Header**: reference code, title, approval badge (Draft / Reviewed / Approved, with who approved and when) and the buttons **Compare versions**, **Duplicate** and **Edit**.
-- **Summary**: priority (when the project has a *Priority* custom field), version, author and reviewer.
-- **Approval actions** (for **project reviewers**, or an administrator when no reviewers are configured): **Mark as Reviewed** and **Approve Requirement**, each with a confirmation.
-- **Requirement statement** and **Rationale**, then category, applicability, verification methods, parents with their link type, and the modified and created dates. **Custom metadata** lists the project's custom fields.
-- **Traceability**: **Upstream (parents)**, **Child requirements** and **Downstream (verifications)**, each verification with its status badge.
-- **Verification close-out**: the compliance assessment and whether the requirement is closed ([§5.7](#57-verification-control-and-close-out)).
-- **Attachments** ([§4.9](#49-attachments)).
-- **Changelog**: the version snapshots and the historic activity from the audit log ([§4.5](#45-version-history--diff)).
-- **Discussion**: the comments ([§4.6](#46-comments)).
+- **Header**: title, reference code, version, status, approval badge (Draft / Reviewed / Approved, with who approved and when) and the buttons **Compare versions**, **Duplicate** and **Edit**.
+- **Approval actions** under the header (for **project reviewers**, or an administrator when no reviewers are configured): **Mark as Reviewed** and **Approve Requirement**, each with a confirmation.
+- **Statement** and **Rationale**, the main content of the page.
+- **Details** sidebar: author and reviewer; category, applicability and verification methods; the project's **custom fields** (such as *Priority*); and the created and modified dates. On a narrow screen it appears below the rationale.
+- Tabs below the rationale:
+  - **Discussion** (open by default): the comments ([§4.6](#46-comments)).
+  - **Traceability**: **Upstream (parents)** with their link type, **Child requirements** and the use cases that use the requirement.
+  - **Verification**: **Linked verifications**, each with its status badge, and the **Verification close-out** ([§5.7](#57-verification-control-and-close-out)).
+  - **Attachments** ([§4.9](#49-attachments)).
+  - **History**: the version snapshots and the activity from the audit log ([§4.5](#45-version-history--diff)).
+
+  Each tab shows a count where it applies. The open tab is kept in the address (`?tab=history`, for example), so a link can open a given tab. With the keyboard, the arrow keys, **Home** and **End** move between tabs. A historical snapshot shows only **Discussion**, **Traceability** and **History**, because close-out, linked verifications and attachments are not versioned.
 
 **Editing an approved requirement**: **Edit** on an approved requirement first warns that editing creates a new **Draft** version; you can cancel or continue.
 
@@ -358,7 +361,7 @@ Formatting is shown on the requirement page, and version snapshots and review ca
 
 ### 4.5 Version History & Diff
 
-- On the requirement detail page, the **Changelog** section lists all versions (newest first); each shows approval state. Click a version label (`v1`, `v2`, …) to open that version as a **read-only snapshot** (`/<project-slug>/requirements/<id>/versions/<version_id>`).
+- On the requirement detail page, the **History** tab lists all versions (newest first); each shows approval state. Click a version label (`v1`, `v2`, …) to open that version as a **read-only snapshot** (`/<project-slug>/requirements/<id>/versions/<version_id>`).
 - A historical snapshot shows title, statement, rationale, metadata, custom fields, and approval as stored on that version. Edit, duplicate, and adding comments are hidden. Use **View current** to return to the latest version.
 - Select **Compare versions** to compare any two saved versions. The latest version and its predecessor are selected by default.
 - Use **Compare with previous** on a version-history row to open that adjacent pair directly.
@@ -368,7 +371,7 @@ Formatting is shown on the requirement page, and version snapshots and review ca
 
 ### 4.6 Comments
 
-- The **Discussion** section of the requirement page lists the comments and has the form to add one. Each comment is attached to the version that was current when it was written.
+- The **Discussion** tab of the requirement page lists the comments and has the form to add one. Each comment is attached to the version that was current when it was written.
 - To **mention** a project member, type `@` and choose them from the list (arrow keys and **Enter** or **Tab**, or click; **Esc** closes it), or type their username, for example `@alice`. Mentions of project members are highlighted. Each member you mention is notified (*… mentioned you on REQ-…*) and sees it under **Needs your attention** on the start screen ([§2.2](#22-start-screen)). Mentioning someone who is not a member of the project does nothing.
 - A new comment also notifies the requirement's author and reviewer, unless the comment mentions them (then they get only the mention). You are never notified of your own comments.
 - Comments cannot be edited or deleted.
@@ -408,7 +411,7 @@ Attachments belong to the requirement, not to one version, so historical version
 
 Test management in Marreq covers creating and organizing verifications (tests, analyses, inspections, reviews), tracking their status (e.g. Passed, Failed, Pending), and linking them to the requirements they verify. In the UI, the sidebar item and pages are named **Verifications**. Verifications are project-scoped and can be arranged in a **parent/child hierarchy**.
 
-The links between verifications and requirements are set on the verification's **create** and **edit** pages (**Traceability (requirements)**). Once linked, a requirement's page lists the verification under **Downstream (verifications)** with its status, and the [Traceability](#6-traceability) views and Reports show the coverage.
+The links between verifications and requirements are set on the verification's **create** and **edit** pages (**Traceability (requirements)**). Once linked, a requirement's page lists the verification in its **Verification** tab with its status, and the [Traceability](#6-traceability) views and Reports show the coverage.
 
 ### 5.1 Verifications List
 
@@ -488,7 +491,7 @@ There is no Duplicate button for verifications yet; use the link, e.g. `/<projec
 
 As verifications are run, update their status (e.g. Passed, Failed, Pending, In progress) so that:
 
-- Requirement pages show each linked verification's status under **Downstream (verifications)**, and the close-out reflects it ([§5.7](#57-verification-control-and-close-out)).
+- Requirement pages show each linked verification's status under **Linked verifications** in the **Verification** tab, and the close-out reflects it ([§5.7](#57-verification-control-and-close-out)).
 - The **Matrix** shows the status symbol in each cell and can be filtered by status ([§6.2](#62-using-the-matrix)).
 - **Reports** and the **Dashboard** reflect current coverage.
 
@@ -510,7 +513,7 @@ Marreq tracks how far each requirement's verification has gone, for the Verifica
 
 Level and stage are free text. The fields suggest the values already used in the project, so the same terms are reused.
 
-**On a requirement** (its detail page, **Verification close-out** card), a **project reviewer** records the **compliance** assessment: **C** (compliant), **PC** (partially compliant, e.g. accepted with a waiver) or **NC** (non-compliant), with an optional note such as the waiver or nonconformance number. Choosing **Not assessed** removes it. Each change is recorded in **System logs**.
+**On a requirement** (its detail page, **Verification** tab, **Verification close-out**), a **project reviewer** records the **compliance** assessment: **C** (compliant), **PC** (partially compliant, e.g. accepted with a waiver) or **NC** (non-compliant), with an optional note such as the waiver or nonconformance number. Choosing **Not assessed** removes it. Each change is recorded in **System logs**.
 
 The card shows whether the requirement is **Closed** or **Open**, and why:
 

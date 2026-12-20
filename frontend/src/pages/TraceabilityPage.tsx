@@ -1,18 +1,28 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import TraceabilityGraph from '@/components/TraceabilityGraph';
 import HierarchyGraph from '@/components/HierarchyGraph';
 import DsmView from '@/components/dsm/DsmView';
 import MatrixView from '@/components/matrix/MatrixView';
-import RequirementsViewSwitcher from '@/components/RequirementsViewSwitcher';
+import RequirementsHeader from '@/components/requirementsToolbar/RequirementsHeader';
+import RequirementsToolbar from '@/components/requirementsToolbar/RequirementsToolbar';
+import SavedViewsMenu from '@/components/requirementsToolbar/SavedViewsMenu';
+import { buildRequirementFilterFields } from '@/components/requirementsToolbar/filterFields';
+import { icon, toolbarButton } from '@/components/requirementsToolbar/toolbarStyles';
+import { listCategories, listRequirementStatuses } from '@/api/client';
+import type { Category, RequirementStatus } from '@/api/types';
 import { useDashboard } from '@/context/DashboardContext';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
+import { readFiltersFromParams } from '@/utils/requirementsUrlState';
+import { defaultQueryState } from '@/utils/savedViewDefinition';
 
 type Ctx = ProjectOutletContext;
 
 type GraphView = 'coverage' | 'hierarchy' | 'dsm' | 'matrix';
 
 const VIEW_PARAM = 'view';
+
+const FILTERS_KEPT = "Filters and saved views apply to Table and List; they're kept while you're here.";
 
 function readView(value: string | null): GraphView {
   return value === 'hierarchy' || value === 'dsm' || value === 'matrix' ? value : 'coverage';
@@ -29,6 +39,36 @@ export default function TraceabilityPage() {
     const p = dashboard?.projects?.find((x) => x.id === pid);
     return p?.name ?? 'Project';
   }, [dashboard?.projects, pid]);
+
+  // Requirements filters do not apply to Graph, but they are shown (dimmed) so
+  // the user can see they are kept for the way back (issue #465).
+  const keptFilters = useMemo(() => readFiltersFromParams(searchParams), [searchParams]);
+  const savedViewParam = Number(searchParams.get('saved_view'));
+  const savedViewId = Number.isSafeInteger(savedViewParam) && savedViewParam > 0 ? savedViewParam : null;
+  const keptQuery = useMemo(() => ({ ...defaultQueryState(), ...keptFilters }), [keptFilters]);
+  const needsCatalogs = keptFilters.statusFilter !== 'all' || keptFilters.categoryFilter !== 'all';
+  const [statuses, setStatuses] = useState<RequirementStatus[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  useEffect(() => {
+    if (!needsCatalogs) return;
+    let cancelled = false;
+    Promise.all([listRequirementStatuses(), listCategories()])
+      .then(([st, cat]) => {
+        if (cancelled) return;
+        setStatuses(st);
+        setCategories(cat.filter((c) => c.project_id === pid));
+      })
+      .catch(() => {
+        /* chips fall back to ids */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsCatalogs, pid]);
+  const filterFields = useMemo(
+    () => buildRequirementFilterFields(keptFilters, statuses, categories),
+    [keptFilters, statuses, categories],
+  );
 
   const setView = (next: GraphView) => {
     const params = new URLSearchParams(searchParams);
@@ -61,39 +101,34 @@ export default function TraceabilityPage() {
 
   return (
     <div>
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between mb-8">
-        <div>
-          <nav className="flex text-[10px] text-stitch-muted font-mono uppercase tracking-widest mb-1">
-            <span>{projectName}</span>
-            <span className="mx-2">/</span>
-            <span className="text-stitch-accent font-bold">Traceability</span>
-          </nav>
-          <h2 className="text-2xl md:text-3xl font-extrabold text-stitch-fg tracking-tight font-headline">
-            {title}
-          </h2>
-          <p className="text-stitch-muted text-sm mt-2 max-w-2xl">{subtitle}</p>
-        </div>
-        <RequirementsViewSwitcher />
-      </div>
+      <RequirementsHeader projectName={projectName} section="Traceability" title={title} />
 
-      <div className="flex p-1 bg-stitch-surface rounded-lg gap-1 border border-stitch-border w-fit mb-6">
-        <SubtabButton active={view === 'coverage'} onClick={() => setView('coverage')}>
-          <span className="material-symbols-outlined text-sm">hub</span>
-          Coverage
-        </SubtabButton>
-        <SubtabButton active={view === 'hierarchy'} onClick={() => setView('hierarchy')}>
-          <span className="material-symbols-outlined text-sm">account_tree</span>
-          Hierarchy
-        </SubtabButton>
-        <SubtabButton active={view === 'dsm'} onClick={() => setView('dsm')}>
-          <span className="material-symbols-outlined text-sm">grid_on</span>
-          DSM
-        </SubtabButton>
-        <SubtabButton active={view === 'matrix'} onClick={() => setView('matrix')}>
-          <span className="material-symbols-outlined text-sm">table_chart</span>
-          Matrix
-        </SubtabButton>
-      </div>
+      <RequirementsToolbar
+        filtersDisabledReason={FILTERS_KEPT}
+        savedViews={
+          <SavedViewsMenu
+            projectId={projectId}
+            currentUserId={null}
+            query={keptQuery}
+            selectedViewId={savedViewId}
+            onSelectView={() => undefined}
+            onApplyView={() => undefined}
+            disabledReason={FILTERS_KEPT}
+          />
+        }
+        filterFields={filterFields}
+        onFilterChange={() => undefined}
+        onClearFilters={() => undefined}
+        contextual={
+          <div role="group" aria-label="Graph view" className="flex items-center gap-0.5">
+            <SubtabButton active={view === 'coverage'} label="Coverage" icon="hub" onClick={() => setView('coverage')} />
+            <SubtabButton active={view === 'hierarchy'} label="Hierarchy" icon="account_tree" onClick={() => setView('hierarchy')} />
+            <SubtabButton active={view === 'dsm'} label="DSM" icon="grid_on" onClick={() => setView('dsm')} />
+            <SubtabButton active={view === 'matrix'} label="Matrix" icon="table_chart" onClick={() => setView('matrix')} />
+          </div>
+        }
+      />
+      <p className="mt-2 mb-4 max-w-3xl text-xs text-stitch-muted">{subtitle}</p>
 
       {view === 'coverage' ? (
         <TraceabilityGraph projectId={projectId} basePath={basePath} />
@@ -110,25 +145,26 @@ export default function TraceabilityPage() {
 
 function SubtabButton({
   active,
+  label,
+  icon: iconName,
   onClick,
-  children,
 }: {
   active: boolean;
+  label: string;
+  icon: string;
   onClick: () => void;
-  children: React.ReactNode;
 }) {
-  const seg = 'flex items-center gap-2 px-4 py-1.5 text-xs font-bold rounded-md transition-colors';
-  const inactive = 'text-stitch-muted hover:bg-stitch-higher hover:text-stitch-fg';
-  const activeCls =
-    'bg-stitch-elevated text-stitch-accent shadow-stitch-inset border border-stitch-border';
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`${seg} ${active ? activeCls : inactive}`}
+      aria-label={label}
+      title={label}
+      className={`${toolbarButton} ${active ? 'bg-stitch-elevated text-stitch-accent shadow-stitch-inset' : ''}`}
     >
-      {children}
+      <span aria-hidden className={icon}>{iconName}</span>
+      <span className="hidden @4xl:inline">{label}</span>
     </button>
   );
 }

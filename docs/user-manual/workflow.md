@@ -104,7 +104,7 @@ Having these in place before bulk-adding requirements keeps data consistent and 
 - **Review**: authors and reviewers read the requirement on its page, check the linked verifications and their status, and discuss in the **Discussion** section.
 - **Who can change status and approval**: only **project reviewers** can change **requirement status**, **verification status**, and move the current version through **draft → reviewed → approved**. While the reviewer list is empty, site administrators can; once it has members, administrators must be on it too. Others with edit rights can still edit text and most metadata.
 - **Mark as Reviewed**, then **Approve Requirement** (each with a confirmation) on the requirement page. An approved requirement shows the approver and date; comments on it are locked, and editing it creates a new **Draft** version.
-- **Filter by approval**: on the Requirements list, set **Approval** to Draft, Reviewed or Approved to focus on what still needs review.
+- **Filter by approval**: on the Requirements list, select **+ Filter → Approval** and choose Draft, Reviewed or Approved to focus on what still needs review.
 
 ---
 

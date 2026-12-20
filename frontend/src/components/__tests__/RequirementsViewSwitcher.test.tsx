@@ -56,9 +56,34 @@ describe('RequirementsViewSwitcher', () => {
     expect(graph).not.toHaveAttribute('aria-current');
 
     await user.click(graph);
-    expect(screen.getByLabelText('location')).toHaveTextContent('/demo/traceability');
+    expect(screen.getByLabelText('location').textContent).toBe('/demo/traceability?saved_view=12');
     expect(graph).toHaveAttribute('aria-current', 'page');
     expect(table).not.toHaveAttribute('aria-current');
     expect(list).not.toHaveAttribute('aria-current');
+  });
+
+  // Issue #465: filters, sort and the saved view survive a round trip through Graph.
+  it('carries the shared toolbar state to Graph and back, but not Graph-only state', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/demo/requirements?view=list&status=2&sort=title&dir=desc&page=3&from=start']}>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route path="/demo/requirements" element={<RequirementsViewSwitcher />} />
+            <Route path="/demo/traceability" element={<RequirementsViewSwitcher />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    const location = () => screen.getByLabelText('location').textContent;
+
+    await user.click(screen.getByRole('link', { name: /Graph/i }));
+    expect(location()).toBe('/demo/traceability?status=2&sort=title&dir=desc');
+    expect(screen.getByRole('link', { name: /Graph/i })).toHaveAttribute(
+      'href', '/demo/traceability?status=2&sort=title&dir=desc',
+    );
+
+    await user.click(screen.getByRole('link', { name: /List/i }));
+    expect(location()).toBe('/demo/requirements?status=2&sort=title&dir=desc&view=list');
   });
 });

@@ -272,6 +272,7 @@ For Phase 2 requirement/baseline writes, set `MARREQ_MODE=draft_write`. For trac
 | `diff_baseline_vs_current` | Diff baseline snapshot vs current requirement version |
 | `diff_baseline_verification_vs_current` | Diff a baseline's verification against the verification now |
 | `list_requirement_link_types`, `list_requirement_links` | Link types, and requirement version links (filter by source, target, type) |
+| `list_project_members` | Project members: user id, username, name and role (resolves the ids other tools return) |
 | `list_reviewers`, `get_my_permissions`, `list_saved_views` | Who can review, what the user may do (check before `set_approval`), saved requirement views |
 | `list_attachments` | Attachment metadata of a requirement or verification (needs both read scopes remotely) |
 | `get_attention` | Approvals, drafts and suspect links waiting for the user across projects (not project-scoped) |
@@ -402,7 +403,7 @@ Reference: shared route list in `marreq-core/src/api/mod.rs` (plus deployment-sp
 | Categories and applicability | **Read** via `list_project_catalog`; **create and update** in draft write |
 | Statuses, methods and custom fields | **Read** via `list_project_catalog` |
 | Reviewers, my permissions | **Yes** (`list_reviewers`, `get_my_permissions`) |
-| Members | **No** |
+| Members | **Read** via `list_project_members`; changing members is **not** exposed |
 | Users, groups, projects (admin) | **No** |
 | Semantic search | **Yes** |
 | RAG ask | **Yes** (`ask_requirements`); semantic reindex **No** |

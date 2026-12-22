@@ -63,7 +63,7 @@ flowchart LR
 |----------|------------------|----------------------|
 | **Authoring** | Create and edit objects in modules; set attributes. | Create and edit requirements in a project; set category, applicability, status, verification; optionally set parent requirement. See [User Manual §4 Requirements](user-manual.md#4-requirements). |
 | **Review / approval** | DOORS: change requests, reviews; DNG: lifecycle states. | Marreq: Draft → Reviewed → Approved, with “Mark as Reviewed” and “Approve Requirement” (and comments). See [Workflow §4 Review and approve](workflow.md#4-review-and-approve-requirements). |
-| **Linking / traceability** | Create links between objects (or to test artifacts in DNG). | Link each verification (test) to the requirements it verifies on the verification's edit page; the requirement page lists them under “Downstream (verifications)”, and **Traceability › Matrix** and Reports show coverage. See [User Manual §5 Test Management](user-manual.md#5-test-management-verifications) and [§6 Traceability](user-manual.md#6-traceability). |
+| **Linking / traceability** | Create links between objects (or to test artifacts in DNG). | Link each verification (test) to the requirements it verifies on the verification's edit page; the requirement page lists them in its “Verification” tab, and **Traceability › Matrix** and Reports show coverage. See [User Manual §5 Test Management](user-manual.md#5-test-management-verifications) and [§6 Traceability](user-manual.md#6-traceability). |
 | **Baselines** | Create module (or stream) baseline; immutable. | Create a **project baseline** (Baselines → Create baseline); immutable; export as ReqIF or use “Diff vs current” on requirements. See [User Manual §7 Baselines](user-manual.md#7-baselines). |
 | **Export** | ReqIF, CSV, PDF, etc. | ReqIF 1.2 (current or from baseline), Excel (requirements, matrix, tests), PDF reports. See [User Manual §9 Reports & Export](user-manual.md#9-reports--export). |
 | **Import** | ReqIF, CSV into module/project. | **Import ReqIF** or **Import Excel** into a project; for Excel, map columns to Marreq fields. See [User Manual §10 Import](user-manual.md#10-import). |
@@ -72,7 +72,7 @@ flowchart LR
 
 **Review and approval:** Marreq uses an explicit three-state workflow (Draft → Reviewed → Approved) with comments. Project owners/managers perform the transitions; the manual describes the actions and confirmation dialogs.
 
-**Traceability:** Marreq links requirements to verifications (tests); the requirement detail page lists them with their status under “Downstream (verifications)”, and the Traceability › Matrix tab shows the whole grid. Coverage (requirements without tests, tests without requirements) appears in Reports. This is the main place to re-create traceability after migration if it was not carried over in ReqIF.
+**Traceability:** Marreq links requirements to verifications (tests); the requirement detail page lists them with their status in its “Verification” tab, and the Traceability › Matrix tab shows the whole grid. Coverage (requirements without tests, tests without requirements) appears in Reports. This is the main place to re-create traceability after migration if it was not carried over in ReqIF.
 
 **Baselines:** As in DOORS, baselines are immutable. In Marreq you create a project baseline at a milestone, then can export it as ReqIF or compare individual requirements to the current version via “Diff vs current.”
 

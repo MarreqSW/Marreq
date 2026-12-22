@@ -9,6 +9,8 @@ type Props = {
   canAssess: boolean;
   csrfToken: string;
   className?: string;
+  /** `plain` drops the card chrome so the panel can sit inside a tab or section. */
+  variant?: 'card' | 'plain';
 };
 
 export const COMPLIANCE_LABELS: Record<Compliance, string> = {
@@ -31,6 +33,7 @@ export default function RequirementCloseOutPanel({
   canAssess,
   csrfToken,
   className = '',
+  variant = 'card',
 }: Props) {
   const [data, setData] = useState<RequirementCloseOut | null>(null);
   const [compliance, setCompliance] = useState<Compliance | ''>('');
@@ -89,7 +92,7 @@ export default function RequirementCloseOutPanel({
   return (
     <section
       aria-label="Verification close-out"
-      className={`bg-stitch-surface rounded-xl border border-stitch-border p-6 shadow-stitch ${className}`}
+      className={`${variant === 'card' ? 'bg-stitch-surface rounded-xl border border-stitch-border p-6 shadow-stitch' : ''} ${className}`}
     >
       <div className="flex items-center gap-2 mb-3">
         <span className="material-symbols-outlined text-stitch-accent text-xl">verified</span>

@@ -888,6 +888,45 @@ describe('RequirementsTable views', () => {
     await waitFor(() => expect(screen.queryByText(parent.description)).not.toBeInTheDocument());
   });
 
+  it('marks only unapproved requirements by default and explains the markers', async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue([
+      alpha, parent, { ...alpha, id: 15, reference_code: 'REQ-SYS-015', approval_state: 'reviewed' },
+    ]);
+    render(<Harness />);
+    await screen.findByRole('table');
+    const key = (reference: string) =>
+      within(screen.getAllByText(reference).find((el) => el.tagName === 'SPAN')!.closest('td')!);
+
+    expect(screen.queryByRole('columnheader', { name: 'Approval' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
+    expect(key('REQ-SYS-010').getByRole('img', { name: 'Approval: Draft' })).toBeInTheDocument();
+    expect(key('REQ-SYS-015').getByRole('img', { name: 'Approval: Reviewed' })).toBeInTheDocument();
+    expect(key('REQ-SYS-042').queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.getByText('No icon = Approved')).toBeInTheDocument();
+  });
+
+  it('replaces the markers with the Approval column when it is shown', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await screen.findByRole('table');
+    await toggleColumn(user, 'Approval');
+
+    expect(screen.getByRole('columnheader', { name: 'Approval' })).toBeInTheDocument();
+    expect(screen.getByText('APPROVED')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /^Approval:/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('No icon = Approved')).not.toBeInTheDocument();
+  });
+
+  it('moves the markers to the title when the Key column is hidden', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await screen.findByRole('table');
+    await toggleColumn(user, 'Key');
+
+    const cell = screen.getByText(parent.title).closest('td')!;
+    expect(within(cell).getByRole('img', { name: 'Approval: Draft' })).toBeInTheDocument();
+  });
+
   it('preserves Table column preferences across List round trips', async () => {
     const user = userEvent.setup();
     render(

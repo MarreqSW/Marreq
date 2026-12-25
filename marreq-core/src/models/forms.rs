@@ -703,6 +703,54 @@ pub struct NewNotificationPreference {
     pub notify_email: bool,
 }
 
+/// Insertable row for the `workspaces` table.
+#[derive(Insertable, Clone, Debug)]
+#[diesel(table_name = workspaces)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct NewWorkspace {
+    pub slug: String,
+    pub name: String,
+    pub owner_user_id: i32,
+    /// `personal` or `shared`.
+    pub kind: String,
+}
+
+/// Insertable row for the `email_tokens` table.
+#[derive(Insertable, Clone, Debug)]
+#[diesel(table_name = email_tokens)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct NewEmailToken {
+    pub user_id: i32,
+    pub token_hash: String,
+    pub purpose: String,
+    pub expires_at: chrono::NaiveDateTime,
+}
+
+/// Public registration payload (Cloud-only).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(crate = "rocket::serde")]
+pub struct RegistrationRequest {
+    pub username: String,
+    pub name: String,
+    pub email: String,
+    pub password: String,
+}
+
+/// Body for `POST /api/auth/forgot-password` (Cloud-only).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(crate = "rocket::serde")]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+/// Body for `POST /api/auth/reset-password` (Cloud-only).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(crate = "rocket::serde")]
+pub struct ResetPasswordRequest {
+    pub token: String,
+    pub new_password: String,
+}
+
 #[cfg(test)]
 mod forms_tests {
     use super::*;
@@ -1041,52 +1089,4 @@ mod forms_tests {
         assert_eq!(log.entity_id, Some(5));
         assert_eq!(log.new_values.as_deref(), Some("{}"));
     }
-}
-
-/// Insertable row for the `workspaces` table.
-#[derive(Insertable, Clone, Debug)]
-#[diesel(table_name = workspaces)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct NewWorkspace {
-    pub slug: String,
-    pub name: String,
-    pub owner_user_id: i32,
-    /// `personal` or `shared`.
-    pub kind: String,
-}
-
-/// Insertable row for the `email_tokens` table.
-#[derive(Insertable, Clone, Debug)]
-#[diesel(table_name = email_tokens)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct NewEmailToken {
-    pub user_id: i32,
-    pub token_hash: String,
-    pub purpose: String,
-    pub expires_at: chrono::NaiveDateTime,
-}
-
-/// Public registration payload (Cloud-only).
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(crate = "rocket::serde")]
-pub struct RegistrationRequest {
-    pub username: String,
-    pub name: String,
-    pub email: String,
-    pub password: String,
-}
-
-/// Body for `POST /api/auth/forgot-password` (Cloud-only).
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(crate = "rocket::serde")]
-pub struct ForgotPasswordRequest {
-    pub email: String,
-}
-
-/// Body for `POST /api/auth/reset-password` (Cloud-only).
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(crate = "rocket::serde")]
-pub struct ResetPasswordRequest {
-    pub token: String,
-    pub new_password: String,
 }

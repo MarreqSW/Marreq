@@ -62,11 +62,11 @@ body:
     validations:
       required: true
 
-  - type: input
+  - type: textarea
     id: version
     attributes:
       label: Marreq version or commit
-      description: Provide a release, branch, or commit SHA if known.
+      description: Paste the text from About Marreq > Copy diagnostic information, or provide a release, branch, or commit SHA.
       placeholder: e.g. main @ abc1234
 
   - type: textarea

@@ -111,14 +111,14 @@ Inside a project, the **sidebar** on the left holds the pages you work in every 
 At the top of the sidebar, the **Marreq** logo opens the start screen ([§2.2](#22-start-screen)). At the bottom:
 
 - **Project settings**: one page with tabs for **General** (name, status, owner, group), **Members & reviewers**, **Catalog** (categories, applicability, statuses, custom fields, verification methods), **Storage**, **Notifications** and **Import**.
-- **Help**, the **Collapse** button (the sidebar remembers whether it is collapsed) and the UI and API versions.
+- **Help** and the **Collapse** button (the sidebar remembers whether it is collapsed).
 
 The top bar holds:
 
 - the project name and the **Projects** menu: switch to another project (you stay on the same page), or open **Groups**, **New project** or **Import project bundle**;
 - **Global Search**, the theme switch (light, dark, match system) and the **notifications** bell ([§2.5](#25-notifications));
 - the **Create** button: its main part creates a requirement (a verification on the Verifications pages, a use case on the Use cases pages); the arrow next to it offers the other choices and **Import**;
-- the **user menu** (avatar): Account settings, **Administration** (instance administrators only, see [§13](#13-administration)), Change password and Sign out.
+- the **user menu** (avatar): Account settings, **Administration** (instance administrators only, see [§13](#13-administration)), Change password, **About Marreq** ([§12.4](#124-about-marreq)) and Sign out.
 
 On a narrow screen the sidebar is hidden; open it with the **☰** button in the top bar.
 
@@ -134,7 +134,7 @@ You are notified when you are made the **reviewer** of a requirement, when someo
 
 ### 2.6 Help
 
-**Help** at the bottom of the sidebar (`/<project-slug>/help`) summarises the main pages and shows the versions of the UI and the API with links to the most used pages.
+**Help** at the bottom of the sidebar (`/<project-slug>/help`) summarises the main pages and links to the most used ones. For version information, see [About Marreq](#124-about-marreq).
 
 ---
 
@@ -887,6 +887,20 @@ On the hosted cloud service, where email addresses must be verified, the email f
 - URL: `/change-password`.
 
 Enter **Current password**, **New password**, and **Confirm new password**. Passwords must be at least 8 characters and must not be common, breached, or based on your name or username. Submit; on success you are signed out and redirected to sign in.
+
+### 12.4 About Marreq
+
+- **User menu (avatar, top-right) → About Marreq**, or the link at the end of **Help**. Users with no projects can use **About Marreq** on the empty home screen.
+- URL: `/settings/about`. Every signed-in user can open it, without selecting a project.
+
+The page shows:
+
+- **Web UI** and **API**: the version, commit and build date of each. They are released separately, so their versions can differ.
+- **Installation**: the deployment type (**Cloud** or **Self-hosted**) and whether the UI and API versions are compatible.
+- **Resources**: documentation, source code, release notes and issue reporting.
+- **Diagnostic information**: the same details as text. **Copy diagnostic information** puts it on the clipboard so you can paste it into a problem report. It contains only what is shown, with no user or project data. If your browser blocks copying, which it does on sites without HTTPS, the text is selected for you to copy.
+
+**Unavailable** means that the build did not record the value, or that the API could not be reached.
 
 ---
 

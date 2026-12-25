@@ -6,7 +6,7 @@
 - Report the optional UTC `build_date` in `GET /api/meta/build` (#461).
 
 ### Changed
-- Reserve `settings` as a system route, so new users, groups and projects cannot use it as their URL name (#461).
+- Reserve `settings` as a system route, so new users, groups and projects cannot use it as their URL name. Existing ones keep it, and a user whose username is reserved can still update their profile (#461).
 
 ## [0.2.5] - 2026-12-02
 

@@ -1,0 +1,116 @@
+WorkflowState:
+  type: object
+  description: >-
+    One state of a project's requirement workflow. Every state is a requirement status of the project;
+    `key` is the status id as a string, or `new:<name>` for a state the next save creates.
+  properties:
+    key: {type: string}
+    status_id: {anyOf: [{type: integer}, {type: 'null'}]}
+    title: {type: string}
+    tag: {type: string}
+    description: {type: string}
+    tag_color: {anyOf: [{type: string}, {type: 'null'}]}
+    approval_level:
+      anyOf:
+        - {type: string, enum: [draft, reviewed, approved]}
+        - {type: 'null'}
+      description: Approval a requirement takes on entering the state; null keeps the current approval.
+    is_initial: {type: boolean}
+    is_final: {type: boolean}
+    requires_closed_out:
+      type: boolean
+      description: Entering the state needs a closed verification close-out.
+    position: {type: integer}
+    canvas_x: {anyOf: [{type: number}, {type: 'null'}]}
+    canvas_y: {anyOf: [{type: number}, {type: 'null'}]}
+    is_system: {type: boolean}
+    requirement_count:
+      type: integer
+      description: Requirements whose current version is in this state (read only).
+  required: [key, title, tag]
+  additionalProperties: true
+WorkflowTransition:
+  type: object
+  description: >-
+    `move` changes the state without changing the text. `edit` names the state a requirement in
+    `from_key` takes when its text is saved; several edit outcomes from one state are told apart by
+    `label` (the change kind).
+  properties:
+    id: {anyOf: [{type: integer}, {type: 'null'}]}
+    from_key: {type: string}
+    to_key: {type: string}
+    from_status_id: {anyOf: [{type: integer}, {type: 'null'}]}
+    to_status_id: {anyOf: [{type: integer}, {type: 'null'}]}
+    kind: {type: string, enum: [move, edit]}
+    label: {type: string, maxLength: 80}
+    reviewers_only: {type: boolean}
+    requires_reason: {type: boolean}
+    position: {type: integer}
+  required: [from_key, to_key, kind]
+  additionalProperties: true
+WorkflowIssue:
+  type: object
+  properties:
+    severity: {type: string, enum: [error, warning]}
+    code: {type: string}
+    message: {type: string}
+    state_key: {type: string}
+  required: [severity, code, message]
+  additionalProperties: true
+RequirementWorkflow:
+  type: object
+  description: A requirement workflow document, as sent to PUT and validate.
+  properties:
+    enabled: {type: boolean}
+    states: {type: array, items: {$ref: '#/WorkflowState'}}
+    transitions: {type: array, items: {$ref: '#/WorkflowTransition'}}
+  required: [enabled, states, transitions]
+  additionalProperties: true
+RequirementWorkflowDocument:
+  type: object
+  properties:
+    project_id: {type: integer}
+    enabled: {type: boolean}
+    states: {type: array, items: {$ref: '#/WorkflowState'}}
+    transitions: {type: array, items: {$ref: '#/WorkflowTransition'}}
+    issues: {type: array, items: {$ref: '#/WorkflowIssue'}}
+    updated_at: {anyOf: [{type: string}, {type: 'null'}]}
+    updated_by: {anyOf: [{type: integer}, {type: 'null'}]}
+  required: [project_id, enabled, states, transitions, issues]
+  additionalProperties: true
+WorkflowValidation:
+  type: object
+  properties:
+    can_save: {type: boolean}
+    can_enable: {type: boolean}
+    issues: {type: array, items: {$ref: '#/WorkflowIssue'}}
+  required: [can_save, can_enable, issues]
+  additionalProperties: true
+AvailableMove:
+  type: object
+  properties:
+    transition: {$ref: '#/WorkflowTransition'}
+    to_state: {$ref: '#/WorkflowState'}
+    allowed: {type: boolean}
+    blocked_reason: {type: string}
+  required: [transition, to_state, allowed]
+  additionalProperties: true
+RequirementTransitions:
+  type: object
+  properties:
+    requirement_id: {type: integer}
+    status_id: {type: integer}
+    current_version_id: {anyOf: [{type: integer}, {type: 'null'}]}
+    workflow_enabled: {type: boolean}
+    moves: {type: array, items: {$ref: '#/AvailableMove'}}
+    edit_outcomes: {type: array, items: {$ref: '#/WorkflowTransition'}}
+  required: [requirement_id, status_id, workflow_enabled, moves, edit_outcomes]
+  additionalProperties: true
+TransitionRequest:
+  type: object
+  properties:
+    to_status_id: {type: integer}
+    reason: {anyOf: [{type: string}, {type: 'null'}]}
+    expected_version_id: {anyOf: [{type: integer}, {type: 'null'}]}
+  required: [to_status_id]
+  additionalProperties: false

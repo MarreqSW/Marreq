@@ -664,7 +664,7 @@ These are **project-level** configuration entities used to classify and manage r
 | --- | --- | --- |
 | **Categories** | Groups of requirements (e.g. “Safety”, “Performance”) | `…/settings/catalog/categories` |
 | **Applicability** | Product lines, system types or scope (e.g. “Product A”, “All”) | `…/settings/catalog/applicability` |
-| **Requirement statuses** | e.g. Draft, Accepted, Rejected | `…/settings/catalog/requirement-statuses` |
+| **Workflow** | Requirement states and how requirements move between them ([§8.1](#81-requirement-workflow)) | `…/settings/catalog/workflow` |
 | **Verification statuses** | e.g. Pass, Fail, Not run | `…/settings/catalog/verification-statuses` |
 | **Custom fields** | Extra requirement fields and their types | `…/settings/catalog/custom-fields` |
 | **Verification methods** | How requirements are verified (e.g. Test, Analysis, Review) | `…/settings/catalog/verification-methods` |
@@ -672,12 +672,45 @@ These are **project-level** configuration entities used to classify and manage r
 Each tab lists the entries and lets you add, edit and delete them:
 
 - **Categories**, **Applicability** and **Verification methods**: title, description and tag.
-- **Requirement statuses** and **Verification statuses**: also a colour and, for the statuses every project starts with, the *System* flag. System statuses cannot be edited or deleted.
+- **Verification statuses**: also a colour and, for the statuses every project starts with, the *System* flag. System statuses cannot be edited or deleted.
+- **Requirement statuses** are the states of the requirement workflow, edited on the **Workflow** tab ([§8.1](#81-requirement-workflow)).
 - **Custom fields**: label, type (`text`, `number`, `boolean`, or `enum` with one option per line) and sort order.
 
 Members without the permission see the tabs read-only, with a note saying which permission is needed. The old `/<project-slug>/catalog/…` URLs redirect here.
 
 Each verification status also has an **outcome**: *Passed*, *Failed*, *In progress* or *Not run*. The outcome tells Marreq what the status means for requirement close-out ([§5.7](#57-verification-control-and-close-out)). New statuses get it from their title (a status called "Passed" is *Passed*; an unknown title is *Not run*) unless you choose one in **Outcome** when adding the status; you can change it later for your own statuses.
+
+### 8.1 Requirement workflow
+
+A requirement's **state** (its status) and its **approval** (draft, reviewed, approved) are governed by one **workflow** per project: a set of states and the transitions allowed between them. Project administrators design it on **Project settings › Catalog › Workflow**.
+
+**The default workflow.** New projects start with it, enabled:
+
+| State | Approval on entry | Notes |
+| --- | --- | --- |
+| **Draft** | Draft | Initial state: new requirements start here. |
+| **In review** | Draft | Submitted for review. |
+| **Approved** | Approved | Entered by a reviewer. |
+| **Verified** | Approved | Can only be entered once the requirement's verification close-out is closed ([§5.7](#57-verification-control-and-close-out)). |
+| **Rejected** | Draft | Needs a reason. |
+| **Obsolete** | (kept) | Final state: no moves out. |
+
+Moves: *Submit* (Draft → In review), *Approve*, *Request changes* and *Reject* (from In review, reviewers only), *Reopen* (Rejected → Draft), *Mark verified* and *Reopen verification* (Approved ↔ Verified), *Retire* (Approved or Verified → Obsolete, reviewers only, with a reason).
+
+**Two kinds of transition.**
+
+- A **move** changes the state without changing the text: **Move to…** on the requirement page. A move can be limited to **project reviewers** ([§11.1](#111-project-reviewers-workflow-gates)) and can ask for a **reason**, which is recorded in the requirement's activity.
+- An **edit rule** says where a requirement goes when its **text is saved** in a given state. In the default workflow, editing an Approved requirement sends it back to *In review*; editing a Verified one asks the editor what kind of change it is: a **Substantive** change goes back to *In review*, an **Editorial** change stays *Approved* (reviewers only, with a reason). With no edit rule, the requirement stays in its state and the new version is a draft.
+
+**Approval follows the state.** Each state can set the approval a requirement takes when it enters it; *(kept)* leaves the current approval. Moves that raise approval (for example to *Approved*) are reserved to project reviewers, and the approver and date are recorded on the new version. Every move or edit creates a new version, so the history, baselines and suspect links work as before.
+
+**Designing the workflow.** The canvas shows states as tiles, moves as solid arrows and edit rules as dashed arrows. Select a state to edit its properties (title, tag, colour, approval on entry, initial, final, *entry requires a closed close-out*), the moves out of it and its edit rules. Add states and transitions from the toolbar; drag states to arrange them. Marreq checks the workflow as you edit: there must be exactly one initial state, a final state cannot have moves out, an approved state needs an edit rule, and several edit rules from one state need distinct change kinds. Unreachable states and dead ends are shown as warnings. **Publish workflow** saves it; nothing changes for requirements until you publish.
+
+A state that has requirements cannot be deleted; move them first. The states every project starts with cannot be deleted either, but can be renamed.
+
+**Projects created before the workflow** keep their previous rules (statuses changed by reviewers, approval with **Mark as Reviewed** / **Approve**) until an administrator selects **Adopt the default workflow** and publishes it. The default workflow reuses the project's statuses: *Proposal* becomes *In review*, *Accepted* becomes *Approved*, *Finished* becomes *Verified* and *Cancelled* becomes *Obsolete*; other statuses are kept as extra states without transitions, ready to be connected.
+
+**Imports** (Excel, CSV, ReqIF and project bundles) set states directly and do not follow the workflow.
 
 ---
 
@@ -818,7 +851,7 @@ Approving versions and changing statuses is not part of any role: it depends on 
 Some actions are limited to a **designated reviewer list** for the project (not the same as the “Reviewer” role):
 
 - **Who**: on **Project settings › Members & reviewers**, users with **Manage members** tick which **project members** act as **project reviewers**, then select **Save reviewer list** (**Reset** undoes unsaved changes). Only members of the project can be reviewers.
-- **What they control**: **requirement status**, **verification status**, and **version approval** (**draft → reviewed → approved**). Other editors can still change the other fields of requirements and verifications, but not those.
+- **What they control**: **requirement status**, **verification status**, and **version approval** (**draft → reviewed → approved**). Other editors can still change the other fields of requirements and verifications, but not those. When the project's requirement workflow is enabled ([§8.1](#81-requirement-workflow)), the workflow decides instead which requirement moves need a reviewer: those marked *reviewers only* and those that raise approval.
 - **Reviewer fields**: the **Reviewer** of a requirement or verification is chosen from this list.
 - **Audit**: reviews, approvals and status changes record **who** made them.
 

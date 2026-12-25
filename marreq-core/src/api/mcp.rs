@@ -107,6 +107,12 @@ const MCP_TOOL_NAMES: &[&str] = &[
     "update_verification",
     "put_verification_matrix",
     "clear_suspect",
+    "get_requirement_workflow",
+    "get_requirement_workflow_template",
+    "validate_requirement_workflow",
+    "list_requirement_transitions",
+    "update_requirement_workflow",
+    "transition_requirement",
 ];
 
 pub struct InternalMcpAudit;

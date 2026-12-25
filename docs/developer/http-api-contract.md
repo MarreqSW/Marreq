@@ -41,6 +41,28 @@ The Requirements Table sends one project-scoped PATCH per modified Draft, settin
 The application routes Reviewed and Approved requirements to the detail editor. Both editors use the requirement version service, which preserves the previous version and its approval, carries forward unchanged metadata, and marks linked verification and use case coverage suspect. Baseline snapshots remain fixed.
 
 
+## Requirement workflow
+
+Each project has one requirement workflow (`docs/developer/openapi/paths/requirement-workflow.yaml`). Its states are the project's requirement statuses; `move` transitions change the state without changing the text, and `edit` transitions name the state a requirement takes when its text is saved in a state (several from one state are told apart by `label`, the *change kind*).
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/projects/{project_id}/requirement-workflow` | The workflow document: `enabled`, `states`, `transitions`, `issues`. `ViewRequirements`. |
+| `GET` | `/api/projects/{project_id}/requirement-workflow/template` | The default workflow over the project's statuses; nothing is stored. |
+| `POST` | `/api/projects/{project_id}/requirement-workflow/validate` | `{can_save, can_enable, issues}` for a document. |
+| `PUT` | `/api/projects/{project_id}/requirement-workflow` | Replace the workflow in one transaction. `ManageProjectConfiguration`; delegated OAuth needs `configuration:write`. States keyed `new:<name>` create statuses; statuses left out are deleted unless in use or default. |
+| `GET` | `/api/projects/{project_id}/requirements/{id}/transitions` | Moves from the current state, each `allowed` for the caller or with `blocked_reason`, and the state's edit outcomes. |
+| `POST` | `/api/projects/{project_id}/requirements/{id}/transition` | `{to_status_id, reason?, expected_version_id?}`: move along a `move` transition. Creates a version with the target state's approval. |
+
+With `enabled: false` (projects created before the workflow, until they adopt it) the legacy rules apply: only project reviewers change `status_id`, and approval goes through `PUT …/versions/{version_id}/approval`. With an enabled workflow:
+
+- **Create** must use the initial state (422 otherwise); authors may create.
+- **PATCH** with text changes lands in the state the edit outcome names; send `change_kind` when the state has several outcomes and `change_reason` when the outcome asks for one (422 lists the options). A PATCH that only sends `status_id` is a move. A different `status_id` in a text edit is refused (422).
+- **Moves** follow `move` transitions. Moves marked `reviewers_only`, and moves or edit outcomes that raise approval, need a project reviewer (403); delegated tokens also need `requirements:approve`. A target with `requires_closed_out` needs a closed verification close-out. Reasons are recorded in the requirement's activity (`STATUS_CHANGE`).
+- **`PUT …/versions/{version_id}/approval`** becomes the one move from the current state into a state with that approval; 422 when there is none or several.
+
+Imports (Excel, CSV, ReqIF, bundles) set statuses directly and bypass the workflow.
+
 ## Authentication (session JSON)
 
 | Method | Path | Description |

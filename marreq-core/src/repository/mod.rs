@@ -244,10 +244,25 @@ pub trait SessionRepository {
     fn purge_expired_sessions(&mut self, cutoffs: &SessionCutoffs) -> Result<usize, RepoError>;
 }
 
+/// Approval a new version takes instead of draft.
+///
+/// Set by the configurable requirement workflow when a move or an edit lands
+/// the requirement in a state that carries approval.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct VersionApproval {
+    pub state: String,
+    pub approved_by: Option<i32>,
+    pub approved_at: Option<chrono::NaiveDateTime>,
+    pub reviewed_by: Option<i32>,
+    pub reviewed_at: Option<chrono::NaiveDateTime>,
+}
+
 /// The snapshot a writer used to prepare a new version.
 pub struct RequirementUpdateGuard {
     pub version_id: Option<i32>,
     pub approval_state: Option<String>,
+    /// Approval of the new version; `None` keeps the default (draft).
+    pub new_version_approval: Option<VersionApproval>,
 }
 
 impl RequirementUpdateGuard {
@@ -1046,6 +1061,81 @@ pub trait VerificationControlRepository {
     fn clear_requirement_compliance(&mut self, requirement_id: i32) -> Result<bool, RepoError>;
 }
 
+/// Stored requirement workflow of a project (see [`crate::requirement_workflow`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RequirementWorkflowRecord {
+    pub project_id: i32,
+    /// `false` when the project has no workflow row.
+    pub enabled: bool,
+    pub updated_at: Option<chrono::NaiveDateTime>,
+    pub updated_by: Option<i32>,
+    pub states: Vec<RequirementWorkflowStateRow>,
+    pub transitions: Vec<RequirementWorkflowTransitionRow>,
+}
+
+/// A status to create or update when a workflow is saved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkflowStatusUpsert {
+    /// Key used by the transitions of the same save.
+    pub key: String,
+    /// `None` creates a new (non-system) status.
+    pub status_id: Option<i32>,
+    pub title: String,
+    pub tag: String,
+    pub description: String,
+    pub tag_color: Option<String>,
+    pub approval_level: Option<String>,
+    pub is_initial: bool,
+    pub is_final: bool,
+    pub requires_closed_out: bool,
+    pub position: i32,
+    pub canvas_x: Option<f32>,
+    pub canvas_y: Option<f32>,
+}
+
+/// A transition to store, between two keys of the same save.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkflowTransitionInsert {
+    pub from_key: String,
+    pub to_key: String,
+    pub kind: String,
+    pub label: String,
+    pub reviewers_only: bool,
+    pub requires_reason: bool,
+    pub position: i32,
+}
+
+/// Everything a workflow save writes, applied in one transaction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequirementWorkflowSave {
+    pub enabled: bool,
+    pub states: Vec<WorkflowStatusUpsert>,
+    pub transitions: Vec<WorkflowTransitionInsert>,
+    /// Statuses of the project to delete; a status still used by a version is refused.
+    pub remove_status_ids: Vec<i32>,
+}
+
+pub trait RequirementWorkflowRepository {
+    /// The project's workflow; an empty, disabled record when none was saved.
+    fn get_requirement_workflow(
+        &self,
+        project_id: i32,
+    ) -> Result<RequirementWorkflowRecord, RepoError>;
+    /// Replace the project's workflow, creating, updating and deleting its
+    /// statuses as described. Atomic: on error nothing is written.
+    fn save_requirement_workflow(
+        &mut self,
+        project_id: i32,
+        save: &RequirementWorkflowSave,
+        actor_id: Option<i32>,
+    ) -> Result<RequirementWorkflowRecord, RepoError>;
+    /// Number of requirements whose current version is in each status of the project.
+    fn count_requirements_by_status(
+        &self,
+        project_id: i32,
+    ) -> Result<std::collections::HashMap<i32, i64>, RepoError>;
+}
+
 pub trait Repository:
     ApiTokensRepository
     + DelegatedOAuthRepository
@@ -1076,6 +1166,7 @@ pub trait Repository:
     + VerificationControlRepository
     + ReportTemplateRepository
     + UseCasesRepository
+    + RequirementWorkflowRepository
 {
 }
 
@@ -1109,6 +1200,7 @@ impl<T> Repository for T where
         + VerificationControlRepository
         + ReportTemplateRepository
         + UseCasesRepository
+        + RequirementWorkflowRepository
 {
 }
 

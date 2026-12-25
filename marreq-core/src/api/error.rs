@@ -136,3 +136,16 @@ impl From<serde_json::Error> for ApiError {
         ApiError::Internal(format!("serialization failed: {value}"))
     }
 }
+
+impl From<crate::services::requirement_workflow_service::WorkflowError> for ApiError {
+    fn from(value: crate::services::requirement_workflow_service::WorkflowError) -> Self {
+        use crate::services::requirement_workflow_service::WorkflowError;
+        match value {
+            WorkflowError::Repo(error) => error.into(),
+            WorkflowError::Forbidden(message) => ApiError::Forbidden(message),
+            other @ (WorkflowError::Rule(_) | WorkflowError::Invalid(_)) => {
+                ApiError::UnprocessableEntity(other.to_string())
+            }
+        }
+    }
+}

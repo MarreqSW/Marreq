@@ -6,7 +6,6 @@ import * as apiClient from '@/api/client';
 import type { EffectivePermissions } from '@/api/types';
 import CatalogApplicabilityPage from '../CatalogApplicabilityPage';
 import CatalogCategoriesPage from '../CatalogCategoriesPage';
-import CatalogRequirementStatusesPage from '../CatalogRequirementStatusesPage';
 import CatalogVerificationMethodsPage from '../CatalogVerificationMethodsPage';
 import CatalogVerificationStatusesPage from '../CatalogVerificationStatusesPage';
 
@@ -33,7 +32,6 @@ function renderPage(Page: ComponentType) {
 const PAGES: [string, ComponentType][] = [
   ['categories', CatalogCategoriesPage],
   ['applicability', CatalogApplicabilityPage],
-  ['requirement statuses', CatalogRequirementStatusesPage],
   ['verification statuses', CatalogVerificationStatusesPage],
   ['verification methods', CatalogVerificationMethodsPage],
 ];
@@ -45,7 +43,6 @@ describe('catalog pages need manage project configuration', () => {
     vi.resetAllMocks();
     vi.mocked(apiClient.listCategories).mockResolvedValue([]);
     vi.mocked(apiClient.listApplicability).mockResolvedValue([]);
-    vi.mocked(apiClient.listRequirementStatuses).mockResolvedValue([]);
     vi.mocked(apiClient.listVerificationStatuses).mockResolvedValue([]);
     vi.mocked(apiClient.listVerificationMethodsByProject).mockResolvedValue([]);
   });

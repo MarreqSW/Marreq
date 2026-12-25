@@ -379,5 +379,17 @@ RequirementPatch:
       anyOf:
         - {type: array, items: {$ref: ../schemas/requirements.yaml#/CustomFieldValueInput}}
         - {type: 'null'}
+    change_kind:
+      anyOf:
+        - {type: string}
+        - {type: 'null'}
+      description: >-
+        Requirement workflow: the change kind (edit outcome label) when the current state has several
+        edit outcomes. Ignored when the project's workflow is disabled.
+    change_reason:
+      anyOf:
+        - {type: string}
+        - {type: 'null'}
+      description: Requirement workflow, why the change is made, when the transition asks for a reason.
   required: []
   additionalProperties: true

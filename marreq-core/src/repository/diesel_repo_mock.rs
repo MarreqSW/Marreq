@@ -96,6 +96,8 @@ pub struct DieselRepoMock {
     pub idempotency: HashMap<String, (String, Option<serde_json::Value>)>,
     /// token_hash -> (user_id, project_scope)
     pub api_tokens: HashMap<String, (i32, Option<i32>)>,
+    pub requirement_workflows: HashMap<i32, super::RequirementWorkflowRecord>,
+    pub next_workflow_transition_id: i32,
 }
 
 fn epoch() -> NaiveDateTime {
@@ -182,6 +184,8 @@ impl Default for DieselRepoMock {
             baseline_use_cases: Vec::new(),
             baseline_use_case_links: Vec::new(),
             next_use_case_id: 1,
+            requirement_workflows: HashMap::new(),
+            next_workflow_transition_id: 1,
         }
     }
 }
@@ -596,6 +600,8 @@ impl DieselRepoMock {
             next_oauth_grant_id: 1,
             idempotency: HashMap::new(),
             api_tokens: HashMap::new(),
+            requirement_workflows: HashMap::new(),
+            next_workflow_transition_id: 1,
         }
     }
     pub fn with_error() -> Self {
@@ -670,6 +676,8 @@ impl DieselRepoMock {
             next_oauth_grant_id: 1,
             idempotency: HashMap::new(),
             api_tokens: HashMap::new(),
+            requirement_workflows: HashMap::new(),
+            next_workflow_transition_id: 1,
         }
     }
 
@@ -1878,6 +1886,23 @@ impl RequirementsRepository for DieselRepoMock {
             }
             self.set_requirement_verification_methods(requirement_id, verification_method_ids)?;
             let requirement = self.get_requirement_by_id(requirement_id)?;
+            if let (Some(approval), Some(version_id)) = (
+                guard.and_then(|g| g.new_version_approval.as_ref()),
+                requirement.current_version_id,
+            ) {
+                if let Some(version) = self.requirement_versions.get_mut(&version_id) {
+                    version.approval_state = approval.state.clone();
+                    version.approved_by = approval.approved_by;
+                    version.approved_at = approval.approved_at;
+                    version.reviewed_by = approval.reviewed_by;
+                    version.reviewed_at = approval.reviewed_at;
+                }
+                if let Some(req) = self.requirements.get_mut(&requirement_id) {
+                    req.approval_state = approval.state.clone();
+                    req.approved_by = approval.approved_by;
+                    req.approved_at = approval.approved_at;
+                }
+            }
             if let Some(version_id) = requirement.current_version_id {
                 // Without custom fields in the update, keep the previous version's (issue #369).
                 let values: Vec<(i32, Option<String>)> = match custom_fields {
@@ -4807,6 +4832,158 @@ impl UseCasesRepository for DieselRepoMock {
             .baseline_use_cases
             .iter()
             .any(|b| b.use_case_id == use_case_id))
+    }
+}
+
+impl super::RequirementWorkflowRepository for DieselRepoMock {
+    fn get_requirement_workflow(
+        &self,
+        project_id: i32,
+    ) -> Result<super::RequirementWorkflowRecord, RepoError> {
+        Ok(self
+            .requirement_workflows
+            .get(&project_id)
+            .cloned()
+            .unwrap_or(super::RequirementWorkflowRecord {
+                project_id,
+                ..Default::default()
+            }))
+    }
+
+    fn save_requirement_workflow(
+        &mut self,
+        project_id: i32,
+        save: &super::RequirementWorkflowSave,
+        actor_id: Option<i32>,
+    ) -> Result<super::RequirementWorkflowRecord, RepoError> {
+        let owned = |repo: &Self, id: i32| {
+            repo.requirement_statuses
+                .get(&id)
+                .is_some_and(|s| s.project_id == project_id)
+        };
+        if save.remove_status_ids.iter().any(|id| !owned(self, *id))
+            || save
+                .states
+                .iter()
+                .filter_map(|s| s.status_id)
+                .any(|id| !owned(self, id))
+        {
+            return Err(RepoError::CrossProjectViolation(
+                "a workflow state belongs to another project".into(),
+            ));
+        }
+        for id in &save.remove_status_ids {
+            if self
+                .requirement_versions
+                .values()
+                .any(|v| v.status_id == *id)
+            {
+                return Err(RepoError::BadInput(format!(
+                    "status {id} is used by requirement versions and cannot be removed"
+                )));
+            }
+        }
+        let mut tags = std::collections::HashSet::new();
+        for state in &save.states {
+            if !tags.insert(state.tag.to_lowercase()) {
+                return Err(RepoError::Duplicate(
+                    "tag is already used in this project".into(),
+                ));
+            }
+        }
+        for id in &save.remove_status_ids {
+            self.requirement_statuses.remove(id);
+            self.statuses.remove(id);
+        }
+        let mut ids = HashMap::new();
+        for state in &save.states {
+            let id = state.status_id.unwrap_or_else(|| {
+                self.requirement_statuses
+                    .keys()
+                    .max()
+                    .map(|i| i + 1)
+                    .unwrap_or(1)
+            });
+            let is_system = self
+                .requirement_statuses
+                .get(&id)
+                .is_some_and(|s| s.is_system);
+            let status = RequirementStatus {
+                id,
+                title: state.title.clone(),
+                description: state.description.clone(),
+                tag: state.tag.clone(),
+                project_id,
+                is_system,
+                tag_color: state.tag_color.clone(),
+            };
+            self.requirement_statuses.insert(id, status.clone());
+            self.statuses.insert(id, status);
+            ids.insert(state.key.clone(), id);
+        }
+        let states = save
+            .states
+            .iter()
+            .map(|state| RequirementWorkflowStateRow {
+                status_id: ids[&state.key],
+                project_id,
+                approval_level: state.approval_level.clone(),
+                is_initial: state.is_initial,
+                is_final: state.is_final,
+                requires_closed_out: state.requires_closed_out,
+                position: state.position,
+                canvas_x: state.canvas_x,
+                canvas_y: state.canvas_y,
+            })
+            .collect();
+        let mut transitions = Vec::new();
+        for transition in &save.transitions {
+            let (Some(from), Some(to)) =
+                (ids.get(&transition.from_key), ids.get(&transition.to_key))
+            else {
+                return Err(RepoError::BadInput(
+                    "a transition refers to an unknown state".into(),
+                ));
+            };
+            transitions.push(RequirementWorkflowTransitionRow {
+                id: self.next_workflow_transition_id,
+                project_id,
+                from_status_id: *from,
+                to_status_id: *to,
+                kind: transition.kind.clone(),
+                label: transition.label.clone(),
+                reviewers_only: transition.reviewers_only,
+                requires_reason: transition.requires_reason,
+                position: transition.position,
+            });
+            self.next_workflow_transition_id += 1;
+        }
+        let record = super::RequirementWorkflowRecord {
+            project_id,
+            enabled: save.enabled,
+            updated_at: Some(epoch()),
+            updated_by: actor_id,
+            states,
+            transitions,
+        };
+        self.requirement_workflows
+            .insert(project_id, record.clone());
+        Ok(record)
+    }
+
+    fn count_requirements_by_status(
+        &self,
+        project_id: i32,
+    ) -> Result<HashMap<i32, i64>, RepoError> {
+        let mut counts = HashMap::new();
+        for requirement in self
+            .requirements
+            .values()
+            .filter(|r| r.project_id == project_id)
+        {
+            *counts.entry(requirement.status_id).or_insert(0) += 1;
+        }
+        Ok(counts)
     }
 }
 

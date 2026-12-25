@@ -6,6 +6,7 @@ import * as apiClient from '@/api/client';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 import { readDraft, requirementDraftKey, writeDraft } from '@/utils/requirementDraft';
 import CreateRequirementPage from '../CreateRequirementPage';
+import { state, workflowDocument } from '@/test/workflowFixtures';
 
 vi.mock('@/api/client');
 
@@ -418,5 +419,43 @@ describe('CreateRequirementPage duplication', () => {
       expect(screen.getByTestId('draft-status')).toHaveTextContent('');
       expect(readDraft(KEY)).toBeNull();
     });
+  });
+
+  it('creates requirements in the workflow initial state when the workflow is on', async () => {
+    const source = await apiClient.getRequirementByProject(5, 1);
+    vi.mocked(apiClient.getRequirementByProject).mockResolvedValue({ ...source, status_id: 30 });
+    vi.mocked(apiClient.listRequirementStatuses).mockResolvedValue([
+      { id: 13, title: 'Draft', description: '', tag: 'DRAFT', project_id: 5, is_system: true, tag_color: null },
+      { id: 30, title: 'Approved', description: '', tag: 'APP', project_id: 5, is_system: false, tag_color: null },
+    ]);
+    vi.mocked(apiClient.getRequirementWorkflow).mockResolvedValue(
+      workflowDocument({
+        states: [
+          state({ key: '13', title: 'Draft', is_initial: true }),
+          state({ key: '30', title: 'Approved', approval_level: 'approved' }),
+        ],
+        transitions: [],
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/space-project/requirements/new?from=1']}>
+        <Routes>
+          <Route path="/:projectSlug/requirements/new" element={<CreateRequirementPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByDisplayValue('Power mode (Copy)')).toBeInTheDocument();
+    expect(await screen.findByText(/workflow starts new requirements in its initial state/)).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Approved' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /create duplicate/i }));
+    await waitFor(() =>
+      expect(apiClient.createRequirementByProject).toHaveBeenCalledWith(
+        5,
+        expect.objectContaining({ status_id: 13 }),
+        'csrf-test',
+      ),
+    );
   });
 });

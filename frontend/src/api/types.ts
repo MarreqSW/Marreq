@@ -629,6 +629,10 @@ export type RequirementPatchBody = {
   justification?: string | null;
   verification_method_ids?: number[];
   custom_fields?: CustomFieldPatchItem[];
+  /** Requirement workflow: the edit outcome label when the current state has several. */
+  change_kind?: string | null;
+  /** Requirement workflow: why the change is made, when the edit outcome asks for a reason. */
+  change_reason?: string | null;
 };
 
 /** POST/PUT `/api/categories`, `/api/applicability` (id null on create). */
@@ -1054,3 +1058,15 @@ export type UseCaseComment = ApiComponents['schemas']['use_cases_UseCaseCommentV
 
 /** A use case version a baseline recorded (issue #402). */
 export type BaselineUseCase = ApiComponents['schemas']['use_cases_BaselineUseCaseView_response'];
+
+/** Requirement workflow (`/api/projects/:pid/requirement-workflow`). */
+export type RequirementWorkflowDocument = ApiComponents['schemas']['RequirementWorkflowDocument'];
+export type RequirementWorkflow = ApiComponents['schemas']['RequirementWorkflow'];
+export type WorkflowState = ApiComponents['schemas']['WorkflowState'];
+export type WorkflowTransition = ApiComponents['schemas']['WorkflowTransition'];
+export type WorkflowIssue = ApiComponents['schemas']['WorkflowIssue'];
+export type WorkflowValidation = ApiComponents['schemas']['WorkflowValidation'];
+export type RequirementTransitions = ApiComponents['schemas']['RequirementTransitions'];
+export type AvailableMove = ApiComponents['schemas']['AvailableMove'];
+export type TransitionRequest = ApiComponents['schemas']['TransitionRequest'];
+export type ApprovalLevel = NonNullable<WorkflowState['approval_level']>;

@@ -107,6 +107,42 @@ erDiagram
         int project_id FK
     }
 
+    %% ========== Requirement workflow (per project) ==========
+    projects ||--o| requirement_workflows : "configures"
+    requirement_status ||--o| requirement_workflow_states : "is state"
+    requirement_status ||--o{ requirement_workflow_transitions : "from / to"
+
+    requirement_workflows {
+        int project_id PK,FK
+        bool enabled
+        timestamp updated_at
+        int updated_by FK
+    }
+
+    requirement_workflow_states {
+        int status_id PK,FK
+        int project_id FK
+        varchar approval_level "draft|reviewed|approved|null"
+        bool is_initial "one per project"
+        bool is_final
+        bool requires_closed_out
+        int position
+        real canvas_x
+        real canvas_y
+    }
+
+    requirement_workflow_transitions {
+        int id PK
+        int project_id FK
+        int from_status_id FK
+        int to_status_id FK
+        varchar kind "move|edit"
+        varchar label
+        bool reviewers_only
+        bool requires_reason
+        int position
+    }
+
     test_status {
         int id PK
         varchar title

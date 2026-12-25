@@ -401,6 +401,36 @@ export class MarreqClient {
     async diffBaselineVerificationVsCurrent(baselineId, verificationId) {
         return this.request(this.project(`/baselines/${baselineId}/verifications/${verificationId}/diff/current`));
     }
+    // ----- Requirement workflow -----
+    async getRequirementWorkflow() {
+        return this.request(this.project("/requirement-workflow"));
+    }
+    /** The default workflow over the project's statuses; nothing is stored. */
+    async getRequirementWorkflowTemplate() {
+        return this.request(this.project("/requirement-workflow/template"));
+    }
+    async validateRequirementWorkflow(workflow) {
+        return this.request(this.project("/requirement-workflow/validate"), {
+            method: "POST",
+            body: JSON.stringify(workflow),
+        });
+    }
+    /** Full replace: project statuses missing from `states` are deleted. */
+    async updateRequirementWorkflow(workflow) {
+        return this.request(this.project("/requirement-workflow"), {
+            method: "PUT",
+            body: JSON.stringify(workflow),
+        });
+    }
+    async listRequirementTransitions(requirementId) {
+        return this.request(this.project(`/requirements/${requirementId}/transitions`));
+    }
+    async transitionRequirement(requirementId, request) {
+        return this.request(this.project(`/requirements/${requirementId}/transition`), {
+            method: "POST",
+            body: JSON.stringify(request),
+        });
+    }
     get projectId() {
         return this.ctx.projectId;
     }

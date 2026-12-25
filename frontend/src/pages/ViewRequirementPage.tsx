@@ -11,6 +11,7 @@ import { useRecentDetail } from '@/hooks/useRecentDetail';
 import {
   getMyPermissions,
   getRequirementByProject,
+  getRequirementTransitions,
   getRequirementVersionByProject,
   listApplicability,
   listCategories,
@@ -48,6 +49,7 @@ import type {
   RequirementCommentItem,
   RequirementDetailPayload,
   RequirementStatus,
+  RequirementTransitions,
   RequirementVersion,
   RequirementVersionLink,
   ProjectMember,
@@ -58,6 +60,7 @@ import type {
 } from '@/api/types';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 import StatementText from '@/components/StatementText';
+import RequirementMoveMenu from '@/components/workflow/RequirementMoveMenu';
 
 function approvalLabel(state: string): string {
   return state.replace(/_/g, ' ').toUpperCase();
@@ -133,6 +136,15 @@ function formatRelativeTime(iso: string): string {
   }
 }
 
+/** The workflow moves of a requirement; null when they cannot be read. */
+async function loadTransitions(pid: number, rid: number): Promise<RequirementTransitions | null> {
+  try {
+    return (await getRequirementTransitions(pid, rid)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export default function ViewRequirementPage() {
   const { basePath, projectId: pid } = useOutletContext<ProjectOutletContext>();
   const { csrfToken } = useDashboard();
@@ -178,6 +190,7 @@ export default function ViewRequirementPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [approvalBusy, setApprovalBusy] = useState(false);
+  const [workflowMoves, setWorkflowMoves] = useState<RequirementTransitions | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
   const [diffInitialPair, setDiffInitialPair] = useState<{
     oldVersionId?: number;
@@ -228,6 +241,7 @@ export default function ViewRequirementPage() {
           : Promise.resolve([] as RequirementVersionLink[]),
         listRequirementComments(rid, viewingVersionParam ? requestedVersionId : undefined),
       ]);
+      const moves = await loadTransitions(pid, rid);
       if (d.project_id !== pid) {
         setLoadError('This requirement belongs to another project.');
         return;
@@ -248,6 +262,7 @@ export default function ViewRequirementPage() {
       setPerms(p);
       setActivityLog(act);
       setMethods(methodList);
+      setWorkflowMoves(moves);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : 'Failed to load requirement');
     }
@@ -438,6 +453,8 @@ export default function ViewRequirementPage() {
 
   const canMutate = Boolean(perms?.edit_requirements) && !isHistorical;
   const currentApproval = (view?.approval_state ?? '').toLowerCase();
+  /** The project's workflow replaces the legacy Review / Approve buttons with its moves. */
+  const workflowEnabled = Boolean(workflowMoves?.workflow_enabled) && !isHistorical;
   const canChangeApproval =
     !isHistorical && Boolean(perms?.is_project_reviewer) && detail?.current_version_id != null;
 
@@ -588,10 +605,21 @@ export default function ViewRequirementPage() {
           </div>
         </div>
 
-        {(canChangeApproval && (currentApproval === 'draft' || currentApproval === 'reviewed')) ||
+        {(workflowEnabled
+          ? canMutate && workflowMoves
+          : canChangeApproval && (currentApproval === 'draft' || currentApproval === 'reviewed')) ||
         (!isHistorical && lastApprovedVersion && detail.current_version_id != null) ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            {canChangeApproval && currentApproval === 'draft' ? (
+            {workflowEnabled && canMutate && workflowMoves ? (
+              <RequirementMoveMenu
+                projectId={pid}
+                requirementId={rid}
+                transitions={workflowMoves}
+                csrfToken={csrfToken ?? ''}
+                onMoved={load}
+              />
+            ) : null}
+            {!workflowEnabled && canChangeApproval && currentApproval === 'draft' ? (
               <button
                 type="button"
                 disabled={approvalBusy || !(csrfToken ?? '').length}
@@ -602,7 +630,7 @@ export default function ViewRequirementPage() {
                 {approvalBusy ? 'Updating…' : 'Mark as Reviewed'}
               </button>
             ) : null}
-            {canChangeApproval && currentApproval === 'reviewed' ? (
+            {!workflowEnabled && canChangeApproval && currentApproval === 'reviewed' ? (
               <button
                 type="button"
                 disabled={approvalBusy || !(csrfToken ?? '').length}

@@ -554,6 +554,10 @@ jobs:
         run: |
           cargo cov --no-report -p marreq-core --test requirement_update_postgres_integration -- --nocapture
 
+      - name: Run requirement workflow PostgreSQL integration tests
+        run: |
+          cargo cov --no-report -p marreq-core --test requirement_workflow_postgres_integration -- --nocapture
+
       - name: Run login rate limit PostgreSQL integration tests
         run: |
           cargo cov --no-report -p marreq-core --test login_rate_limit_postgres_integration -- --nocapture

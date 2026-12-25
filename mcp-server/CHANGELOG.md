@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- Requirement workflow tools: `get_requirement_workflow`, `get_requirement_workflow_template`, `validate_requirement_workflow`, `update_requirement_workflow`, `list_requirement_transitions` and `transition_requirement`.
+- `patch_requirement` accepts `change_kind` and `change_reason` for workflow edit outcomes.
+
+### Changed
+- `set_approval` describes how an enabled requirement workflow maps it onto a move.
+
 ## [0.2.4] - 2026-12-02
 
 ### Changed

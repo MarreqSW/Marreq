@@ -34,6 +34,7 @@ pub mod projects_session;
 pub mod reports;
 pub mod requirement_diff;
 pub mod requirement_version_links;
+pub mod requirement_workflow;
 pub mod requirements;
 pub mod saved_views;
 pub mod semantic_search;
@@ -128,6 +129,10 @@ pub fn routes_with_policies() -> Vec<(RoutePolicy, Route)> {
         requirements::list_by_project,
         requirements::get,
         requirements::get_by_project,
+        requirements::list_transitions,
+        requirement_workflow::get,
+        requirement_workflow::template,
+        requirement_workflow::validate,
         activity::requirement_activity_by_project,
         requirements::list_versions,
         requirements::list_versions_by_project,
@@ -222,6 +227,7 @@ pub fn routes_with_policies() -> Vec<(RoutePolicy, Route)> {
         requirements::delete,
         requirements::patch_requirement,
         requirements::patch_by_project,
+        requirements::transition,
         comments::create,
         comments::create_by_project,
         comments::edit_requirement,
@@ -252,6 +258,7 @@ pub fn routes_with_policies() -> Vec<(RoutePolicy, Route)> {
         custom_fields::update,
         custom_fields::delete,
         status::create_requirement_status,
+        requirement_workflow::put,
         status::update_requirement_status,
         status::delete_requirement_status,
         verification_status::create_verification_status,

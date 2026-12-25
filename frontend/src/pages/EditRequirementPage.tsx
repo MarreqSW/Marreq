@@ -6,6 +6,7 @@ import {
   deleteRequirementGlobally,
   deleteRequirementVersionLink,
   getRequirementByProject,
+  getRequirementTransitions,
   listApplicability,
   listCategories,
   listProjectMembers,
@@ -33,6 +34,7 @@ import type {
   RequirementStatus,
   RequirementVersion,
   RequirementPatchBody,
+  RequirementTransitions,
   RequirementVersionLink,
   User,
   Verification,
@@ -55,6 +57,10 @@ import {
   markApprovedEditPrompted,
 } from '@/utils/confirmEditApprovedRequirement';
 import StatementEditor from '@/components/StatementEditor';
+import ChangeKindDialog, {
+  editNeedsChoice,
+  type ChangeKindChoice,
+} from '@/components/workflow/ChangeKindDialog';
 import DraftStatus from '@/components/DraftStatus';
 import { useDraftAutosave } from '@/hooks/useDraftAutosave';
 import { parseUser } from '@/utils/parseUser';
@@ -111,6 +117,15 @@ function formatRelativeTime(iso: string): string {
   }
 }
 
+/** The workflow moves and edit outcomes of a requirement; null when they cannot be read. */
+async function loadTransitions(pid: number, rid: number): Promise<RequirementTransitions | null> {
+  try {
+    return (await getRequirementTransitions(pid, rid)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export default function EditRequirementPage() {
   const { basePath, projectId: pid } = useOutletContext<ProjectOutletContext>();
   const { requirementId: requirementIdParam } = useParams();
@@ -144,6 +159,10 @@ export default function EditRequirementPage() {
   const [perms, setPerms] = useState<EffectivePermissions | null>(null);
   const [newParentId, setNewParentId] = useState<number | ''>('');
   const [newLinkType, setNewLinkType] = useState('');
+  const [workflow, setWorkflow] = useState<RequirementTransitions | null>(null);
+  /** A save waiting for the editor to pick the change kind (requirement workflow). */
+  const [pendingPatch, setPendingPatch] = useState<RequirementPatchBody | null>(null);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -210,7 +229,9 @@ export default function EditRequirementPage() {
         getMyPermissions(pid).catch(() => null),
         getProjectReviewers(pid).catch(() => ({ user_ids: [] as number[] })),
       ]);
+      const transitions = await loadTransitions(pid, rid);
       if (seq !== loadSeq.current) return;
+      setWorkflow(transitions);
       setProjectReviewerIds(revPool.user_ids);
       setPerms(permRes);
       setDetail(d);
@@ -426,7 +447,11 @@ export default function EditRequirementPage() {
       setTitle(v.title);
       setDescription(v.description);
       setJustification(v.justification);
-      if (perms?.is_project_reviewer && statuses.some((s) => s.id === v.statusId)) {
+      if (
+        !workflow?.workflow_enabled &&
+        perms?.is_project_reviewer &&
+        statuses.some((s) => s.id === v.statusId)
+      ) {
         setStatusId(v.statusId);
       }
       if (categories.some((c) => c.id === v.categoryId)) setCategoryId(v.categoryId);
@@ -436,7 +461,7 @@ export default function EditRequirementPage() {
       if (members.some((m) => m.user_id === v.authorId)) setAuthorId(v.authorId);
       if (members.some((m) => m.user_id === v.reviewerId)) setReviewerId(v.reviewerId);
     },
-    [perms, statuses, categories, applicability, members],
+    [perms, statuses, categories, applicability, members, workflow],
   );
 
   // Once the requirement is loaded, look for a draft left by an earlier visit.
@@ -522,6 +547,9 @@ export default function EditRequirementPage() {
     }
   }
 
+  const workflowEnabled = Boolean(workflow?.workflow_enabled);
+  const editOutcomes = workflow?.edit_outcomes ?? [];
+
   async function onSave(e: FormEvent) {
     e.preventDefault();
     const token = csrfToken ?? '';
@@ -530,39 +558,65 @@ export default function EditRequirementPage() {
       return;
     }
     setSaveError(null);
+    const patch: RequirementPatchBody = {};
+    if (title.trim() !== baseline.title) patch.title = title.trim();
+    if (description.trim() !== baseline.description) patch.description = description.trim();
+    if (justification.trim() !== baseline.justification.trim()) {
+      patch.justification = justification.trim();
+    }
+    if (statusId !== baseline.status_id) {
+      if (workflowEnabled) {
+        setSaveError('This project uses a requirement workflow: change the state with Move to on the requirement page.');
+        return;
+      }
+      if (!perms?.is_project_reviewer) {
+        setSaveError('Only project reviewers can change requirement status.');
+        return;
+      }
+      patch.status_id = statusId;
+    }
+    if (categoryId !== baseline.category_id) patch.category_id = categoryId;
+    if (applicabilityId !== baseline.applicability_id) patch.applicability_id = applicabilityId;
+    if (authorId !== baseline.author_id) patch.author_id = authorId;
+    if (reviewerId !== baseline.reviewer_id) patch.reviewer_id = reviewerId;
+    if (workflowEnabled && Object.keys(patch).length > 0 && editNeedsChoice(editOutcomes)) {
+      // The workflow sends this edit to one of several states: ask which one first.
+      setChoiceError(null);
+      setPendingPatch(patch);
+      return;
+    }
+    await submitPatch(patch, null);
+  }
+
+  async function submitPatch(patch: RequirementPatchBody, choice: ChangeKindChoice | null) {
+    const token = csrfToken ?? '';
     setSaving(true);
     try {
-      const patch: RequirementPatchBody = {};
-      if (title.trim() !== baseline.title) patch.title = title.trim();
-      if (description.trim() !== baseline.description) patch.description = description.trim();
-      if (justification.trim() !== baseline.justification.trim()) {
-        patch.justification = justification.trim();
-      }
-      if (statusId !== baseline.status_id) {
-        if (!perms?.is_project_reviewer) {
-          setSaveError('Only project reviewers can change requirement status.');
-          setSaving(false);
-          return;
-        }
-        patch.status_id = statusId;
-      }
-      if (categoryId !== baseline.category_id) patch.category_id = categoryId;
-      if (applicabilityId !== baseline.applicability_id) patch.applicability_id = applicabilityId;
-      if (authorId !== baseline.author_id) patch.author_id = authorId;
-      if (reviewerId !== baseline.reviewer_id) patch.reviewer_id = reviewerId;
       await patchRequirementByProject(pid, rid, {
         ...patch,
+        ...(choice?.change_kind ? { change_kind: choice.change_kind } : {}),
+        ...(choice?.change_reason ? { change_reason: choice.change_reason } : {}),
         expected_version_id: baseline.current_version_id ?? undefined,
         expected_approval_state: baseline.approval_state || undefined,
       }, token);
       // Saved as a version: the local draft has done its job.
       autosave.discard();
       setDraftOffer(null);
+      setPendingPatch(null);
       await refreshDashboard();
       await load();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setSaveError(SESSION_EXPIRED_MESSAGE);
-      else setSaveError(err instanceof Error ? err.message : 'Save failed');
+      const message =
+        err instanceof ApiError && err.status === 401
+          ? SESSION_EXPIRED_MESSAGE
+          : err instanceof ApiError && err.status === 409
+            ? 'This requirement changed since you opened it. Your edits are kept: reload the requirement to compare, then save again.'
+            : err instanceof Error
+              ? err.message
+              : 'Save failed';
+      // A workflow rule (422) is shown where the change kind was chosen.
+      if (choice) setChoiceError(message);
+      else setSaveError(message);
     } finally {
       autosave.resume();
       setSaving(false);
@@ -646,6 +700,17 @@ export default function EditRequirementPage() {
     const s = statuses.find((x) => x.id === statusId);
     return s;
   }, [statuses, statusId]);
+
+  const statusTitleById = (id: number | null | undefined) =>
+    statuses.find((x) => x.id === id)?.title ?? (id != null ? `Status #${id}` : '—');
+
+  /** What saving does under the project's workflow. */
+  const workflowSaveHint =
+    editOutcomes.length > 1
+      ? 'Saving creates a new version: you choose which kind of change it is.'
+      : editOutcomes.length === 1
+        ? `Saving creates a new version in ${statusTitleById(editOutcomes[0].to_status_id)}.`
+        : 'Saving creates a new version in the same state.';
 
   const selectStitch =
     'w-full text-sm font-medium bg-stitch-elevated border border-stitch-border rounded-lg px-3 py-2 text-stitch-fg focus:border-stitch-accent focus:ring-1 focus:ring-stitch-accent/30 outline-hidden transition-colors';
@@ -733,11 +798,13 @@ export default function EditRequirementPage() {
                   <span className="text-xs font-medium text-stitch-accent-dim bg-stitch-higher px-2 py-1 rounded-sm border border-stitch-border uppercase tracking-wide">
                     {approvalLabel(detail.approval_state)}
                   </span>
-                  {detail.approval_state.toLowerCase() === 'reviewed' && (
+                  {workflowEnabled ? (
+                    <p className="text-sm text-stitch-muted">{workflowSaveHint}</p>
+                  ) : detail.approval_state.toLowerCase() === 'reviewed' ? (
                     <p className="text-sm text-stitch-muted">
                       Saving creates a new Draft version and keeps the Reviewed version in history.
                     </p>
-                  )}
+                  ) : null}
                   {lastApprovedVersion && detail.current_version_id != null ? (
                     <button
                       type="button"
@@ -794,11 +861,13 @@ export default function EditRequirementPage() {
                     <select
                       className={`flex-1 min-w-0 ${selectStitch} py-1.5 font-semibold text-sm border-0 bg-transparent pl-0 focus:ring-0 disabled:opacity-50`}
                       value={statusId}
-                      disabled={!perms?.is_project_reviewer}
+                      disabled={workflowEnabled || !perms?.is_project_reviewer}
                       title={
-                        perms?.is_project_reviewer
-                          ? undefined
-                          : 'Only designated project reviewers can change status'
+                        workflowEnabled
+                          ? 'The project workflow sets the state: use Move to on the requirement page'
+                          : perms?.is_project_reviewer
+                            ? undefined
+                            : 'Only designated project reviewers can change status'
                       }
                       onChange={(e) => setStatusId(Number(e.target.value))}
                     >
@@ -1224,6 +1293,23 @@ export default function EditRequirementPage() {
             />
           </aside>
         </div>
+
+        <ChangeKindDialog
+          open={pendingPatch != null}
+          reference={detail.reference_code || `REQ-${detail.id}`}
+          stateTitle={statusTitleById(baseline.status_id)}
+          outcomes={editOutcomes}
+          targetOf={(id) => {
+            const target = statuses.find((s) => s.id === id);
+            return { title: target?.title ?? statusTitleById(id ?? baseline.status_id), color: target?.tag_color ?? undefined };
+          }}
+          busy={saving}
+          error={choiceError}
+          onCancel={() => setPendingPatch(null)}
+          onConfirm={(choice) => {
+            if (pendingPatch) void submitPatch(pendingPatch, choice);
+          }}
+        />
 
         {saveError && (
           <div className="fixed bottom-24 left-1/2 -translate-x-1/2 max-w-lg w-[calc(100%-2rem)] rounded-lg bg-red-500/15 border border-red-500/35 text-red-900 dark:text-red-100 text-sm px-4 py-2 shadow-lg z-60">

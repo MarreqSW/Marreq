@@ -47,6 +47,12 @@ class PolicyTests(unittest.TestCase):
                 (self.new/'up.sql').write_text(sql)
                 with self.assertRaises(AssertionError): self.check()
 
+    def test_new_table_foreign_key_actions(self):
+        (self.new/'up.sql').write_text('CREATE TABLE child(id int REFERENCES example(id) ON DELETE CASCADE, owner int REFERENCES example(id) ON DELETE SET NULL ON UPDATE NO ACTION);')
+        self.check()
+        (self.new/'up.sql').write_text('CREATE TABLE child(id int REFERENCES example(id) ON DELETE CASCADE); DELETE FROM example;')
+        with self.assertRaises(AssertionError): self.check()
+
     def test_report_type_expansion_allows_only_the_reviewed_check_replacement(self):
         expansion = self.root / policy.REPORT_TYPE_EXPANSION
         self.new.rename(expansion)

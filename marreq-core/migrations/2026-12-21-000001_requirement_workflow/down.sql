@@ -1,0 +1,3 @@
+DROP TABLE requirement_workflow_transitions;
+DROP TABLE requirement_workflow_states;
+DROP TABLE requirement_workflows;

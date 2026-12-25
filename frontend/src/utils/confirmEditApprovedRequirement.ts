@@ -1,5 +1,5 @@
 export const EDIT_APPROVED_CONFIRM_MESSAGE =
-  "This requirement's current version is Approved. Editing will create a new Draft version. The approved version remains in history. Continue?";
+  "This requirement's current version is Approved. Saving an edit creates a new version, which is no longer approved unless the project workflow keeps it so. The approved version remains in history. Continue?";
 
 const ACK_PREFIX = 'marreq-edit-approved-ack:';
 

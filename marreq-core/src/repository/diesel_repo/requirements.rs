@@ -521,6 +521,20 @@ impl RequirementsRepository for DieselRepo {
                     .values(&version)
                     .returning(requirement_versions::id)
                     .get_result(conn)?;
+                if let Some(approval) = guard.and_then(|g| g.new_version_approval.as_ref()) {
+                    diesel::update(
+                        requirement_versions::table
+                            .filter(requirement_versions::id.eq(new_version_id)),
+                    )
+                    .set((
+                        requirement_versions::approval_state.eq(&approval.state),
+                        requirement_versions::approved_by.eq(approval.approved_by),
+                        requirement_versions::approved_at.eq(approval.approved_at),
+                        requirement_versions::reviewed_by.eq(approval.reviewed_by),
+                        requirement_versions::reviewed_at.eq(approval.reviewed_at),
+                    ))
+                    .execute(conn)?;
+                }
                 let affected =
                     diesel::update(requirements::table.filter(requirements::id.eq(requirement_id)))
                         .set(requirements::current_version_id.eq(new_version_id))

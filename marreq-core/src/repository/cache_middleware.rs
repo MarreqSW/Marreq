@@ -2069,6 +2069,43 @@ impl<R: super::NotificationRepository> super::NotificationRepository for CacheRe
     }
 }
 
+impl<R: Repository> super::RequirementWorkflowRepository for CacheRepository<R> {
+    fn get_requirement_workflow(
+        &self,
+        project_id: i32,
+    ) -> Result<super::RequirementWorkflowRecord, RepoError> {
+        self.inner.get_requirement_workflow(project_id)
+    }
+
+    fn save_requirement_workflow(
+        &mut self,
+        project_id: i32,
+        save: &super::RequirementWorkflowSave,
+        actor_id: Option<i32>,
+    ) -> Result<super::RequirementWorkflowRecord, RepoError> {
+        let record = self
+            .inner
+            .save_requirement_workflow(project_id, save, actor_id)?;
+        for id in save
+            .remove_status_ids
+            .iter()
+            .copied()
+            .chain(record.states.iter().map(|s| s.status_id))
+        {
+            self.cache.invalidate_status(id);
+        }
+        self.cache.invalidate_project(project_id);
+        Ok(record)
+    }
+
+    fn count_requirements_by_status(
+        &self,
+        project_id: i32,
+    ) -> Result<std::collections::HashMap<i32, i64>, RepoError> {
+        self.inner.count_requirements_by_status(project_id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2271,6 +2308,8 @@ mod tests {
             next_oauth_grant_id: 1,
             idempotency: HashMap::new(),
             api_tokens: HashMap::new(),
+            requirement_workflows: HashMap::new(),
+            next_workflow_transition_id: 1,
         }
     }
 

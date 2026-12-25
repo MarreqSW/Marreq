@@ -631,6 +631,7 @@ impl<'a> RequirementService<'a> {
         let snapshot = RequirementUpdateGuard {
             version_id: before.current_version_id,
             approval_state: None,
+            new_version_approval: None,
         };
         let guard = guard.unwrap_or(&snapshot);
         guard.check(before.current_version_id, &before.approval_state)?;

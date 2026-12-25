@@ -22,6 +22,15 @@ pub fn backend_git_sha() -> &'static str {
     crate::deployment::try_current().map_or("unknown", |mode| mode.source_sha())
 }
 
+/// The build date baked into the deployable crate. An empty value counts as not recorded.
+pub fn recorded_build_date(value: Option<&'static str>) -> Option<&'static str> {
+    value.map(str::trim).filter(|date| !date.is_empty())
+}
+
+pub fn backend_build_date() -> Option<&'static str> {
+    crate::deployment::try_current().and_then(|mode| mode.build_date())
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct FrontendCompatibility {
     pub min_version: String,
@@ -39,6 +48,7 @@ pub fn build_info_json(deployment_mode: &str) -> serde_json::Value {
     json!({
         "backend_version": backend_version(),
         "backend_git_sha": backend_git_sha(),
+        "build_date": backend_build_date(),
         "deployment_mode": deployment_mode,
         "frontend_compatibility": {
             "min_version": compat.min_version,
@@ -63,6 +73,20 @@ mod tests {
         assert_eq!(artifact_version(Some("v0.2.3"), "0.2.1"), "0.2.3");
         assert_eq!(artifact_version(Some(""), "0.2.1"), "0.2.1");
         assert_eq!(artifact_version(None, "0.2.3"), "0.2.3");
+    }
+
+    #[test]
+    fn build_date_is_none_unless_recorded() {
+        assert_eq!(
+            recorded_build_date(Some("2026-12-02T23:05:36Z")),
+            Some("2026-12-02T23:05:36Z")
+        );
+        assert_eq!(recorded_build_date(Some("")), None);
+        assert_eq!(recorded_build_date(None), None);
+        // The test mode records no date, so the API reports null, not a made-up value.
+        let v = build_info_json("server");
+        assert!(v.as_object().unwrap().contains_key("build_date"));
+        assert!(v["build_date"].is_null());
     }
 
     #[test]

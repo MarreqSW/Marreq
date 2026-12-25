@@ -23,6 +23,11 @@ impl DeploymentMode for Cloud {
     fn source_sha(&self) -> &'static str {
         option_env!("MARREQ_GIT_SHA").unwrap_or("unknown")
     }
+
+    fn build_date(&self) -> Option<&'static str> {
+        marreq_core::build_info::recorded_build_date(option_env!("MARREQ_BUILD_DATE"))
+    }
+
     fn allows_self_registration(&self) -> bool {
         true
     }

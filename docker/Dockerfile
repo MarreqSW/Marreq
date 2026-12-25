@@ -37,12 +37,15 @@ COPY ${MARREQ_BIN}/src ./${MARREQ_BIN}/src
 COPY marreq-migrations/src ./marreq-migrations/src
 COPY marreq-migrations/build.rs ./marreq-migrations/build.rs
 
-# Build the selected binary (MARREQ_VERSION / MARREQ_GIT_SHA baked via option_env!)
+# Build the selected binary (MARREQ_VERSION / MARREQ_GIT_SHA / MARREQ_BUILD_DATE baked via option_env!).
+# MARREQ_BUILD_DATE defaults to the UTC time at which this layer is built.
 ARG MARREQ_VERSION=
 ARG MARREQ_GIT_SHA=unknown
+ARG MARREQ_BUILD_DATE=
 ENV MARREQ_GIT_SHA=${MARREQ_GIT_SHA}
 ENV MARREQ_VERSION=${MARREQ_VERSION}
-RUN cargo build --locked --release -p "${MARREQ_BIN}" -p marreq-migrations -p marreq-core \
+RUN MARREQ_BUILD_DATE="${MARREQ_BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" \
+    cargo build --locked --release -p "${MARREQ_BIN}" -p marreq-migrations -p marreq-core \
     --bin "${MARREQ_BIN}" --bin marreq-migrations --bin marreq-backup
 
 # Runtime stage

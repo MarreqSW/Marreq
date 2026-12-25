@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- Report the optional UTC `build_date` in `GET /api/meta/build` (#461).
+
+### Changed
+- Reserve `settings` as a system route, so new users, groups and projects cannot use it as their URL name (#461).
+
 ## [0.1.4] - 2026-12-02
 
 ### Changed

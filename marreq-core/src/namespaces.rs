@@ -29,6 +29,7 @@ pub const RESERVED_NAMESPACE_SEGMENTS: &[&str] = &[
     "projects",
     "register",
     "reset-password",
+    "settings",
     "static",
     "status",
     "user",
@@ -221,6 +222,7 @@ mod tests {
         assert!(is_reserved_namespace_segment("LOGIN"));
         assert!(is_reserved_namespace_segment("forgot-password"));
         assert!(is_reserved_namespace_segment("register"));
+        assert!(is_reserved_namespace_segment("Settings"));
         assert!(!is_reserved_namespace_segment("mission_team"));
     }
 

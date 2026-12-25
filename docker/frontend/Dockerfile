@@ -2,6 +2,8 @@
 FROM node:22-bookworm AS build
 ARG MARREQ_VERSION=
 ARG MARREQ_GIT_SHA=unknown
+# Defaults to the UTC time at which the build layer runs.
+ARG MARREQ_BUILD_DATE=
 ENV MARREQ_GIT_SHA=${MARREQ_GIT_SHA}
 ENV MARREQ_VERSION=${MARREQ_VERSION}
 WORKDIR /build/frontend
@@ -10,7 +12,7 @@ WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
-RUN npm run build
+RUN MARREQ_BUILD_DATE="${MARREQ_BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" npm run build
 
 FROM nginx:alpine
 ARG MARREQ_VERSION=

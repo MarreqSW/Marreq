@@ -192,6 +192,7 @@ describe('StartPage', () => {
     renderStart();
     await userEvent.click(screen.getByRole('button', { name: 'User menu' }));
     expect(screen.queryByRole('menuitem', { name: 'Administration' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'About Marreq' })).toHaveAttribute('href', '/settings/about');
     await waitFor(() => expect(apiClient.getAttention).toHaveBeenCalled());
   });
 });

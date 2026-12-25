@@ -23,6 +23,8 @@ const compatibility = JSON.parse(
   requires_backend_max: string;
 };
 const frontendGitSha = process.env.MARREQ_GIT_SHA ?? 'unknown';
+// Set by the image build; empty (shown as unavailable) otherwise.
+const frontendBuildDate = process.env.MARREQ_BUILD_DATE?.trim() ?? '';
 
 /** Shared by dev server and `vite preview` so `/api/*` always reaches Rocket when testing a production build locally. */
 const apiProxy = {
@@ -81,6 +83,7 @@ export default defineConfig({
     __REQUIRES_BACKEND_MIN__: JSON.stringify(compatibility.requires_backend_min),
     __REQUIRES_BACKEND_MAX__: JSON.stringify(compatibility.requires_backend_max),
     __FRONTEND_GIT_SHA__: JSON.stringify(frontendGitSha),
+    __FRONTEND_BUILD_DATE__: JSON.stringify(frontendBuildDate),
   },
   server: {
     port: 5173,

@@ -1,3 +1,5 @@
+import type { BuildInfo } from '@/api/types';
+
 /** Inclusive min/max semver check (major.minor.patch only; no prerelease). */
 
 function parseSemverTuple(version: string): [number, number, number] | null {
@@ -28,11 +30,27 @@ export function isVersionInInclusiveRange(
 
 export function getFrontendBuildConstants() {
   return {
+    /** UTC build time (ISO 8601), or `null` when the build did not record one. */
+    buildDate: __FRONTEND_BUILD_DATE__ || null,
     version: __FRONTEND_VERSION__,
     requiresBackendMin: __REQUIRES_BACKEND_MIN__,
     requiresBackendMax: __REQUIRES_BACKEND_MAX__,
     gitSha: __FRONTEND_GIT_SHA__,
   };
+}
+
+export type FrontendBuild = ReturnType<typeof getFrontendBuildConstants>;
+
+/** True when the UI and the API each accept the other's version. */
+export function isBuildCompatible(ui: FrontendBuild, build: BuildInfo): boolean {
+  return (
+    isVersionInInclusiveRange(
+      ui.version,
+      build.frontend_compatibility.min_version,
+      build.frontend_compatibility.max_version,
+    ) &&
+    isVersionInInclusiveRange(build.backend_version, ui.requiresBackendMin, ui.requiresBackendMax)
+  );
 }
 
 /** First 7 characters of a git SHA, or `null` when unknown/empty. */

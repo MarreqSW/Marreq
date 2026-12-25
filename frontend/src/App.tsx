@@ -7,6 +7,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
+import { ApiError } from '@/api/client';
 import { DashboardProvider, useDashboard } from '@/context/DashboardContext';
 import StartPage from '@/pages/StartPage';
 import LoginPage from '@/pages/LoginPage';
@@ -19,6 +20,7 @@ import VerifyEmailPage from '@/pages/VerifyEmailPage';
 import ProjectLayout from '@/pages/ProjectLayout';
 import LegacyNamespaceProjectRedirect from '@/pages/LegacyNamespaceProjectRedirect';
 import ClassicRequirementShowRedirect from '@/pages/ClassicRequirementShowRedirect';
+import AboutPage from '@/pages/AboutPage';
 import AdminPage from '@/pages/AdminPage';
 import SystemLogsPage from '@/pages/SystemLogsPage';
 import LogAnalyticsPage from '@/pages/LogAnalyticsPage';
@@ -65,18 +67,36 @@ import GroupEditPage from '@/pages/groups/GroupEditPage';
 import GroupMembersPage from '@/pages/groups/GroupMembersPage';
 import CompatibilityBanner from '@/components/CompatibilityBanner';
 
+const ABOUT_PATH = '/settings/about';
+
+function isAuthError(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 401 || err.status === 403);
+}
+
 function ProtectedShell() {
   const { refresh, loading, dashboard, error } = useDashboard();
   const navigate = useNavigate();
   const location = useLocation();
   const [bootError, setBootError] = useState<string | null>(null);
+  const [apiUnavailable, setApiUnavailable] = useState(false);
 
   useEffect(() => {
-    refresh().catch(() => {
+    setApiUnavailable(false);
+    refresh().catch((err: unknown) => {
+      // About still has to report the UI version during an API outage (issue #461).
+      // Without the API it only shows what the login page already does.
+      if (location.pathname === ABOUT_PATH && !isAuthError(err)) {
+        setApiUnavailable(true);
+        return;
+      }
       setBootError('unauthorized');
       navigate('/login', { replace: true, state: { from: location.pathname } });
     });
   }, [refresh, navigate, location.pathname]);
+
+  if (apiUnavailable && location.pathname === ABOUT_PATH) {
+    return <Outlet />;
+  }
 
   if (bootError || (!loading && !dashboard)) {
     return null;
@@ -128,6 +148,8 @@ export const appRoutes = createRoutesFromElements(
         <Route path="groups/:groupId" element={<GroupViewPage />} />
         <Route path="groups/:groupId/edit" element={<GroupEditPage />} />
         <Route path="groups/:groupId/members" element={<GroupMembersPage />} />
+        {/* Application-level settings ("settings" is a reserved namespace). Only this path is claimed. */}
+        <Route path="settings/about" element={<AboutPage />} />
         {/* Instance administration ("admin" is a reserved namespace, so no project can shadow it). */}
         <Route path="admin" element={<AdminLayout />}>
           <Route index element={<AdminPage />} />

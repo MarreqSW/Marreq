@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import BrandLogo from '@/components/BrandLogo';
 import NotificationPanel from '@/components/NotificationPanel';
 import { useDashboard } from '@/context/DashboardContext';
 import { useTheme, type ThemePreference } from '@/context/ThemeContext';
@@ -50,11 +51,7 @@ export default function AppTopBar() {
   return (
     <header className="h-14 shrink-0 border-b border-stitch-border bg-stitch-surface px-4 sm:px-6 flex items-center justify-between">
       <Link to="/" className="flex items-center gap-3" aria-label="Marreq start screen">
-        <span className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-          <span className="material-symbols-outlined text-white text-sm" aria-hidden>
-            architecture
-          </span>
-        </span>
+        <BrandLogo />
         <span className="text-stitch-accent text-xs uppercase tracking-wider font-bold">Marreq</span>
       </Link>
       <div className="flex items-center gap-4 text-stitch-muted">
@@ -108,6 +105,9 @@ export default function AppTopBar() {
               ) : null}
               <Link role="menuitem" to="/change-password" className={itemClass}>
                 Change password
+              </Link>
+              <Link role="menuitem" to="/settings/about" onClick={() => setMenuOpen(false)} className={itemClass}>
+                About Marreq
               </Link>
               <button
                 type="button"

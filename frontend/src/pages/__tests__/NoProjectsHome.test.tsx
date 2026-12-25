@@ -57,6 +57,7 @@ describe('NoProjectsHome', () => {
       'href',
       '/change-password',
     );
+    expect(screen.getByRole('link', { name: 'About Marreq' })).toHaveAttribute('href', '/settings/about');
     expect(screen.getByText(/signed in as alice/i)).toBeInTheDocument();
   });
 

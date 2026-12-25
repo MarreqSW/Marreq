@@ -4,14 +4,11 @@ import { useDashboard } from '@/context/DashboardContext';
 import { useTheme, type ThemePreference } from '@/context/ThemeContext';
 import { getProjectFromPath, setProjectArchived } from '@/api/client';
 import type { User } from '@/api/types';
+import BrandLogo from '@/components/BrandLogo';
 import NotificationPanel from '@/components/NotificationPanel';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 import { parseUser } from '@/utils/parseUser';
 import { recordVisit } from '@/utils/recentPages';
-import { useBuildInfo } from '@/hooks/useBuildInfo';
-import { getFrontendBuildConstants, shortSha } from '@/utils/semverRange';
-
-const APP_VERSION = 'v0.1.0';
 
 /** Daily work. Configuration lives under Project settings, instance admin under /admin (issue #346). */
 const NAV_ITEMS: { path: string; icon: string; label: string; end?: boolean }[] = [
@@ -68,10 +65,6 @@ export default function ProjectLayout() {
   const [unarchiving, setUnarchiving] = useState(false);
   const [unarchiveError, setUnarchiveError] = useState<string | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
-  const ui = getFrontendBuildConstants();
-  const { build } = useBuildInfo();
-  const uiSha = shortSha(ui.gitSha);
-  const apiSha = shortSha(build?.backend_git_sha);
   const [globalSearch, setGlobalSearch] = useState('');
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const createMenuRef = useRef<HTMLDivElement | null>(null);
@@ -357,16 +350,11 @@ export default function ProjectLayout() {
             aria-label="Marreq start screen"
             className={`flex items-center gap-3 mb-8 ${!sidebarWide ? 'flex-col' : ''}`}
           >
-            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-white text-sm">architecture</span>
-            </div>
+            <BrandLogo />
             {sidebarWide ? (
-              <div className="min-w-0">
-                <h2 className="text-stitch-accent font-sans text-xs uppercase tracking-wider font-bold">
-                  Marreq
-                </h2>
-                <p className="text-[10px] text-stitch-muted font-mono">{APP_VERSION}</p>
-              </div>
+              <h2 className="min-w-0 text-stitch-accent font-sans text-xs uppercase tracking-wider font-bold">
+                Marreq
+              </h2>
             ) : null}
           </Link>
           <nav className="flex flex-col space-y-1">
@@ -403,16 +391,6 @@ export default function ProjectLayout() {
           >
             {sidebarWide ? 'Collapse' : '»'}
           </button>
-          {sidebarWide ? (
-            <p
-              className="pt-2 text-center text-[10px] text-stitch-muted"
-              data-testid="sidebar-version"
-              title={`UI ${uiSha ?? 'unknown'} · API ${apiSha ?? 'unknown'}`}
-            >
-              UI {ui.version}
-              {build ? ` · API ${build.backend_version}` : null}
-            </p>
-          ) : null}
         </div>
       </aside>
 
@@ -644,6 +622,14 @@ export default function ProjectLayout() {
                     className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold text-stitch-fg hover:bg-stitch-elevated transition-colors"
                   >
                     Change password
+                  </Link>
+                  <Link
+                    role="menuitem"
+                    to="/settings/about"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold text-stitch-fg hover:bg-stitch-elevated transition-colors"
+                  >
+                    About Marreq
                   </Link>
                   <button
                     type="button"

@@ -81,7 +81,7 @@ async function main() {
     page.once('dialog', (confirmation) => confirmation.accept());
     await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
 
-    await open(`${PROJECT}/requirements/1`, 'Requirement statement');
+    await open(`${PROJECT}/requirements/1`, 'Rationale');
     await shot('requirement-detail');
 
     await open(`${PROJECT}/requirements/new`, 'Create requirement');

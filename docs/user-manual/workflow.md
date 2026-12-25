@@ -89,7 +89,7 @@ Having these in place before bulk-adding requirements keeps data consistent and 
 ### 3.2 Link Verifications to Requirements (Traceability)
 
 - Links are set on the verification: tick the requirements under **Traceability (requirements)** when creating or editing it (**Edit links** on its page).
-- **Traceability › Matrix** then shows requirements × verifications with the status of each link, and lists **coverage gaps**: requirements without verifications and verifications without requirements. The **Dashboard** (Gaps, Orphans) and **Reports & exports** (Coverage & gaps) show the same, and each requirement page lists its verifications under **Downstream (verifications)**.
+- **Traceability › Matrix** then shows requirements × verifications with the status of each link, and lists **coverage gaps**: requirements without verifications and verifications without requirements. The **Dashboard** (Gaps, Orphans) and **Reports & exports** (Coverage & gaps) show the same, and each requirement page lists its verifications in its **Verification** tab.
 
 ### 3.3 Track Test Execution (Verification Status)
 

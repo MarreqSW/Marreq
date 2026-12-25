@@ -179,8 +179,10 @@ describe('ViewRequirementPage snapshot', () => {
   it('links changelog rows to version snapshots on the current view', async () => {
     renderView('/space-project/requirements/42');
 
+    const user = userEvent.setup();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Current title' })).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'edit Edit' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /history/i }));
     expect(screen.getByRole('link', { name: 'v1' })).toHaveAttribute(
       'href',
       '/space-project/requirements/42/versions/101',
@@ -191,6 +193,82 @@ describe('ViewRequirementPage snapshot', () => {
     );
     expect(screen.getByRole('heading', { name: 'Rationale' })).toBeInTheDocument();
     expect(screen.getByText('Current rationale')).toBeInTheDocument();
+  });
+
+  it('puts statement and rationale first and groups metadata in the details sidebar', async () => {
+    renderView('/space-project/requirements/42');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Current title' })).toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Statement' })).toBeInTheDocument();
+    expect(screen.getByText('Current statement')).toBeInTheDocument();
+    const details = screen.getByRole('complementary', { name: 'Requirement details' });
+    expect(within(details).getByText('General')).toBeInTheDocument();
+    expect(within(details).getByText('All')).toBeInTheDocument();
+    expect(within(details).getByText('Test')).toBeInTheDocument();
+    expect(within(details).getByText('Priority')).toBeInTheDocument();
+    expect(within(details).getByText('Medium')).toBeInTheDocument();
+    expect(screen.getAllByText('Medium')).toHaveLength(1);
+  });
+
+  it('opens Discussion by default and switches context tabs by click, keyboard and URL', async () => {
+    const user = userEvent.setup();
+    renderView('/space-project/requirements/42');
+
+    const discussion = await screen.findByRole('tab', { name: /discussion/i });
+    expect(discussion).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('No comments yet.');
+
+    discussion.focus();
+    await user.keyboard('{ArrowRight}');
+    const traceability = screen.getByRole('tab', { name: /traceability/i });
+    expect(traceability).toHaveAttribute('aria-selected', 'true');
+    expect(traceability).toHaveFocus();
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Child requirements');
+
+    await user.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: /history/i })).toHaveAttribute('aria-selected', 'true');
+
+    await user.click(screen.getByRole('tab', { name: /verification/i }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Linked verifications');
+  });
+
+  it('opens the tab named in the URL', async () => {
+    renderView('/space-project/requirements/42?tab=history');
+
+    expect(await screen.findByRole('tab', { name: /history/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'v1' })).toBeInTheDocument();
+  });
+
+  it('lists parent links once, under Traceability', async () => {
+    const parent = { ...current, id: 40, current_version_id: 400, reference_code: 'REQ-040', title: 'Parent title' };
+    vi.mocked(apiClient.listRequirements).mockResolvedValue([current, parent]);
+    vi.mocked(apiClient.getRequirementByProject).mockResolvedValue({
+      ...current,
+      trace_summary: {
+        parent_links: [
+          {
+            id: 1,
+            source_version_id: 102,
+            target_version_id: 400,
+            link_type: 'derives',
+            rationale: null,
+            project_id: 5,
+            created_at: '2026-01-01T00:00:00Z',
+            metadata: null,
+          },
+        ],
+        child_ids: [],
+        linked_test_ids: [],
+      },
+    });
+    const user = userEvent.setup();
+    renderView('/space-project/requirements/42');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Current title' })).toBeInTheDocument());
+    expect(screen.queryByText('REQ-040')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /traceability/i }));
+    expect(screen.getAllByRole('link', { name: 'REQ-040' })).toHaveLength(1);
+    expect(screen.getByText('Parent title')).toBeInTheDocument();
   });
 
   it('shows a read-only historical snapshot without edit actions', async () => {
@@ -206,6 +284,10 @@ describe('ViewRequirementPage snapshot', () => {
     expect(screen.getByText('Approved statement')).toBeInTheDocument();
     expect(screen.getByText('Approved rationale')).toBeInTheDocument();
     expect(screen.getAllByText('High').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('tab', { name: /verification/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /attachments/i })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('tab', { name: /traceability/i }));
+    expect(screen.getByText(/not frozen on this snapshot/i)).toBeInTheDocument();
     expect(screen.queryByText('Child requirements')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add comment/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Add a comment')).not.toBeInTheDocument();

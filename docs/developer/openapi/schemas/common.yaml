@@ -108,6 +108,11 @@ BuildInfo:
       type: string
     backend_git_sha:
       type: string
+    build_date:
+      description: UTC build time of the backend (ISO 8601), or null when the build did not record one.
+      anyOf:
+        - type: string
+        - type: 'null'
     deployment_mode:
       type: string
       enum:

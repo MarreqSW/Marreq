@@ -361,7 +361,7 @@ At runtime the SPA calls `GET /api/meta/build` and compares:
 1. UI version against the backend’s `frontend_compatibility` `{ min_version, max_version }` (inclusive).
 2. Backend version against the UI’s `requires_backend_min` / `requires_backend_max` (inclusive).
 
-Mismatch shows a non-blocking amber banner. Help shows both versions (with short git SHAs), deployment mode, and compatible yes/no. The project sidebar footer and the login page show `UI {version} · API {version}`.
+Mismatch shows a non-blocking amber banner. **About Marreq** (`/settings/about`) shows both versions with their commits and build dates, the deployment type, and compatible yes/no. The login page shows `UI {version} · API {version}`.
 
 Ranges are plain semver strings (`major.minor.patch`), not npm-style range syntax.
 
@@ -407,6 +407,8 @@ Images carry OCI label `org.opencontainers.image.version`.
 - Backend: compile-time values in each deployable crate, reported as `backend_version` / `backend_git_sha` by `GET /api/meta/build`. `deployment_mode` identifies Server or Cloud.
 - Frontend: Vite embeds the values in the SPA and serves them at `/build-info.json`.
 - MCP: `npm run build` generates immutable packaged metadata. The SDK advertises its version in STDIO and HTTP handshakes. HTTP exposes `/build-info` separately from `/healthz`.
+
+`MARREQ_BUILD_DATE` (UTC, ISO 8601) is optional. Both Dockerfiles default it to the time the build layer ran, so a cached layer keeps its original date. The API reports it as `build_date`, which is `null` when a build did not record one, as in a plain `cargo build`. It is informational: provenance checks and `/build-info.json` do not use it.
 
 When `MARREQ_VERSION` is unset or empty, each artifact falls back to its manifest version. A leading `v` is stripped so the value stays plain `X.Y.Z` for the compatibility check. Local images: `make docker-server MARREQ_VERSION=0.1.3`.
 

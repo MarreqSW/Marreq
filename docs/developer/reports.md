@@ -46,7 +46,7 @@ When the Verifications column is enabled, the matrix places each linked verifica
 
 ### Fonts and logo
 
-`fonts/` holds Inter (SIL OFL 1.1) and DejaVu Sans Mono (Bitstream Vera licence); the licence texts are next to them. `assets/logo.png` is the Marreq logo (`frontend/static/logo.png` with its outer background made transparent); it appears on the cover and in the running header of both formats. The PDF embeds the subsets it uses. The ODT names the fonts; LibreOffice substitutes them when they are not installed.
+`fonts/` holds Inter (SIL OFL 1.1) and DejaVu Sans Mono (Bitstream Vera licence); the licence texts are next to them. `assets/logo.png` is the Marreq logo (the SPA keeps an identical copy in `frontend/src/assets/marreq-logo.png`, because the images are built from separate inputs; replace both together); it appears on the cover and in the running header of both formats. The PDF embeds the subsets it uses. The ODT names the fonts; LibreOffice substitutes them when they are not installed.
 
 ## API
 

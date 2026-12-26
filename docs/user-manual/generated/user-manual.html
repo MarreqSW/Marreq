@@ -1,15 +1,21 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<html xmlns="http://www.w3.org/1999/xhtml">
 <head>
   <meta charset="utf-8" />
-  <meta name="generator" content="pandoc" />
+  <meta name="generator" content="pandoc 3.11" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <title>Marreq User Manual</title>
   <style>
-    code{white-space: pre-wrap;}
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
     span.smallcaps{font-variant: small-caps;}
-    div.columns{display: flex; gap: min(4vw, 1.5em);}
-    div.column{flex: auto; overflow-x: auto;}
+    div.columns{display: flex; gap: 1.5em;}
+    div.column{flex: auto;}
+    @media screen {
+    div.columns{gap: min(4vw, 1.5em);}
+    div.column{overflow-x: auto;}
+    }
     div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
     /* The extra [class] is a hack that increases specificity enough to
        override a similar rule in reveal.js */
@@ -20,7 +26,6 @@
       margin: 0 0.8em 0.2em -1.6em;
       vertical-align: middle;
     }
-    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
     /* CSS for syntax highlighting */
     html { -webkit-text-size-adjust: 100%; }
     pre > code.sourceCode { white-space: pre; position: relative; }
@@ -303,9 +308,8 @@ start screen (<a href="#22-start-screen">§2.2</a>). At the bottom:</p>
 applicability, statuses, custom fields, verification methods),
 <strong>Storage</strong>, <strong>Notifications</strong> and
 <strong>Import</strong>.</li>
-<li><strong>Help</strong>, the <strong>Collapse</strong> button (the
-sidebar remembers whether it is collapsed) and the UI and API
-versions.</li>
+<li><strong>Help</strong> and the <strong>Collapse</strong> button (the
+sidebar remembers whether it is collapsed).</li>
 </ul>
 <p>The top bar holds:</p>
 <ul>
@@ -322,7 +326,9 @@ the Use cases pages); the arrow next to it offers the other choices and
 <strong>Import</strong>;</li>
 <li>the <strong>user menu</strong> (avatar): Account settings,
 <strong>Administration</strong> (instance administrators only, see <a
-href="#13-administration">§13</a>), Change password and Sign out.</li>
+href="#13-administration">§13</a>), Change password, <strong>About
+Marreq</strong> (<a href="#124-about-marreq">§12.4</a>) and Sign
+out.</li>
 </ul>
 <p>On a narrow screen the sidebar is hidden; open it with the
 <strong>☰</strong> button in the top bar.</p>
@@ -352,8 +358,8 @@ notifications for this project</strong>.</p>
 <h3 id="26-help">2.6 Help</h3>
 <p><strong>Help</strong> at the bottom of the sidebar
 (<code>/&lt;project-slug&gt;/help</code>) summarises the main pages and
-shows the versions of the UI and the API with links to the most used
-pages.</p>
+links to the most used ones. For version information, see <a
+href="#124-about-marreq">About Marreq</a>.</p>
 <hr />
 <h2 id="3-projects">3. Projects</h2>
 <h3 id="31-switching-projects">3.1 Switching Projects</h3>
@@ -554,30 +560,50 @@ method, author and last change. It also works on narrow screens.</li>
 href="#6-traceability">§6</a>), where the coverage graph, the hierarchy
 graph and the matrices live.</li>
 </ul>
-<p>Above the list:</p>
+<p>Table, List and Graph share one toolbar below the view tabs. Its
+controls keep their place when you switch views; only the view's own
+controls on the right change.</p>
 <ul>
-<li><strong>Filters</strong>: <strong>Status</strong>,
-<strong>Category</strong> and <strong>Approval</strong> (All, Draft,
-Reviewed, Approved), plus a <strong>Sort</strong> field with a ↑/↓
-direction toggle. <strong>Reset Filters</strong> clears them. To search
-by text, use <strong>Global Search</strong> in the top bar.</li>
-<li><strong>Saved views</strong>: save the current filters and sort as a
-named view with <strong>Save current as…</strong>, either
-<strong>Private</strong> or <strong>Shared</strong> with the project.
-Pick a saved view to apply it, <strong>Update</strong> it with the
-current settings, or <strong>Delete</strong> it. A view used by a
-baseline is marked <em>locked</em> and cannot be changed. A saved view
-has its own link (<code>?saved_view=&lt;id&gt;</code>).</li>
-<li><strong>Columns</strong> (Table only): show or hide Key, Title,
-Category, Parents, Status, Approval, Verification, Modified, Author and
-Actions.</li>
-<li><strong>Downloads</strong>: <strong>CSV</strong> with all matching
-rows across pages in the current sort order and <strong>Excel</strong>
-with the whole project (<a
+<li><strong>Saved views</strong> (left): the button shows the active
+view, or <em>All requirements</em>. Open it to apply a
+<strong>Private</strong> or <strong>Shared</strong> view, <strong>Save
+current as…</strong> a new view, or <strong>Update</strong> or
+<strong>Delete</strong> a view you own. A dot on the button means you
+have changed the filters, sort or columns since applying the view;
+<strong>Update</strong> saves those changes into it. A view used by a
+baseline shows a lock, is marked <em>Used in baseline</em>, and cannot
+be changed. A saved view has its own link
+(<code>?saved_view=&lt;id&gt;</code>).</li>
+<li><strong>Filters</strong> (middle): select <strong>+ Filter</strong>,
+choose a field (<strong>Status</strong>, <strong>Category</strong> or
+<strong>Approval</strong>), then a value. The filter applies at once and
+appears as a chip such as <em>Status: Accepted</em>. Select a chip to
+change its value, or its <strong>×</strong> to remove it. <strong>Clear
+all</strong> removes every filter when two or more are set. When the
+chips do not fit, the rest are grouped under <strong>+N more</strong>.
+On narrow screens, the chips are under <strong>Filters (n)</strong>. To
+search by text, use <strong>Global Search</strong> in the top bar.</li>
+<li>On the right: the number of requirements found,
+<strong>Sort</strong> (a column, or <em>Default order</em>, and
+<strong>Ascending</strong> or <strong>Descending</strong>),
+<strong>Columns</strong> (Table only: show or hide Key, Title, Category,
+Parents, Status, Approval, Verification, Modified, Author and Actions),
+<strong>Edit mode</strong> (Table only, see below) and <strong>More
+actions</strong> (⋯) with the downloads: <strong>Download CSV</strong>
+with all matching rows across pages in the current sort order and
+<strong>Download Excel</strong> with the whole project (<a
 href="#92-exporting-requirements-to-excel">§9.2</a>).</li>
-<li>The number of requirements found, and <strong>Show rows</strong>
-(25, 50 or 100 per page).</li>
+<li>Below the list: <strong>Show rows</strong> (25, 50 or 100 per
+page).</li>
 </ul>
+<p>Filters, sort and the saved view are kept in the URL (for example,
+<code>?status=2&amp;approval=draft&amp;sort=title&amp;dir=desc</code>),
+so they survive switching between Table, List and Graph, reloading and
+sharing the link. In <strong>Graph</strong>, the toolbar holds the
+Coverage, Hierarchy, DSM and Matrix tabs; your Requirements filters and
+saved view are shown dimmed there because they do not apply to the
+graphs, and they are back in effect when you return to Table or
+List.</p>
 <p>Table and List keep the selected page in the URL (for example,
 <code>?page=3</code>), so you can reload or bookmark it. If that page is
 no longer available, the view opens the last available page.</p>
@@ -622,36 +648,47 @@ and
 <code>/&lt;project-slug&gt;/requirements/show/&lt;requirement_id&gt;/version/&lt;version_id&gt;</code>
 redirect to those URLs.</li>
 </ul>
-<p>On the detail page you see:</p>
+<p>The page has a header, the requirement text, a details sidebar and
+tabs for related information:</p>
 <ul>
-<li><strong>Header</strong>: reference code, title, approval badge
-(Draft / Reviewed / Approved, with who approved and when) and the
-buttons <strong>Compare versions</strong>, <strong>Duplicate</strong>
-and <strong>Edit</strong>.</li>
-<li><strong>Summary</strong>: priority (when the project has a
-<em>Priority</em> custom field), version, author and reviewer.</li>
-<li><strong>Approval actions</strong> (for <strong>project
-reviewers</strong>, or an administrator when no reviewers are
-configured): <strong>Mark as Reviewed</strong> and <strong>Approve
-Requirement</strong>, each with a confirmation.</li>
-<li><strong>Requirement statement</strong> and
-<strong>Rationale</strong>, then category, applicability, verification
-methods, parents with their link type, and the modified and created
-dates. <strong>Custom metadata</strong> lists the project's custom
-fields.</li>
-<li><strong>Traceability</strong>: <strong>Upstream (parents)</strong>,
-<strong>Child requirements</strong> and <strong>Downstream
-(verifications)</strong>, each verification with its status badge.</li>
-<li><strong>Verification close-out</strong>: the compliance assessment
-and whether the requirement is closed (<a
+<li><p><strong>Header</strong>: title, reference code, version, status,
+approval badge (Draft / Reviewed / Approved, with who approved and when)
+and the buttons <strong>Compare versions</strong>,
+<strong>Duplicate</strong> and <strong>Edit</strong>.</p></li>
+<li><p><strong>Approval actions</strong> under the header (for
+<strong>project reviewers</strong>, or an administrator when no
+reviewers are configured): <strong>Mark as Reviewed</strong> and
+<strong>Approve Requirement</strong>, each with a confirmation.</p></li>
+<li><p><strong>Statement</strong> and <strong>Rationale</strong>, the
+main content of the page.</p></li>
+<li><p><strong>Details</strong> sidebar: author and reviewer; category,
+applicability and verification methods; the project's <strong>custom
+fields</strong> (such as <em>Priority</em>); and the created and
+modified dates. On a narrow screen it appears below the
+rationale.</p></li>
+<li><p>Tabs below the rationale:</p>
+<ul>
+<li><strong>Discussion</strong> (open by default): the comments (<a
+href="#46-comments">§4.6</a>).</li>
+<li><strong>Traceability</strong>: <strong>Upstream (parents)</strong>
+with their link type, <strong>Child requirements</strong> and the use
+cases that use the requirement.</li>
+<li><strong>Verification</strong>: <strong>Linked
+verifications</strong>, each with its status badge, and the
+<strong>Verification close-out</strong> (<a
 href="#57-verification-control-and-close-out">§5.7</a>).</li>
 <li><strong>Attachments</strong> (<a
 href="#49-attachments">§4.9</a>).</li>
-<li><strong>Changelog</strong>: the version snapshots and the historic
-activity from the audit log (<a
-href="#45-version-history--diff">§4.5</a>).</li>
-<li><strong>Discussion</strong>: the comments (<a
-href="#46-comments">§4.6</a>).</li>
+<li><strong>History</strong>: the version snapshots and the activity
+from the audit log (<a href="#45-version-history--diff">§4.5</a>).</li>
+</ul>
+<p>Each tab shows a count where it applies. The open tab is kept in the
+address (<code>?tab=history</code>, for example), so a link can open a
+given tab. With the keyboard, the arrow keys, <strong>Home</strong> and
+<strong>End</strong> move between tabs. A historical snapshot shows only
+<strong>Discussion</strong>, <strong>Traceability</strong> and
+<strong>History</strong>, because close-out, linked verifications and
+attachments are not versioned.</p></li>
 </ul>
 <p><strong>Editing an approved requirement</strong>:
 <strong>Edit</strong> on an approved requirement first warns that
@@ -848,10 +885,10 @@ href="#102-importing-reqif">§10.2</a>). Excel and JSON exports contain
 the Markdown source.</p>
 <h3 id="45-version-history--diff">4.5 Version History &amp; Diff</h3>
 <ul>
-<li>On the requirement detail page, the <strong>Changelog</strong>
-section lists all versions (newest first); each shows approval state.
-Click a version label (<code>v1</code>, <code>v2</code>, …) to open that
-version as a <strong>read-only snapshot</strong>
+<li>On the requirement detail page, the <strong>History</strong> tab
+lists all versions (newest first); each shows approval state. Click a
+version label (<code>v1</code>, <code>v2</code>, …) to open that version
+as a <strong>read-only snapshot</strong>
 (<code>/&lt;project-slug&gt;/requirements/&lt;id&gt;/versions/&lt;version_id&gt;</code>).</li>
 <li>A historical snapshot shows title, statement, rationale, metadata,
 custom fields, and approval as stored on that version. Edit, duplicate,
@@ -878,9 +915,9 @@ requirements.</li>
 </ul>
 <h3 id="46-comments">4.6 Comments</h3>
 <ul>
-<li>The <strong>Discussion</strong> section of the requirement page
-lists the comments and has the form to add one. Each comment is attached
-to the version that was current when it was written.</li>
+<li>The <strong>Discussion</strong> tab of the requirement page lists
+the comments and has the form to add one. Each comment is attached to
+the version that was current when it was written.</li>
 <li>To <strong>mention</strong> a project member, type <code>@</code>
 and choose them from the list (arrow keys and <strong>Enter</strong> or
 <strong>Tab</strong>, or click; <strong>Esc</strong> closes it), or type
@@ -974,8 +1011,8 @@ and can be arranged in a <strong>parent/child hierarchy</strong>.</p>
 <p>The links between verifications and requirements are set on the
 verification's <strong>create</strong> and <strong>edit</strong> pages
 (<strong>Traceability (requirements)</strong>). Once linked, a
-requirement's page lists the verification under <strong>Downstream
-(verifications)</strong> with its status, and the <a
+requirement's page lists the verification in its
+<strong>Verification</strong> tab with its status, and the <a
 href="#6-traceability">Traceability</a> views and Reports show the
 coverage.</p>
 <h3 id="51-verifications-list">5.1 Verifications List</h3>
@@ -1157,8 +1194,9 @@ Status</h3>
 Pending, In progress) so that:</p>
 <ul>
 <li>Requirement pages show each linked verification's status under
-<strong>Downstream (verifications)</strong>, and the close-out reflects
-it (<a href="#57-verification-control-and-close-out">§5.7</a>).</li>
+<strong>Linked verifications</strong> in the
+<strong>Verification</strong> tab, and the close-out reflects it (<a
+href="#57-verification-control-and-close-out">§5.7</a>).</li>
 <li>The <strong>Matrix</strong> shows the status symbol in each cell and
 can be filtered by status (<a
 href="#62-using-the-matrix">§6.2</a>).</li>
@@ -1199,13 +1237,14 @@ a test report number.</li>
 <p>Level and stage are free text. The fields suggest the values already
 used in the project, so the same terms are reused.</p>
 <p><strong>On a requirement</strong> (its detail page,
-<strong>Verification close-out</strong> card), a <strong>project
-reviewer</strong> records the <strong>compliance</strong> assessment:
-<strong>C</strong> (compliant), <strong>PC</strong> (partially
-compliant, e.g. accepted with a waiver) or <strong>NC</strong>
-(non-compliant), with an optional note such as the waiver or
-nonconformance number. Choosing <strong>Not assessed</strong> removes
-it. Each change is recorded in <strong>System logs</strong>.</p>
+<strong>Verification</strong> tab, <strong>Verification
+close-out</strong>), a <strong>project reviewer</strong> records the
+<strong>compliance</strong> assessment: <strong>C</strong> (compliant),
+<strong>PC</strong> (partially compliant, e.g. accepted with a waiver)
+or <strong>NC</strong> (non-compliant), with an optional note such as
+the waiver or nonconformance number. Choosing <strong>Not
+assessed</strong> removes it. Each change is recorded in <strong>System
+logs</strong>.</p>
 <p>The card shows whether the requirement is <strong>Closed</strong> or
 <strong>Open</strong>, and why:</p>
 <table>
@@ -1579,9 +1618,10 @@ members see the tabs read-only.</p>
 <td><code>…/settings/catalog/applicability</code></td>
 </tr>
 <tr>
-<td><strong>Requirement statuses</strong></td>
-<td>e.g. Draft, Accepted, Rejected</td>
-<td><code>…/settings/catalog/requirement-statuses</code></td>
+<td><strong>Workflow</strong></td>
+<td>Requirement states and how requirements move between them (<a
+href="#81-requirement-workflow">§8.1</a>)</td>
+<td><code>…/settings/catalog/workflow</code></td>
 </tr>
 <tr>
 <td><strong>Verification statuses</strong></td>
@@ -1605,10 +1645,12 @@ them:</p>
 <ul>
 <li><strong>Categories</strong>, <strong>Applicability</strong> and
 <strong>Verification methods</strong>: title, description and tag.</li>
-<li><strong>Requirement statuses</strong> and <strong>Verification
-statuses</strong>: also a colour and, for the statuses every project
-starts with, the <em>System</em> flag. System statuses cannot be edited
-or deleted.</li>
+<li><strong>Verification statuses</strong>: also a colour and, for the
+statuses every project starts with, the <em>System</em> flag. System
+statuses cannot be edited or deleted.</li>
+<li><strong>Requirement statuses</strong> are the states of the
+requirement workflow, edited on the <strong>Workflow</strong> tab (<a
+href="#81-requirement-workflow">§8.1</a>).</li>
 <li><strong>Custom fields</strong>: label, type (<code>text</code>,
 <code>number</code>, <code>boolean</code>, or <code>enum</code> with one
 option per line) and sort order.</li>
@@ -1624,6 +1666,110 @@ New statuses get it from their title (a status called "Passed" is
 <em>Passed</em>; an unknown title is <em>Not run</em>) unless you choose
 one in <strong>Outcome</strong> when adding the status; you can change
 it later for your own statuses.</p>
+<h3 id="81-requirement-workflow">8.1 Requirement workflow</h3>
+<p>A requirement's <strong>state</strong> (its status) and its
+<strong>approval</strong> (draft, reviewed, approved) are governed by
+one <strong>workflow</strong> per project: a set of states and the
+transitions allowed between them. Project administrators design it on
+<strong>Project settings › Catalog › Workflow</strong>.</p>
+<p><strong>The default workflow.</strong> New projects start with it,
+enabled:</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Approval on entry</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Draft</strong></td>
+<td>Draft</td>
+<td>Initial state: new requirements start here.</td>
+</tr>
+<tr>
+<td><strong>In review</strong></td>
+<td>Draft</td>
+<td>Submitted for review.</td>
+</tr>
+<tr>
+<td><strong>Approved</strong></td>
+<td>Approved</td>
+<td>Entered by a reviewer.</td>
+</tr>
+<tr>
+<td><strong>Verified</strong></td>
+<td>Approved</td>
+<td>Can only be entered once the requirement's verification close-out is
+closed (<a href="#57-verification-control-and-close-out">§5.7</a>).</td>
+</tr>
+<tr>
+<td><strong>Rejected</strong></td>
+<td>Draft</td>
+<td>Needs a reason.</td>
+</tr>
+<tr>
+<td><strong>Obsolete</strong></td>
+<td>(kept)</td>
+<td>Final state: no moves out.</td>
+</tr>
+</tbody>
+</table>
+<p>Moves: <em>Submit</em> (Draft → In review), <em>Approve</em>,
+<em>Request changes</em> and <em>Reject</em> (from In review, reviewers
+only), <em>Reopen</em> (Rejected → Draft), <em>Mark verified</em> and
+<em>Reopen verification</em> (Approved ↔︎ Verified), <em>Retire</em>
+(Approved or Verified → Obsolete, reviewers only, with a reason).</p>
+<p><strong>Two kinds of transition.</strong></p>
+<ul>
+<li>A <strong>move</strong> changes the state without changing the text:
+<strong>Move to…</strong> on the requirement page. A move can be limited
+to <strong>project reviewers</strong> (<a
+href="#111-project-reviewers-workflow-gates">§11.1</a>) and can ask for
+a <strong>reason</strong>, which is recorded in the requirement's
+activity.</li>
+<li>An <strong>edit rule</strong> says where a requirement goes when its
+<strong>text is saved</strong> in a given state. In the default
+workflow, editing an Approved requirement sends it back to <em>In
+review</em>; editing a Verified one asks the editor what kind of change
+it is: a <strong>Substantive</strong> change goes back to <em>In
+review</em>, an <strong>Editorial</strong> change stays
+<em>Approved</em> (reviewers only, with a reason). With no edit rule,
+the requirement stays in its state and the new version is a draft.</li>
+</ul>
+<p><strong>Approval follows the state.</strong> Each state can set the
+approval a requirement takes when it enters it; <em>(kept)</em> leaves
+the current approval. Moves that raise approval (for example to
+<em>Approved</em>) are reserved to project reviewers, and the approver
+and date are recorded on the new version. Every move or edit creates a
+new version, so the history, baselines and suspect links work as
+before.</p>
+<p><strong>Designing the workflow.</strong> The canvas shows states as
+tiles, moves as solid arrows and edit rules as dashed arrows. Select a
+state to edit its properties (title, tag, colour, approval on entry,
+initial, final, <em>entry requires a closed close-out</em>), the moves
+out of it and its edit rules. Add states and transitions from the
+toolbar; drag states to arrange them. Marreq checks the workflow as you
+edit: there must be exactly one initial state, a final state cannot have
+moves out, an approved state needs an edit rule, and several edit rules
+from one state need distinct change kinds. Unreachable states and dead
+ends are shown as warnings. <strong>Publish workflow</strong> saves it;
+nothing changes for requirements until you publish.</p>
+<p>A state that has requirements cannot be deleted; move them first. The
+states every project starts with cannot be deleted either, but can be
+renamed.</p>
+<p><strong>Projects created before the workflow</strong> keep their
+previous rules (statuses changed by reviewers, approval with
+<strong>Mark as Reviewed</strong> / <strong>Approve</strong>) until an
+administrator selects <strong>Adopt the default workflow</strong> and
+publishes it. The default workflow reuses the project's statuses:
+<em>Proposal</em> becomes <em>In review</em>, <em>Accepted</em> becomes
+<em>Approved</em>, <em>Finished</em> becomes <em>Verified</em> and
+<em>Cancelled</em> becomes <em>Obsolete</em>; other statuses are kept as
+extra states without transitions, ready to be connected.</p>
+<p><strong>Imports</strong> (Excel, CSV, ReqIF and project bundles) set
+states directly and do not follow the workflow.</p>
 <hr />
 <h2 id="9-reports--export">9. Reports &amp; Export</h2>
 <h3 id="91-reports-page">9.1 Reports Page</h3>
@@ -1640,8 +1786,8 @@ sections, and <strong>Refresh</strong> reloads it.</li>
 tests without requirements and suspect links, then each list in full,
 with shortcuts to the Matrix and the graph. The Dashboard's Gaps,
 Orphans and Suspect cards open these lists.</li>
-<li><strong>Report documents</strong>: the VCD and the traceability
-&amp; coverage report as PDF or ODT (<a
+<li><strong>Report documents</strong>: specification, verification
+control, and traceability &amp; coverage reports as PDF or ODT (<a
 href="#96-report-documents-vcd-and-coverage-report">§9.6</a>).</li>
 <li><strong>Exports</strong>:
 <ul>
@@ -1672,17 +1818,19 @@ with a baseline you choose.</li>
 to Excel</h3>
 <ul>
 <li><strong>Reports &amp; exports → Requirements (.xlsx)</strong>, or
-the <strong>Excel</strong> button on the Requirements list.</li>
+<strong>More actions → Download Excel</strong> on the Requirements
+list.</li>
 <li>The workbook (<code>.xlsx</code>) contains every requirement in the
 project with all configured fields, and a <strong>Comments</strong>
 sheet when there are comments.</li>
-<li>The <strong>CSV</strong> button exports all requirements that match
-the active filters and Global Search, across all pages in the current
-sort order. It includes the full <strong>Description</strong> and
-<strong>Rationale</strong> from the listed requirement version,
-regardless of which table columns are visible. Rationale is stored as
-<code>justification</code> in the API and exports as an empty cell when
-unset. Markdown is exported as source text.</li>
+<li><strong>More actions → Download CSV</strong> exports all
+requirements that match the active filters and Global Search, across all
+pages in the current sort order. It includes the full
+<strong>Description</strong> and <strong>Rationale</strong> from the
+listed requirement version, regardless of which table columns are
+visible. Rationale is stored as <code>justification</code> in the API
+and exports as an empty cell when unset. Markdown is exported as source
+text.</li>
 <li>The requirements CSV prefixes formula-like cells with an apostrophe
 so spreadsheet importers can treat them as text. CSV parsers read the
 apostrophe as part of the cell value. Spreadsheet behavior can vary,
@@ -1749,10 +1897,17 @@ figures, coverage by group, requirements without verification,
 verifications without requirements, suspect links and data quality.
 <em>Report PDF</em> in the exports list is this report with its default
 settings.</li>
+<li><strong>Specification Report</strong> includes current requirements,
+published use cases, or both. The selected sections include traceability
+references for related project entities.</li>
 </ul>
 <p>Choose the <strong>report</strong>, a <strong>template</strong>
 (<em>Default</em> or a saved one) and the <strong>format</strong>, then
-select <strong>Generate</strong>.</p>
+select <strong>Generate</strong>. For a Specification Report, choose
+<strong>Requirements only</strong>, <strong>Use cases only</strong> or
+<strong>Requirements and use cases</strong> from
+<strong>Content</strong>. To keep the scope as a template, choose
+<strong>Customize…</strong> and save the desired section settings.</p>
 <ul>
 <li><strong>PDF</strong>: page numbers, a table of contents with page
 numbers, the matrix on landscape pages, and optionally an archival PDF/A
@@ -1943,7 +2098,11 @@ project can be reviewers.</li>
 status</strong>, <strong>verification status</strong>, and
 <strong>version approval</strong> (<strong>draft → reviewed →
 approved</strong>). Other editors can still change the other fields of
-requirements and verifications, but not those.</li>
+requirements and verifications, but not those. When the project's
+requirement workflow is enabled (<a
+href="#81-requirement-workflow">§8.1</a>), the workflow decides instead
+which requirement moves need a reviewer: those marked <em>reviewers
+only</em> and those that raise approval.</li>
 <li><strong>Reviewer fields</strong>: the <strong>Reviewer</strong> of a
 requirement or verification is chosen from this list.</li>
 <li><strong>Audit</strong>: reviews, approvals and status changes record
@@ -2003,6 +2162,32 @@ password</strong>, and <strong>Confirm new password</strong>. Passwords
 must be at least 8 characters and must not be common, breached, or based
 on your name or username. Submit; on success you are signed out and
 redirected to sign in.</p>
+<h3 id="124-about-marreq">12.4 About Marreq</h3>
+<ul>
+<li><strong>User menu (avatar, top-right) → About Marreq</strong>, or
+the link at the end of <strong>Help</strong>. Users with no projects can
+use <strong>About Marreq</strong> on the empty home screen.</li>
+<li>URL: <code>/settings/about</code>. Every signed-in user can open it,
+without selecting a project.</li>
+</ul>
+<p>The page shows:</p>
+<ul>
+<li><strong>Web UI</strong> and <strong>API</strong>: the version,
+commit and build date of each. They are released separately, so their
+versions can differ.</li>
+<li><strong>Installation</strong>: the deployment type
+(<strong>Cloud</strong> or <strong>Self-hosted</strong>) and whether the
+UI and API versions are compatible.</li>
+<li><strong>Resources</strong>: documentation, source code, release
+notes and issue reporting.</li>
+<li><strong>Diagnostic information</strong>: the same details as text.
+<strong>Copy diagnostic information</strong> puts it on the clipboard so
+you can paste it into a problem report. It contains only what is shown,
+with no user or project data. If your browser blocks copying, which it
+does on sites without HTTPS, the text is selected for you to copy.</li>
+</ul>
+<p><strong>Unavailable</strong> means that the build did not record the
+value, or that the API could not be reached.</p>
 <hr />
 <h2 id="13-administration">13. Administration</h2>
 <p>Available only to <strong>instance administrators</strong>
@@ -2156,9 +2341,17 @@ exceptions beside it, each starting from its step and either returning
 drawn from the document, so it is always up to date. Zoom with the
 buttons or the mouse wheel; click a step or branch to select it, and
 <strong>Show in document</strong> to go back to it in the text. A branch
-selected in one view stays selected in the other. The side panel shows
-the actors, who published the version and its change note, and the
-<strong>Versions</strong> list; click an older version to read it.</p>
+selected in one view stays selected in the other. To follow the main
+scenario, collapse a branch with the arrow button on its title: its
+steps (and its ending) are hidden, and the card keeps the label, the
+step it starts from, where it continues and how many steps it has. Use
+the button again to expand it, or <strong>Expand all</strong> and
+<strong>Collapse all</strong> at the top right. Collapsed branches are
+remembered for each use case until the browser tab is closed, and
+selecting a step of a collapsed branch, for example from the document,
+expands that branch. The side panel shows the actors, who published the
+version and its change note, and the <strong>Versions</strong> list;
+click an older version to read it.</p>
 <h3 id="143-editing">14.3 Editing</h3>
 <p>Click <strong>Edit</strong> (or <strong>Continue editing</strong>
 when a draft exists). Changes go to a <strong>draft</strong> shared by

@@ -26,6 +26,7 @@ export default defineConfig({
     __REQUIRES_BACKEND_MIN__: JSON.stringify(compatibility.requires_backend_min),
     __REQUIRES_BACKEND_MAX__: JSON.stringify(compatibility.requires_backend_max),
     __FRONTEND_GIT_SHA__: JSON.stringify(process.env.MARREQ_GIT_SHA ?? 'unknown'),
+    __FRONTEND_BUILD_DATE__: JSON.stringify(process.env.MARREQ_BUILD_DATE?.trim() ?? ''),
   },
   resolve: {
     alias: {

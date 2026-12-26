@@ -2,12 +2,6 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { useDashboard } from '@/context/DashboardContext';
 import StitchPageHeader from '@/components/StitchPageHeader';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
-import { useBuildInfo } from '@/hooks/useBuildInfo';
-import {
-  getFrontendBuildConstants,
-  isVersionInInclusiveRange,
-  shortSha,
-} from '@/utils/semverRange';
 
 const blocks: { title: string; body: string }[] = [
   {
@@ -46,26 +40,9 @@ export default function HelpPage() {
   const { projectId, basePath } = useOutletContext<ProjectOutletContext>();
   const pid = projectId;
   const { dashboard } = useDashboard();
-  const ui = getFrontendBuildConstants();
-  const { build, error: buildError } = useBuildInfo();
-  const uiSha = shortSha(ui.gitSha);
-  const apiSha = shortSha(build?.backend_git_sha);
 
   const projectName =
     dashboard?.projects?.find((p) => p.id === pid)?.name ?? 'Project';
-
-  const compatible =
-    build != null &&
-    isVersionInInclusiveRange(
-      ui.version,
-      build.frontend_compatibility.min_version,
-      build.frontend_compatibility.max_version,
-    ) &&
-    isVersionInInclusiveRange(
-      build.backend_version,
-      ui.requiresBackendMin,
-      ui.requiresBackendMax,
-    );
 
   return (
     <div>
@@ -77,51 +54,6 @@ export default function HelpPage() {
       />
 
       <div className="space-y-4 max-w-3xl">
-        <div
-          className="rounded-xl border border-stitch-border bg-stitch-surface p-5 shadow-stitch"
-          data-testid="help-build-info"
-        >
-          <h3 className="text-sm font-bold text-stitch-accent uppercase tracking-wide mb-2">
-            Versions
-          </h3>
-          <dl className="text-sm text-stitch-muted space-y-1.5">
-            <div className="flex gap-2">
-              <dt className="font-semibold text-stitch-fg w-36 shrink-0">UI</dt>
-              <dd>
-                {ui.version}
-                {uiSha ? <span className="ml-2 font-mono text-xs">({uiSha})</span> : null}
-              </dd>
-            </div>
-            <div className="flex gap-2">
-              <dt className="font-semibold text-stitch-fg w-36 shrink-0">API</dt>
-              <dd>
-                {buildError
-                  ? 'unavailable'
-                  : build
-                    ? build.backend_version
-                    : '…'}
-                {apiSha ? <span className="ml-2 font-mono text-xs">({apiSha})</span> : null}
-              </dd>
-            </div>
-            <div className="flex gap-2">
-              <dt className="font-semibold text-stitch-fg w-36 shrink-0">Deployment</dt>
-              <dd>
-                {buildError
-                  ? 'unavailable'
-                  : build
-                    ? build.deployment_mode
-                    : '…'}
-              </dd>
-            </div>
-            <div className="flex gap-2">
-              <dt className="font-semibold text-stitch-fg w-36 shrink-0">Compatible</dt>
-              <dd data-testid="help-compatible">
-                {buildError ? 'unknown' : build == null ? '…' : compatible ? 'yes' : 'no'}
-              </dd>
-            </div>
-          </dl>
-        </div>
-
         {blocks.map((b) => (
           <div
             key={b.title}
@@ -160,6 +92,12 @@ export default function HelpPage() {
                 Project settings
               </Link>{' '}
               — members, catalog, storage
+            </li>
+            <li>
+              <Link to="/settings/about" className="text-stitch-accent font-semibold hover:underline">
+                About Marreq
+              </Link>{' '}
+              — versions, support links and diagnostic information
             </li>
           </ul>
         </div>

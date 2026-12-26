@@ -311,8 +311,15 @@ pub fn validate_applicability(applicability: &NewApplicability) -> Result<(), Va
     Ok(())
 }
 
-/// Validate a user before creation or update
+/// Validate a new user, including that the username is not a reserved route.
 pub fn validate_user(user: &NewUser) -> Result<(), ValidationError> {
+    validate_user_fields(user)?;
+    validate_namespace_segment(&user.username, "username")
+}
+
+/// Validate user fields without the reserved-name check, for updates that keep
+/// a username stored before its segment was reserved.
+pub fn validate_user_fields(user: &NewUser) -> Result<(), ValidationError> {
     // Validate username
     if user.username.trim().is_empty() {
         return Err(ValidationError::Required {
@@ -346,8 +353,6 @@ pub fn validate_user(user: &NewUser) -> Result<(), ValidationError> {
                 .to_string(),
         });
     }
-
-    validate_namespace_segment(&user.username, "username")?;
 
     // Validate name
     if user.name.trim().is_empty() {

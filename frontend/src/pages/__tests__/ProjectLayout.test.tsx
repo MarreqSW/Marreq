@@ -38,7 +38,6 @@ vi.mock('@/context/ThemeContext', () => ({
   useTheme: () => ({ preference: 'light', setPreference: vi.fn() }),
 }));
 vi.mock('@/components/NotificationPanel', () => ({ default: () => null }));
-vi.mock('@/hooks/useBuildInfo', () => ({ useBuildInfo: () => ({ build: null, error: false }) }));
 vi.mock('@/api/client', () => ({ getProjectFromPath: vi.fn(), setProjectArchived: vi.fn() }));
 
 function Where() {
@@ -85,6 +84,29 @@ describe('ProjectLayout navigation', () => {
     }
     expect(within(sidebar).getByRole('link', { name: /project settings/i })).toBeInTheDocument();
     expect(screen.queryByTitle('Settings')).not.toBeInTheDocument();
+  });
+
+  it('shows the Marreq logo and no version, expanded or collapsed', async () => {
+    const user = userEvent.setup();
+    renderAt();
+    const sidebar = screen.getByRole('complementary', { name: 'Project navigation' });
+    const home = within(sidebar).getByRole('link', { name: 'Marreq start screen' });
+    const version = /\d+\.\d+\.\d+|\bUI\b|\bAPI\b/;
+    expect(within(home).getByTestId('brand-logo')).toHaveAttribute('src', expect.stringContaining('marreq-logo'));
+    expect(home).toHaveTextContent('Marreq');
+    expect(sidebar).not.toHaveTextContent(version);
+    await user.click(screen.getByRole('button', { name: /collapse/i }));
+    expect(within(home).getByTestId('brand-logo')).toBeInTheDocument();
+    expect(home).toHaveAccessibleName('Marreq start screen');
+    expect(sidebar).not.toHaveTextContent(version);
+  });
+
+  it('offers About Marreq in the avatar menu to every user', async () => {
+    const user = userEvent.setup();
+    dashboard.value.user.is_admin = false;
+    renderAt();
+    await user.click(screen.getByRole('button', { name: 'User menu' }));
+    expect(screen.getByRole('menuitem', { name: 'About Marreq' })).toHaveAttribute('href', '/settings/about');
   });
 
   it('marks Project settings active on any settings tab', () => {

@@ -1,14 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useOutletContext } from 'react-router-dom';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ThemeProvider } from '@/context/ThemeContext';
 import HelpPage from '../HelpPage';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
-import * as apiClient from '@/api/client';
-import { resetBuildInfoCache } from '@/hooks/useBuildInfo';
-import { getFrontendBuildConstants } from '@/utils/semverRange';
-
-vi.mock('@/api/client');
 
 vi.mock('@/context/DashboardContext', () => ({
   useDashboard: () => ({
@@ -26,22 +21,12 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
-const frontendVersion = getFrontendBuildConstants().version;
-const compatibleBuild = {
-  backend_version: '0.1.0',
-  backend_git_sha: '56c09392abcdef',
-  deployment_mode: 'server' as const,
-  frontend_compatibility: { min_version: frontendVersion, max_version: frontendVersion },
-};
-
 describe('HelpPage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    resetBuildInfoCache();
-    vi.mocked(apiClient.getBuildInfo).mockResolvedValue(compatibleBuild);
   });
 
-  it('renders help sections and shortcut links', async () => {
+  it('renders help sections and shortcut links', () => {
     vi.mocked(useOutletContext).mockReturnValue({
       projectId: 5,
       basePath: '/space-project',
@@ -72,15 +57,13 @@ describe('HelpPage', () => {
       'href',
       '/space-project/reports',
     );
-    expect(screen.getByRole('link', { name: /settings/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /project settings/i })).toHaveAttribute(
       'href',
       '/space-project/settings',
     );
 
-    await waitFor(() =>
-      expect(screen.getByTestId('help-compatible')).toHaveTextContent('yes'),
-    );
-    expect(screen.getByTestId('help-build-info')).toHaveTextContent(/0\.1\.0/);
-    expect(screen.getByTestId('help-build-info')).toHaveTextContent('(56c0939)');
+    // Versions live in About Marreq (issue #461).
+    expect(screen.getByRole('link', { name: 'About Marreq' })).toHaveAttribute('href', '/settings/about');
+    expect(screen.queryByRole('heading', { name: /versions/i })).not.toBeInTheDocument();
   });
 });

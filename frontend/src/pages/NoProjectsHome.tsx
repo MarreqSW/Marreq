@@ -49,6 +49,12 @@ export default function NoProjectsHome({ displayName }: NoProjectsHomeProps) {
           >
             Change password
           </Link>
+          <Link
+            to="/settings/about"
+            className="w-full text-center rounded-lg border border-stitch-border bg-stitch-elevated text-stitch-fg font-semibold py-2.5 text-sm hover:bg-stitch-canvas"
+          >
+            About Marreq
+          </Link>
           <button
             type="button"
             onClick={() => {

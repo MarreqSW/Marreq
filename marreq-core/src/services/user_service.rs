@@ -15,7 +15,7 @@ use crate::namespaces::{NamespaceAvailabilityOptions, ensure_namespace_segment_a
 use crate::repository::errors::RepoError;
 use crate::repository::{SessionRepository, UserRepository};
 use crate::services::AuditLog;
-use crate::validation::{sanitize_string, validate_user};
+use crate::validation::{sanitize_string, validate_user, validate_user_fields};
 use diesel::result::{DatabaseErrorKind, Error as DieselError};
 
 const LAST_ADMIN_MESSAGE: &str = "At least one administrator is required.";
@@ -170,8 +170,15 @@ impl<'a> UserService<'a> {
             is_admin: normalized.is_admin,
             email_verified: None,
         };
-        validate_user(&validation_payload).map_err(|e| RepoError::BadInput(e.to_string()))?;
-        self.ensure_username_namespace_available(&normalized.username, Some(id))?;
+        // Namespace rules apply to new names only: a user whose name was reserved
+        // later must still be able to save their display name and email.
+        if normalized.username == old.username.trim().to_lowercase() {
+            validate_user_fields(&validation_payload)
+                .map_err(|e| RepoError::BadInput(e.to_string()))?;
+        } else {
+            validate_user(&validation_payload).map_err(|e| RepoError::BadInput(e.to_string()))?;
+            self.ensure_username_namespace_available(&normalized.username, Some(id))?;
+        }
 
         let updated = {
             let mut repo = self.state.repo_write();
@@ -1077,6 +1084,70 @@ mod tests {
         assert_eq!(updated.email, "mike@example.com");
         assert_eq!(updated.username, "eng_jones");
         assert!(!updated.is_admin);
+    }
+
+    #[test]
+    fn users_with_a_later_reserved_username_keep_editing_their_profile() {
+        // "Settings" covers rows stored before usernames were lowercased.
+        for username in ["settings", "Settings"] {
+            let mut repo = profile_repo();
+            repo.users.get_mut(&5).unwrap().username = username.into();
+            let mut admin = DieselRepoMock::make_user(1, "root_admin", "hash");
+            admin.is_admin = true;
+            repo.users.insert(1, admin.clone());
+            let state = state_with_repo(repo);
+            let service = UserService::new(&state);
+            let me = service.get_by_id(5).unwrap();
+
+            let updated = service
+                .update_own_profile(
+                    &me,
+                    profile("Michael", "new@example.com", Some("Orbit!Delta_2026")),
+                    true,
+                )
+                .unwrap();
+            assert_eq!(updated.name, "Michael");
+            assert_eq!(updated.email, "new@example.com");
+            assert_eq!(updated.username, "settings");
+
+            // Administrators can edit them too, and field validation still applies.
+            let edit = |name: &str| UpdateUser {
+                id: Some(5),
+                username: "settings".into(),
+                name: name.into(),
+                email: "new@example.com".into(),
+                is_admin: false,
+            };
+            let renamed = service.admin_update(&admin, 5, edit("Mike")).unwrap();
+            assert_eq!(renamed.name, "Mike");
+            assert!(matches!(
+                service.admin_update(&admin, 5, edit("")),
+                Err(RepoError::BadInput(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn update_rejects_changing_to_a_reserved_username() {
+        let state = state_with_repo(profile_repo());
+        let service = UserService::new(&state);
+        let mut admin = service.get_by_id(6).unwrap();
+        admin.is_admin = true;
+
+        let err = service
+            .update_without_password(
+                &admin,
+                &UpdateUser {
+                    id: Some(5),
+                    username: "Settings".into(),
+                    name: "Mike Jones".into(),
+                    email: "mike@example.com".into(),
+                    is_admin: false,
+                },
+            )
+            .unwrap_err();
+        assert!(matches!(err, RepoError::BadInput(message) if message.contains("reserved")));
+        assert_eq!(service.get_by_id(5).unwrap().username, "eng_jones");
     }
 
     #[test]

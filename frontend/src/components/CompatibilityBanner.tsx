@@ -3,7 +3,7 @@ import { loadBuildInfo } from '@/hooks/useBuildInfo';
 import type { BuildInfo } from '@/api/types';
 import {
   getFrontendBuildConstants,
-  isVersionInInclusiveRange,
+  isBuildCompatible,
 } from '@/utils/semverRange';
 
 type CompatState =
@@ -22,17 +22,11 @@ export default function CompatibilityBanner() {
     loadBuildInfo()
       .then((build) => {
         if (!alive) return;
-        const uiOk = isVersionInInclusiveRange(
-          ui.version,
-          build.frontend_compatibility.min_version,
-          build.frontend_compatibility.max_version,
+        setState(
+          isBuildCompatible(getFrontendBuildConstants(), build)
+            ? { status: 'ok' }
+            : { status: 'mismatch', build },
         );
-        const apiOk = isVersionInInclusiveRange(
-          build.backend_version,
-          ui.requiresBackendMin,
-          ui.requiresBackendMax,
-        );
-        setState(uiOk && apiOk ? { status: 'ok' } : { status: 'mismatch', build });
       })
       .catch(() => {
         if (alive) setState({ status: 'unavailable' });
@@ -40,7 +34,7 @@ export default function CompatibilityBanner() {
     return () => {
       alive = false;
     };
-  }, [ui.version, ui.requiresBackendMin, ui.requiresBackendMax]);
+  }, []);
 
   if (state.status !== 'mismatch') {
     return null;

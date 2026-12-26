@@ -31,6 +31,11 @@ pub trait DeploymentMode: Send + Sync {
         "unknown"
     }
 
+    /// UTC build time (ISO 8601), or `None` when the build did not record one.
+    fn build_date(&self) -> Option<&'static str> {
+        None
+    }
+
     /// True when unauthenticated visitors may create their own account through
     /// the public registration endpoint.
     fn allows_self_registration(&self) -> bool;

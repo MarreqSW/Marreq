@@ -65,6 +65,8 @@ export interface components {
         BuildInfo: {
             backend_git_sha: string;
             backend_version: string;
+            /** @description UTC build time of the backend (ISO 8601), or null when the build did not record one. */
+            build_date?: string | null;
             /** @enum {string} */
             deployment_mode: "server" | "cloud";
             frontend_compatibility: {

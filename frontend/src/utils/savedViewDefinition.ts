@@ -4,7 +4,8 @@ import type {
   SavedViewDefinition,
 } from '@/api/types';
 
-export const DEFAULT_REQUIREMENT_COLUMNS: RequirementsColumnId[] = [
+/** Every column the Requirements table offers, in display order. */
+export const REQUIREMENT_COLUMNS: RequirementsColumnId[] = [
   'key',
   'title',
   'category',
@@ -16,6 +17,11 @@ export const DEFAULT_REQUIREMENT_COLUMNS: RequirementsColumnId[] = [
   'author',
   'actions',
 ];
+
+/** Approval is opt-in: the table marks unapproved requirements instead (issue #462). */
+export const DEFAULT_REQUIREMENT_COLUMNS: RequirementsColumnId[] = REQUIREMENT_COLUMNS.filter(
+  (id) => id !== 'approval',
+);
 
 export type RequirementsQueryState = {
   statusFilter: 'all' | number;
@@ -69,7 +75,7 @@ function asColumns(raw: unknown): RequirementsColumnId[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     return [...DEFAULT_REQUIREMENT_COLUMNS];
   }
-  const allowed = new Set<string>(DEFAULT_REQUIREMENT_COLUMNS);
+  const allowed = new Set<string>(REQUIREMENT_COLUMNS);
   const cols = raw.filter((c): c is RequirementsColumnId => typeof c === 'string' && allowed.has(c));
   return cols.length > 0 ? cols : [...DEFAULT_REQUIREMENT_COLUMNS];
 }

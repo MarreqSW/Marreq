@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_REQUIREMENT_COLUMNS,
   buildSavedViewDefinition,
   defaultQueryState,
   parseSavedViewDefinition,
@@ -28,6 +29,12 @@ describe('savedViewDefinition', () => {
   it('fills defaults for empty definition', () => {
     const parsed = parseSavedViewDefinition({});
     expect(parsed.statusFilter).toBe('all');
-    expect(parsed.columns.length).toBeGreaterThan(0);
+    expect(parsed.columns).toEqual(DEFAULT_REQUIREMENT_COLUMNS);
+    expect(parsed.columns).not.toContain('approval');
+  });
+
+  it('keeps the Approval column of views saved with it', () => {
+    const parsed = parseSavedViewDefinition({ columns: ['key', 'status', 'approval', 'unknown'] });
+    expect(parsed.columns).toEqual(['key', 'status', 'approval']);
   });
 });

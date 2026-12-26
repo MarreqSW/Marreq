@@ -50,6 +50,7 @@ import {
   type RequirementsUrlFilters,
 } from '@/utils/requirementsUrlState';
 import { StatusBadge } from './StatusBadge';
+import { ApprovalIndicator, ApprovalLegend } from './ApprovalIndicator';
 import { useProjectWorkflow } from '@/hooks/useProjectWorkflow';
 import { editNeedsChoice } from '@/components/workflow/ChangeKindDialog';
 
@@ -252,6 +253,15 @@ export default function RequirementsTable({
     (id: RequirementsColumnId) => visibleColumns.includes(id),
     [visibleColumns],
   );
+
+  // Without the Approval column, the reference (or else the title) carries the marker.
+  const approvalMarkerColumn = colVisible('approval')
+    ? null
+    : colVisible('key')
+      ? 'key'
+      : colVisible('title')
+        ? 'title'
+        : null;
 
   const toggleColumn = useCallback((id: RequirementsColumnId) => {
     setVisibleColumns((prev) => {
@@ -875,15 +885,19 @@ export default function RequirementsTable({
                 return (
                   <tr key={req.id} className={entry ? 'bg-stitch-accent/5' : 'hover:bg-white/3 transition-colors'}>
                     {colVisible('key') && (
-                      <td className="px-2 py-2 align-top sticky left-0 z-1 bg-stitch-surface border-r border-stitch-border/60">
+                      <td className={`px-2 py-2 align-top sticky left-0 z-1 bg-stitch-surface border-r border-stitch-border/60 ${approvalMarkerColumn === 'key' ? 'whitespace-nowrap' : ''}`}>
                       <span className="text-xs font-mono text-stitch-accent font-semibold whitespace-nowrap">
                         {reference}
                       </span>
+                      {approvalMarkerColumn === 'key' && (
+                        <span className="ml-1.5"><ApprovalIndicator state={req.approval_state} /></span>
+                      )}
                       {entry && pendingLabel}
                     </td>
                     )}
                     {colVisible('title') && (
                       <td className={`px-2 py-2 align-top max-w-[min(280px,26vw)] ${editable ? 'min-w-40' : ''}`}>
+                        {approvalMarkerColumn === 'title' && <ApprovalIndicator state={req.approval_state} />}
                         {editable ? (
                           <input
                             className={cellInput}
@@ -1076,6 +1090,8 @@ export default function RequirementsTable({
           )}
         </div>
       )}
+
+      {viewMode === 'table' && approvalMarkerColumn && filtered.length > 0 && <ApprovalLegend />}
 
       {filtered.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-4">

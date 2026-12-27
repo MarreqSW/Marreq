@@ -162,8 +162,16 @@ export function registerGapTools(deps: GapToolDeps) {
     });
 
     add({
+      name: "list_project_members",
+      description:
+        "Members of the project: user id, username, display name and role. Use it to resolve the user ids other tools return (for example list_reviewers) or to find a @username to mention.",
+      shape: {},
+      run: (c) => c.listProjectMembers(),
+    });
+
+    add({
       name: "list_reviewers",
-      description: "User ids designated as reviewers of the project.",
+      description: "User ids designated as reviewers of the project. Resolve them to names with list_project_members.",
       shape: {},
       run: (c) => c.listReviewers(),
     });

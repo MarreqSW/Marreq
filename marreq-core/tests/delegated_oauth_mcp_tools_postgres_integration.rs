@@ -343,6 +343,12 @@ async fn delegated_scopes_gate_the_routes_wrapped_by_mcp_tools() {
             Status::Ok,
         ),
         (
+            format!("{RES_BASE}/members"),
+            "req-read",
+            "projects",
+            Status::Ok,
+        ),
+        (
             format!("{RES_BASE}/reviewers"),
             "req-read",
             "projects",

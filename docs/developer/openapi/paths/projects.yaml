@@ -165,7 +165,9 @@
     security:
       - cookieAuth: []
       - bearerAuth: []
-    x-marreq-authorization: personal-token-or-session;delegated-denied;project-membership;ViewRequirements
+    x-marreq-bearer-scopes:
+      - projects:read
+    x-marreq-authorization: project-membership;ViewRequirements
 /api/projects/{project_id}/members/{user_id}:
   put:
     operationId: members_set_member_role

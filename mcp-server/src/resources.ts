@@ -74,7 +74,7 @@ export function registerResources(server: McpServer, { client, withAudit }: Reso
     new ResourceTemplate("marreq://projects/{project_id}/catalog", { list: undefined }),
     {
       title: "Project catalog",
-      description: "Statuses, categories, applicability, verification methods and users of the project.",
+      description: "Requirement and verification statuses, categories, applicability, verification methods and custom fields of the project. Project members come from the list_project_members tool.",
       mimeType: JSON_TYPE,
     },
     (uri, vars) => read(uri, vars, "catalog", (c) => c.listProjectCatalog())

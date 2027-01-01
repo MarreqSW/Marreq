@@ -8,6 +8,7 @@ use rocket::request::{FromRequest, Outcome};
 use rocket::{Request, async_trait};
 
 use crate::app::AppState;
+use crate::auth::guards::bearer::AnyTokenScope;
 use crate::auth::guards::route_params::extract_route_param;
 use crate::auth::guards::session::session_user_has_project_access;
 use crate::auth::guards::{
@@ -121,8 +122,8 @@ impl<'r> FromRequest<'r> for ProjectAccessOrBearer {
             None => return Outcome::Error((Status::InternalServerError, ())),
         };
 
-        let auth = match request.guard::<ApiUserOrBearer>().await {
-            Outcome::Success(a) => a,
+        let auth = match request.guard::<AnyTokenScope>().await {
+            Outcome::Success(AnyTokenScope(a)) => a,
             Outcome::Error((s, ())) => return Outcome::Error((s, ())),
             Outcome::Forward(_) => return Outcome::Error((Status::Unauthorized, ())),
         };

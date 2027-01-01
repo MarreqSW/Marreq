@@ -417,7 +417,7 @@ Reference: shared route list in `marreq-core/src/api/mod.rs` (plus deployment-sp
 
 - **Token**: Store `MARREQ_API_TOKEN` securely; never commit it. Use env or a secrets manager.
 - **Base URL**: For production, use HTTPS and a URL the MCP server can reach.
-- **Project scope**: Prefer creating tokens with `project_id` set so a compromised token only exposes one project.
+- **Project scope**: Prefer creating tokens with `project_id` set so a compromised token only exposes one project. Such a token gets **403** on routes outside its project: groups, creating a project and importing a project bundle.
 - **Audit**: Remote MCP requires `MARREQ_MCP_AUDIT_SECRET`. Local stdio does not; audit identity comes from the personal API token. Delegated OAuth clients cannot forge audit events through either path without the internal secret.
 - **Modes**: Default `read_only` limits tools. Use `read_extended` only when assistants need verifications, audit trails, or catalog. Use `draft_write` and `MARREQ_TRACE_WRITE` only for trusted automation.
 

@@ -101,6 +101,11 @@ pub enum AuthenticationSource {
     },
 }
 
+/// A session user or the owner of a Bearer API token.
+///
+/// As a request guard it refuses API tokens limited to a project (403): a route
+/// that takes it directly does not belong to one project. Project routes use
+/// the guards in [`super::project`], which compare the token's project.
 pub struct ApiUserOrBearer {
     api_user: ApiUser,
     source: AuthenticationSource,
@@ -308,7 +313,24 @@ async fn authenticate(
 impl<'r> FromRequest<'r> for ApiUserOrBearer {
     type Error = ();
     async fn from_request(request: &'r Request<'_>) -> Outcome<Self, Self::Error> {
-        authenticate(request, DelegatedPolicy::Deny).await
+        match authenticate(request, DelegatedPolicy::Deny).await {
+            Outcome::Success(auth) if auth.token_project_scope().is_some() => {
+                Outcome::Error((Status::Forbidden, ()))
+            }
+            outcome => outcome,
+        }
+    }
+}
+
+/// [`ApiUserOrBearer`] that also accepts API tokens limited to a project. Only
+/// for guards that check [`ApiUserOrBearer::token_project_scope`] themselves.
+pub(super) struct AnyTokenScope(pub(super) ApiUserOrBearer);
+
+#[async_trait]
+impl<'r> FromRequest<'r> for AnyTokenScope {
+    type Error = ();
+    async fn from_request(request: &'r Request<'_>) -> Outcome<Self, Self::Error> {
+        authenticate(request, DelegatedPolicy::Deny).await.map(Self)
     }
 }
 

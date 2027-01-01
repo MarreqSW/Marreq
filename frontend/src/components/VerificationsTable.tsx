@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useDashboard } from '@/context/DashboardContext';
-import { escapeCsv, downloadCsv } from '@/utils/tableUtils';
+import { downloadCsv } from '@/utils/tableUtils';
 import { formatUserLabel } from '@/utils/userLabel';
 import { Pagination } from '@/components/table/Pagination';
 import { CsvDownloadButton, ExcelDownloadButton } from '@/components/table/CsvDownloadButton';
@@ -256,14 +256,14 @@ export default function VerificationsTable({
             ? `Parent #${v.parent_id}`
             : '';
       return [
-        escapeCsv(v.reference_code || `#${v.id}`),
-        escapeCsv(v.name),
-        escapeCsv(parentKey),
-        escapeCsv(stRow?.title ?? ''),
-        escapeCsv(userLabel(v.author_id)),
-        escapeCsv(userLabel(v.reviewer_id)),
-        escapeCsv(methodTitle),
-        escapeCsv(v.source),
+        v.reference_code || `#${v.id}`,
+        v.name,
+        parentKey,
+        stRow?.title ?? '',
+        userLabel(v.author_id),
+        userLabel(v.reviewer_id),
+        methodTitle,
+        v.source,
       ];
     });
     downloadCsv(`verifications-project-${projectId}.csv`, headers, csvRows);

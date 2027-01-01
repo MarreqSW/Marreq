@@ -77,7 +77,7 @@ describe('downloadCsv', () => {
     vi.restoreAllMocks();
   });
 
-  it('builds a CSV blob and triggers a download click', () => {
+  it('builds a CSV blob with every cell escaped and triggers a download click', async () => {
     const click = vi.fn();
     const createElement = vi.spyOn(document, 'createElement').mockImplementation((tag) => {
       if (tag === 'a') {
@@ -91,11 +91,13 @@ describe('downloadCsv', () => {
     });
 
     downloadCsv('export.csv', ['A', 'B'], [
-      ['1', '2'],
-      ['3', '4'],
+      ['1', '2,5'],
+      ['=1+1', '4'],
     ]);
 
     expect(URL.createObjectURL).toHaveBeenCalled();
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0]![0] as Blob;
+    expect(await blob.text()).toBe('A,B\n1,"2,5"\n"\'=1+1",4');
     expect(click).toHaveBeenCalled();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
     createElement.mockRestore();

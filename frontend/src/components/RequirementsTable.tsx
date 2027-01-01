@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useDashboard } from '@/context/DashboardContext';
-import { escapeSpreadsheetCsv, downloadCsv } from '@/utils/tableUtils';
+import { downloadCsv } from '@/utils/tableUtils';
 import { formatUserLabel } from '@/utils/userLabel';
 import { preventEditNavigationIfUnconfirmed } from '@/utils/confirmEditApprovedRequirement';
 import { Pagination } from '@/components/table/Pagination';
@@ -624,7 +624,7 @@ export default function RequirementsTable({
         userLabel(req.author_id),
         req.description,
         req.justification ?? '',
-      ].map(escapeSpreadsheetCsv);
+      ];
     });
     downloadCsv(`requirements-project-${projectId}.csv`, headers, rows);
   }, [filtered, statusById, categoryById, userLabel, projectId]);

@@ -591,8 +591,9 @@ mod tests {
         }
         let state = state_with_repo(repo);
         let service = RegistrationService::new(&state);
-        // Random, and long enough for the password policy.
-        let new_password = format!("Aa1!{}", mint_token());
+        // Random and long enough for the password policy. Hexadecimal, so that it
+        // cannot contain a word the policy refuses, such as "com" of the address.
+        let new_password = format!("Aa1!{}", sha256_hex(&mint_token()));
 
         assert_eq!(
             service.reset_password(&first, &new_password).unwrap(),

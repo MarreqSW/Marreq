@@ -35,6 +35,12 @@ the VPS and must not be overwritten by `git pull` defaults:
 2. `docker/docker-compose.persistence.yml` — external volume pins
 3. `docker/docker-compose.release.yml` — digest-pinned app images (generated)
 
+These files do not include `docker-compose.prod.yml`, so the operator must set
+`MARREQ_TRUSTED_PROXIES: gateway` in the `frontend` service's `environment` of
+the first file. Otherwise all users share the TLS proxy's address in the login
+rate limits and the audit log; see
+[Client addresses](../../docker/README.md#client-addresses).
+
 ### Persistent volumes
 
 PostgreSQL and attachments use external volumes. The long PostgreSQL volume name

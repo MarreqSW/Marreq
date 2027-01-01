@@ -86,7 +86,7 @@
       "checks": ["frontend", "api_contracts"]
     },
     {
-      "paths": ["frontend/((static|public)/.+|package(-lock)?\\.json|index\\.html|(postcss\\.config\\.js|vite\\.config\\.ts|tsconfig\\.json))", "docker/frontend/(Dockerfile|nginx\\.conf\\.template|40-marreq-umami\\.sh)"],
+      "paths": ["frontend/((static|public)/.+|package(-lock)?\\.json|index\\.html|(postcss\\.config\\.js|vite\\.config\\.ts|tsconfig\\.json))", "docker/frontend/(Dockerfile|nginx\\.conf\\.template|30-marreq-real-ip\\.sh|40-marreq-umami\\.sh)"],
       "artifacts": ["frontend"],
       "checks": ["frontend", "api_contracts"]
     },

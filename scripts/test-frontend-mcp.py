@@ -215,6 +215,14 @@ def exercise(base, production, cloud, args, work):
             return True
 
         poll('SPA/API/OAuth with absent MCP', available)
+        # The test reaches the published port through the Docker gateway, like an
+        # outer proxy on the host. Only the production overlay trusts it, and then
+        # only for the address it added itself (the last one), not the client's.
+        headers = {'X-Forwarded-For': '198.51.100.7, 203.0.113.9'}
+        seen = json.loads(request(origin, '/api/auth/csrf', headers=headers)[1])['headers']['x-real-ip']
+        assert (seen == '203.0.113.9') is production, (production, seen)
+        assert seen != '198.51.100.7'
+
         poll('absent MCP returns upstream error', lambda: request(origin, '/mcp')[0] == 502)
         print(f'{project}: absent MCP, nginx -t and SPA/API/OAuth OK; frontend={front_id[:12]}', flush=True)
 

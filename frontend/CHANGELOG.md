@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Add `MARREQ_TRUSTED_PROXIES` to take the client address from the `X-Forwarded-For` of an outer reverse proxy. `docker-compose.prod.yml` trusts the Docker gateway by default, so login limits and the audit log no longer see every user at one address.
 - Add **About Marreq** (`/settings/about`) with the UI and API versions, commits and build dates, deployment type, support links and a copyable diagnostic summary (#461).
 
 ### Changed

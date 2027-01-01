@@ -244,6 +244,16 @@ With DNS pointing to the server and ports 80/443 reachable, Caddy can obtain and
 
 The frontend nginx preserves the trusted outer scheme across all proxied routes. `/mcp` uses HTTP/1.1 with response and request buffering disabled and forwards `Authorization`, `Mcp-Session-Id`, and `Last-Event-ID`. The default access log does not include request headers or bodies.
 
+#### Client addresses
+
+Login rate limits and the audit log use the client address, which the frontend nginx only sees through the outer proxy. `MARREQ_TRUSTED_PROXIES` on the frontend container lists the proxies whose `X-Forwarded-For` it believes (addresses, CIDR ranges or `gateway`, separated by spaces or commas). `docker-compose.prod.yml` sets `gateway`: a proxy on the same host reaches the loopback-bound port through the Docker gateway. Without the setting, all users share the proxy's address, and 20 failed logins by anyone lock everyone out for 15 minutes.
+
+- A Compose stack that does not include `docker-compose.prod.yml` must set the variable on the frontend service itself.
+- The outer proxy must add or set `X-Forwarded-For`. Caddy and Traefik do by default; in nginx add `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. With a CDN or another proxy in front of it, list those addresses too.
+- Trust only proxies you control, and keep the port bound to loopback: whoever connects from a trusted address can choose the client address.
+
+To check it, sign in with a wrong password through the public URL and look for your own address in the `login_rate_limits` table.
+
 ### 4. Firewall and exposure
 
 A typical production host only needs public inbound access to:

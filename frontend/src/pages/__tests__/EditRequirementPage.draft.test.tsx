@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode } from 'react';
-import { MemoryRouter, Route, Routes, useOutletContext } from 'react-router-dom';
+import { type ReactNode, StrictMode } from 'react';
+import { Link, MemoryRouter, Route, Routes, useOutletContext } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as apiClient from '@/api/client';
 import type { RequirementDetailPayload } from '@/api/types';
@@ -75,9 +75,10 @@ function storeDraft(baseVersionId: number, values = draftValues) {
   writeDraft(KEY, { savedAt: new Date().toISOString(), baseVersionId, values });
 }
 
-function renderPage() {
+function renderPage(extra?: ReactNode) {
   return render(
     <MemoryRouter initialEntries={['/space-project/requirements/4/edit']}>
+      {extra}
       <Routes>
         <Route path="/space-project/requirements/:requirementId/edit" element={<EditRequirementPage />} />
         <Route path="/space-project/requirements" element={<p>requirement list</p>} />
@@ -154,6 +155,28 @@ describe('EditRequirementPage local draft (issue #255)', { timeout: 15_000 }, ()
       values: { description: 'The system shall provide 500W. Always.' },
     });
     expect(apiClient.patchRequirementByProject).not.toHaveBeenCalled();
+  });
+
+  // The route element is the same for both requirements, so React would reuse the page.
+  it('keeps the draft of each requirement when following a link to another one', async () => {
+    const user = userEvent.setup();
+    const otherKey = requirementDraftKey(7, 5, 6);
+    const other = { ...draftValues, title: 'Thermal mode', description: 'Draft of the other requirement.' };
+    writeDraft(otherKey, { savedAt: new Date().toISOString(), baseVersionId: 31, values: other });
+    vi.mocked(apiClient.getRequirementByProject).mockImplementation(async (_pid, id) =>
+      id === 6 ? { ...requirement, id: 6, current_version_id: 31, title: 'Thermal mode' } : requirement,
+    );
+    renderPage(<Link to="/space-project/requirements/6/edit">other requirement</Link>);
+    await screen.findByDisplayValue('Power mode', {}, LOADED);
+    await user.type(statement(), ' Always.');
+    await user.click(screen.getByRole('link', { name: 'other requirement' }));
+
+    expect(await screen.findByText(/Recovered unsaved changes from/, {}, LOADED)).toBeInTheDocument();
+    expect(statement()).toHaveValue(other.description);
+    expect(readDraft(otherKey)).toMatchObject({ values: other });
+    expect(readDraft(KEY)).toMatchObject({
+      values: { title: 'Power mode', description: 'The system shall provide 500W. Always.' },
+    });
   });
 
   it('restores a draft of the same version, and Discard reverts it', async () => {

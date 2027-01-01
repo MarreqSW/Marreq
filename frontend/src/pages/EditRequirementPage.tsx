@@ -126,7 +126,14 @@ async function loadTransitions(pid: number, rid: number): Promise<RequirementTra
   }
 }
 
+/** One editor per requirement: following a link to another one must not carry over the form or its draft. */
 export default function EditRequirementPage() {
+  const { projectId } = useOutletContext<ProjectOutletContext>();
+  const { requirementId } = useParams();
+  return <RequirementEditor key={`${projectId}:${requirementId}`} />;
+}
+
+function RequirementEditor() {
   const { basePath, projectId: pid } = useOutletContext<ProjectOutletContext>();
   const { requirementId: requirementIdParam } = useParams();
   const rid = Number(requirementIdParam);

@@ -11,6 +11,7 @@
 
 ### Fixed
 - Include complete Description and Rationale in requirements CSV exports and neutralize formula-like cells (#479).
+- Keep the unsaved draft of each requirement when following a link from one editor to another, or switching project on the new requirement page.
 - Preserve the Requirements page across browser reloads and fall back to the last available page when results shrink (#477).
 
 ## [0.2.6] - 2026-12-02

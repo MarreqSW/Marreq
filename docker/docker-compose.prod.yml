@@ -35,6 +35,13 @@ services:
       MARREQ_MCP_ALLOWED_HOSTS: ${MARREQ_MCP_ALLOWED_HOSTS:?Set MARREQ_MCP_ALLOWED_HOSTS to the public hostname}
       MARREQ_MCP_AUDIT_SECRET: ${MARREQ_MCP_AUDIT_SECRET:?Set MARREQ_MCP_AUDIT_SECRET to a random value of at least 32 characters}
 
+  frontend:
+    environment:
+      # The outer TLS proxy runs on the host and reaches the loopback-bound port
+      # through the Docker gateway. Without this, all users share one address in
+      # the login rate limits and the audit log.
+      MARREQ_TRUSTED_PROXIES: ${MARREQ_TRUSTED_PROXIES:-gateway}
+
   # Keep Adminer opt-in in production. Start it explicitly with --profile admin
   # and access it only through the host loopback interface / SSH tunnel.
   adminer:
@@ -56,3 +63,10 @@ services:
       MARREQ_MCP_PUBLIC_URL: ${MARREQ_CLOUD_MCP_PUBLIC_URL:?Set MARREQ_CLOUD_MCP_PUBLIC_URL to the cloud public HTTPS /mcp URL}
       MARREQ_MCP_ALLOWED_HOSTS: ${MARREQ_CLOUD_MCP_ALLOWED_HOSTS:?Set MARREQ_CLOUD_MCP_ALLOWED_HOSTS to the cloud public hostname}
       MARREQ_MCP_AUDIT_SECRET: ${MARREQ_MCP_AUDIT_SECRET:?Set MARREQ_MCP_AUDIT_SECRET to a random value of at least 32 characters}
+
+  frontend-cloud:
+    environment:
+      # The outer TLS proxy runs on the host and reaches the loopback-bound port
+      # through the Docker gateway. Without this, all users share one address in
+      # the login rate limits and the audit log.
+      MARREQ_TRUSTED_PROXIES: ${MARREQ_TRUSTED_PROXIES:-gateway}

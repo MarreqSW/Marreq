@@ -6,8 +6,24 @@ services:
       POSTGRES_USER: 'rust'
       POSTGRES_PASSWORD: 'rust'
       POSTGRES_DB: 'marreq'
+      PGDATA: '/var/lib/postgresql/data/pgdata'
+    # An empty data/ in the volume means it was mounted one level up and the data
+    # is in an anonymous volume. Stop instead of starting with an empty database.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        if [ -d /var/lib/postgresql/data/data ] && [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          echo "The database is still in an anonymous volume and must be moved first. See 'Moving the data out of an anonymous volume' in docs/developer/database-setup.md." >&2
+          exit 1
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - db
+    command: ['postgres']
     volumes:
-      - pgdata17:/var/lib/postgresql
+      # The image declares a volume at data/. Mounting only its parent would leave
+      # the database in an anonymous volume, lost after `docker compose down`.
+      - pgdata17:/var/lib/postgresql/data
     # Host 5433 avoids clashing with a local PostgreSQL on 5432. Containers use db:5432.
     # Bind to loopback so the database is not exposed on public host interfaces.
     ports:

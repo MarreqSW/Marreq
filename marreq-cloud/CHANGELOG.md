@@ -19,6 +19,7 @@
 
 ### Fixed
 - Make an existing account with the address in `MARREQ_SITE_ADMIN_EMAIL` site administrator only if it verified that address, or with the bootstrap password in place of its own, and refuse to register that address.
+- Keep semantic search from blocking the whole server when something is saved at the same time.
 - Shorten long text without cutting an accented character in half, which made requirement activity, ReqIF import and semantic search fail.
 - Send and show project notifications only to users who can read the project, require that access to subscribe to them, and end the subscription when a member is removed.
 - Reject a category, status, applicability, verification method or parent verification of another project when creating or updating requirements and verifications.

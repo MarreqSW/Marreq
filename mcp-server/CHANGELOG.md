@@ -2,7 +2,10 @@
 
 ## [Unreleased]
 
+## [0.2.5] - 2027-01-01
+
 ### Added
+- Tools to manage categories and applicability (#475).
 - Requirement workflow tools: `get_requirement_workflow`, `get_requirement_workflow_template`, `validate_requirement_workflow`, `update_requirement_workflow`, `list_requirement_transitions` and `transition_requirement`.
 - `patch_requirement` accepts `change_kind` and `change_reason` for workflow edit outcomes.
 

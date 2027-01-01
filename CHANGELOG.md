@@ -6,11 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.5] - 2027-01-01
+
+**Before updating:** this release has four database migrations. Make a recovery backup and apply them first; see [database migrations](docs/developer/database-migrations.md). Behind an outer HTTPS proxy, set `MARREQ_TRUSTED_PROXIES` on the frontend. The backend does not start while an account has the published demo password, unless `MARREQ_ALLOW_DEMO_CREDENTIALS` is `true`.
+
 ### Added
+- Configurable requirement workflow per project, in the web UI, the API and the MCP server (#509).
+- Optional project setting that keeps authors from approving their own requirement and use case versions.
 - Edit and delete discussion comments with revision checks, project moderation, and restricted history (#483).
+- Separate requirement and use case reports (#484).
+- **About Marreq** page with versions, build dates and a diagnostic summary (#461).
+- MCP tools for categories and applicability (#475).
 - Allow hyphens inside usernames, such as `ramon-valles`, and treat `@ramon-valles` as one mention in comments, autocomplete, and notifications (#478).
 
+### Changed
+- New layout of the requirement page (#481), one toolbar for the requirement views (#465), and an edit mode for the requirements table (#464).
+- Security hardening: limits on logins, spreadsheet imports and the public Cloud account pages, security headers in the web UI, stricter project access checks, and a clearer OAuth consent page.
+- Keep the PostgreSQL data of the Compose files in the named volume.
+
 ### Fixed
+- Save verifications, approvals and password changes completely or not at all when people or servers work at the same time.
+- Keep the page and unsaved drafts when the server cannot be reached for a moment or when switching project or requirement.
+- Record every MCP operation in the audit log.
 - Show linked verification descriptions in PDF and ODT Verification Control Documents (#488).
 - Include complete Description and Rationale in requirements CSV exports and neutralize formula-like cells (#479).
 - Preserve the Requirements page across browser reloads and fall back to the last available page when results shrink (#477).

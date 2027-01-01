@@ -2,11 +2,19 @@
 
 ## [Unreleased]
 
+## [0.2.7] - 2027-01-01
+
 ### Added
+- Edit the requirement workflow of a project, and move requirements through it with **Move to…** (#509).
+- Choose in Project settings that authors cannot approve their own versions.
+- Edit and delete discussion comments (#483), and generate requirement and use case reports separately (#484).
+- Collapse branches in the use case flow view (#493) and preview saved working drafts.
 - Add `MARREQ_TRUSTED_PROXIES` to take the client address from the `X-Forwarded-For` of an outer reverse proxy. `docker-compose.prod.yml` trusts the Docker gateway by default, so login limits and the audit log no longer see every user at one address.
 - Add **About Marreq** (`/settings/about`) with the UI and API versions, commits and build dates, deployment type, support links and a copyable diagnostic summary (#461).
 
 ### Changed
+- Reorganize the requirement page (#481) and use one toolbar for the Table, List and Graph views (#465).
+- Edit requirements in the table only in **Edit mode** (#464), and mark only the requirements that are not approved.
 - Send a Content-Security-Policy, `Strict-Transport-Security` and `X-Content-Type-Options: nosniff` with the web UI. Scripts can only come from its own origin.
 - Use the official Marreq logo in the sidebar, start screen and Administration, and remove version numbers from the sidebar and Help (#461).
 - Mark formula-like cells as text in the verifications CSV export too.

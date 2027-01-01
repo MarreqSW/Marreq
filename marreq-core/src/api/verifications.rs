@@ -6,8 +6,8 @@ use rocket::serde::{Deserialize, Serialize};
 use crate::api::prelude::*;
 use crate::auth::guards::{ApiUser, ProjectVerificationsRead, ProjectVerificationsWrite};
 use crate::models::{NewVerification, Verification};
-use crate::repository::VerificationsRepository;
 use crate::repository::errors::RepoError;
+use crate::repository::{VerificationChange, VerificationsRepository};
 use crate::services::VerificationService;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -183,15 +183,32 @@ pub async fn create_by_project(
     Ok(response)
 }
 
+/// Body of [`update_by_project`]: the new values, and optionally the links and
+/// what the client started from. Everything is saved, or nothing.
+#[derive(Deserialize)]
+#[serde(crate = "rocket::serde")]
+pub struct VerificationUpdateRequest {
+    #[serde(flatten)]
+    pub verification: NewVerification,
+    /// Requirement ids that this verification will cover (empty = unlink all).
+    /// Without it the links do not change.
+    pub requirement_ids: Option<Vec<i32>>,
+    /// The values the client loaded; if they changed since, the answer is 409.
+    pub expected: Option<NewVerification>,
+    /// The links the client loaded; if they changed since, the answer is 409.
+    pub expected_requirement_ids: Option<Vec<i32>>,
+}
+
 #[put("/projects/<project_id>/verifications/<id>", data = "<payload>")]
 pub async fn update_by_project(
     access: ProjectVerificationsWrite,
     project_id: i32,
     id: i32,
     state: &State<AppState>,
-    payload: Json<NewVerification>,
+    payload: Json<VerificationUpdateRequest>,
 ) -> ApiResult<Json<Verification>> {
-    let payload = payload.into_inner();
+    let request = payload.into_inner();
+    let payload = &request.verification;
     if payload.project_id != project_id || payload.id.is_some_and(|payload_id| payload_id != id) {
         return Err(ApiError::UnprocessableEntity(
             "verification identity mismatch".into(),
@@ -203,6 +220,17 @@ pub async fn update_by_project(
         project_id,
         Permission::EditRequirements,
     )?;
+    // The links have their own OAuth scope.
+    if request.requirement_ids.is_some()
+        && access
+            .auth()
+            .delegated_scopes()
+            .is_some_and(|held| !held.iter().any(|scope| scope == "traceability:write"))
+    {
+        return Err(ApiError::Forbidden(
+            "changing the links needs the traceability:write scope".into(),
+        ));
+    }
     let current = VerificationService::new(state.inner()).get_by_id(id)?;
     if current.project_id != project_id {
         return Err(ApiError::NotFound("verification not in project".into()));
@@ -210,10 +238,16 @@ pub async fn update_by_project(
     if current.status_id != payload.status_id {
         require_project_reviewer(state, access.user(), project_id)?;
     }
-    Ok(Json(VerificationService::new(state.inner()).update(
+    Ok(Json(VerificationService::new(state.inner()).save(
         access.user(),
-        id,
-        payload,
+        &VerificationChange {
+            id,
+            new: payload,
+            requirement_ids: request.requirement_ids.as_deref(),
+            expected: request.expected.as_ref(),
+            expected_requirement_ids: request.expected_requirement_ids.as_deref(),
+            actor_id: access.user().id,
+        },
     )?))
 }
 
@@ -240,6 +274,7 @@ fn apply_verification_field_update(
 ) -> ApiResult<Value> {
     let service = VerificationService::new(state.inner());
     let mut verification = service.get_by_id(id)?;
+    let loaded = NewVerification::from(&verification);
     if let Some(pid) = project_id_match
         && verification.project_id != pid
     {
@@ -311,21 +346,18 @@ fn apply_verification_field_update(
     }
 
     let status_changed = field_key == "status_id";
-    let payload = NewVerification {
-        id: Some(verification.id),
-        reference_code: verification.reference_code.clone(),
-        name: verification.name.clone(),
-        description: verification.description.clone(),
-        source: verification.source.clone(),
-        status_id: verification.status_id,
-        parent_id: verification.parent_id,
-        project_id: verification.project_id,
-        verification_method_id: verification.verification_method_id,
-        author_id: verification.author_id,
-        reviewer_id: verification.reviewer_id,
-    };
-
-    service.update(user, id, payload)?;
+    service.save(
+        user,
+        &VerificationChange {
+            id,
+            new: &NewVerification::from(&verification),
+            requirement_ids: None,
+            // All columns are written: do not undo a field saved meanwhile.
+            expected: Some(&loaded),
+            expected_requirement_ids: None,
+            actor_id: user.id,
+        },
+    )?;
     if status_changed {
         state
             .repo_write()

@@ -91,6 +91,27 @@ NewVerification:
     - description
     - source
   additionalProperties: true
+VerificationUpdate:
+  allOf:
+    - $ref: ../schemas/verifications.yaml#/NewVerification
+    - type: object
+      properties:
+        requirement_ids:
+          description: Requirements it covers from now on. Left out, the links do not change.
+          anyOf:
+            - {type: array, items: {type: integer}}
+            - {type: 'null'}
+        expected:
+          description: The values the client loaded. If they changed since, the answer is 409 and nothing is saved.
+          anyOf:
+            - {$ref: ../schemas/verifications.yaml#/NewVerification}
+            - {type: 'null'}
+        expected_requirement_ids:
+          description: The links the client loaded. If they changed since, the answer is 409 and nothing is saved.
+          anyOf:
+            - {type: array, items: {type: integer}}
+            - {type: 'null'}
+      additionalProperties: true
 VerificationMethod:
   type: object
   properties:

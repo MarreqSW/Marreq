@@ -10,8 +10,8 @@ use crate::app::{AppState, DieselCachedRepo};
 use crate::models::{NewVerification, User, Verification};
 use crate::permissions::Permission;
 use crate::repository::LookupRepository;
-use crate::repository::VerificationsRepository;
 use crate::repository::errors::RepoError;
+use crate::repository::{RequirementsRepository, VerificationChange, VerificationsRepository};
 use crate::services::AuditLog;
 use crate::validation::require_same_project;
 
@@ -174,25 +174,50 @@ impl<'a> VerificationService<'a> {
         &self,
         user: &User,
         id: i32,
-        mut updated_verification: NewVerification,
+        updated_verification: NewVerification,
     ) -> Result<Verification, RepoError> {
+        self.save(
+            user,
+            &VerificationChange {
+                id,
+                new: &updated_verification,
+                requirement_ids: None,
+                expected: None,
+                expected_requirement_ids: None,
+                actor_id: user.id,
+            },
+        )
+    }
+
+    /// Save a verification, and its requirement links if given, as a whole.
+    pub fn save(
+        &self,
+        user: &User,
+        change: &VerificationChange<'_>,
+    ) -> Result<Verification, RepoError> {
+        let id = change.id;
         let before = self.get_by_id(id)?;
         self.require_write_access(user, before.project_id)?;
-        if updated_verification.project_id != before.project_id {
+        if change.new.project_id != before.project_id {
             return Err(RepoError::CrossProjectViolation(
                 "verification project cannot be changed".into(),
             ));
         }
 
-        self.require_references_in_project(&updated_verification, Some(&before))?;
-        updated_verification.id = Some(id);
-        {
-            let mut repo = self.state.repo_write();
-            let updated = repo.edit_verification(&updated_verification)?;
-            if !updated {
-                return Err(RepoError::NotFound);
+        self.require_references_in_project(change.new, Some(&before))?;
+        for &requirement_id in change.requirement_ids.unwrap_or_default() {
+            let found = self.state.repo_read().get_requirement_by_id(requirement_id);
+            match found {
+                Ok(requirement) if requirement.project_id == before.project_id => {}
+                Ok(_) | Err(RepoError::NotFound) => {
+                    return Err(RepoError::BadInput(format!(
+                        "requirement {requirement_id} is not in this project"
+                    )));
+                }
+                Err(error) => return Err(error),
             }
         }
+        self.state.repo_write().save_verification(change)?;
 
         let after = self.get_by_id(id)?;
         self.audit_updated(user, &before, &after);

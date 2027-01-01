@@ -7,6 +7,7 @@ import type {
   VerificationMatrixPutBody,
   VerificationMethod,
   VerificationSnapshot,
+  VerificationUpdateBody,
   VerificationVersionDiff,
 } from './types';
 import { fetchJson, JSON_HEADERS } from './transport';
@@ -45,6 +46,23 @@ export async function createVerification(
 
 export async function getVerification(verificationId: number): Promise<Verification> {
   return fetchJson<Verification>(`/api/verifications/${verificationId}`);
+}
+
+/** Save a verification, and optionally its links, in one step. */
+export async function updateVerification(
+  projectId: number,
+  verificationId: number,
+  body: VerificationUpdateBody,
+  csrfToken: string,
+): Promise<Verification> {
+  return fetchJson<Verification>(`/api/projects/${projectId}/verifications/${verificationId}`, {
+    method: 'PUT',
+    headers: {
+      ...JSON_HEADERS,
+      'X-CSRF-Token': csrfToken,
+    },
+    body: JSON.stringify(body),
+  });
 }
 
 export async function updateVerificationField(

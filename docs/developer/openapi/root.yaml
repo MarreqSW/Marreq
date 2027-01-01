@@ -433,6 +433,8 @@ components:
       $ref: ./schemas/verifications.yaml#/Verification
     NewVerification:
       $ref: ./schemas/verifications.yaml#/NewVerification
+    VerificationUpdate:
+      $ref: ./schemas/verifications.yaml#/VerificationUpdate
     Baseline:
       $ref: ./schemas/baselines.yaml#/Baseline
     BaselineTraceability:

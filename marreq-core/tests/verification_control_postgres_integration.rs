@@ -3,7 +3,8 @@
 
 //! Verification control data against PostgreSQL (issue #353): upserts of
 //! `verification_control` and `requirement_compliance`, their constraints and
-//! the `verification_status.outcome` default. Set `MARREQ_TEST_DATABASE_URL`
+//! the `verification_status.outcome` default, and one save of a verification
+//! with its links. Set `MARREQ_TEST_DATABASE_URL`
 //! to a migrated, disposable database; the test truncates application data.
 
 #![cfg(not(feature = "test-helpers"))]
@@ -12,8 +13,14 @@ use chrono::Utc;
 use diesel::connection::SimpleConnection;
 use diesel::pg::PgConnection;
 use diesel::prelude::*;
-use marreq_core::models::{NewVerificationStatus, RequirementCompliance, VerificationControl};
-use marreq_core::repository::{DieselRepo, LookupRepository, VerificationControlRepository};
+use marreq_core::models::{
+    NewVerification, NewVerificationStatus, RequirementCompliance, VerificationControl,
+};
+use marreq_core::repository::errors::RepoError;
+use marreq_core::repository::{
+    DieselRepo, LookupRepository, MatrixRepository, VerificationChange,
+    VerificationControlRepository, VerificationsRepository,
+};
 
 #[test]
 fn verification_control_and_compliance_round_trip() {
@@ -130,6 +137,78 @@ fn verification_control_and_compliance_round_trip() {
     let bad_outcome =
         conn.batch_execute("UPDATE verification_status SET outcome = 'maybe' WHERE id = 100");
     assert!(bad_outcome.is_err());
+
+    // One save of a verification and its links: all of it, or nothing.
+    conn.batch_execute(
+        "INSERT INTO requirements (id,project_id,stable_code) VALUES (2,1,'REQ-2'), (3,1,'REQ-3');
+         INSERT INTO matrix (req_id,verification_id,project_id,suspect,suspect_reason)
+           VALUES (1,1,1,true,'Requirement updated'), (2,1,1,false,NULL);",
+    )
+    .expect("seed links");
+    let loaded = NewVerification::from(&repo.get_verification_by_id(1).unwrap());
+    let edit = |name: &str, status_id: i32| NewVerification {
+        name: name.into(),
+        status_id,
+        ..loaded.clone()
+    };
+    fn change<'a>(
+        new: &'a NewVerification,
+        requirement_ids: &'a [i32],
+        expected: &'a NewVerification,
+        expected_requirement_ids: &'a [i32],
+    ) -> VerificationChange<'a> {
+        VerificationChange {
+            id: 1,
+            new,
+            requirement_ids: Some(requirement_ids),
+            expected: Some(expected),
+            expected_requirement_ids: Some(expected_requirement_ids),
+            actor_id: 1,
+        }
+    }
+    let links = |repo: &DieselRepo| {
+        let mut links: Vec<(i32, bool)> = repo
+            .get_matrix_by_project(1)
+            .unwrap()
+            .into_iter()
+            .map(|link| (link.req_id, link.suspect))
+            .collect();
+        links.sort();
+        links
+    };
+
+    let failed = repo.save_verification(&change(&edit("Lost", 100), &[1, 999], &loaded, &[1, 2]));
+    assert!(failed.is_err(), "requirement 999 does not exist");
+    assert_eq!(repo.get_verification_by_id(1).unwrap().name, loaded.name);
+    assert_eq!(links(&repo), [(1, true), (2, false)]);
+
+    repo.save_verification(&change(&edit("Saved", passed), &[3, 1], &loaded, &[2, 1]))
+        .expect("save values and links");
+    let saved = repo.get_verification_by_id(1).unwrap();
+    assert_eq!(saved.name, "Saved");
+    assert_eq!(
+        saved.status_set_by,
+        Some(1),
+        "the status change is recorded"
+    );
+    assert_eq!(
+        links(&repo),
+        [(1, true), (3, false)],
+        "the link that stays keeps its suspect mark"
+    );
+
+    // Started from values, or links, that are no longer the current ones.
+    let saved = NewVerification::from(&saved);
+    for stale in [
+        change(&edit("Stale", 100), &[], &loaded, &[1, 3]),
+        change(&edit("Stale", 100), &[], &saved, &[1, 2]),
+    ] {
+        assert!(matches!(
+            repo.save_verification(&stale),
+            Err(RepoError::Conflict(_))
+        ));
+    }
+    assert_eq!(repo.get_verification_by_id(1).unwrap().name, "Saved");
 
     // Rows follow their verification / requirement.
     repo.set_requirement_compliance(&RequirementCompliance {

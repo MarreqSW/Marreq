@@ -418,3 +418,90 @@ async fn put_verification_matrix_bad_request_when_requirement_wrong_project() {
 
     assert_eq!(response.status(), Status::BadRequest);
 }
+
+// ============================================================================
+// PUT .../verifications/{id}: values and links in one save
+// ============================================================================
+
+async fn save_verification(client: &Client, body: &Value) -> Status {
+    client
+        .put("/api/projects/1/verifications/10")
+        .header(ContentType::JSON)
+        .body(body.to_string())
+        .private_cookie(session_cookie(client, 1))
+        .dispatch()
+        .await
+        .status()
+}
+
+async fn saved_verification(client: &Client) -> (Value, Value) {
+    let mut found = Vec::new();
+    for path in ["", "/matrix"] {
+        let response = client
+            .get(format!("/api/projects/1/verifications/10{path}"))
+            .private_cookie(session_cookie(client, 1))
+            .dispatch()
+            .await;
+        found.push(response.into_json::<Value>().await.expect("json"));
+    }
+    let links = found[1]["requirement_ids"].clone();
+    (found.swap_remove(0), links)
+}
+
+#[rocket::async_test]
+async fn put_verification_saves_values_and_links_or_reports_a_conflict() {
+    let mut repo = base_repo();
+    for id in [1, 2] {
+        repo.requirements
+            .insert(id, sample_requirement(id, 1, "Mine"));
+    }
+    repo.requirements
+        .insert(99, sample_requirement(99, 2, "Other project"));
+    repo.verifications
+        .insert(10, sample_verification(10, 1, "T1"));
+    repo.matrices.push(sample_matrix_link(1, 10, 1));
+    let client = test_client(repo).await;
+
+    let (loaded, links) = saved_verification(&client).await;
+    assert_eq!(links, json!([1]));
+    let edit = |name: &str, requirement_ids: Value| {
+        let mut body = loaded.clone();
+        body["name"] = json!(name);
+        body["requirement_ids"] = requirement_ids;
+        body["expected"] = loaded.clone();
+        body["expected_requirement_ids"] = json!([1]);
+        body
+    };
+
+    // A link that is refused leaves the name alone too.
+    let refused = save_verification(&client, &edit("Refused", json!([1, 99]))).await;
+    assert_eq!(refused, Status::BadRequest);
+    assert_eq!(
+        saved_verification(&client).await,
+        (loaded.clone(), json!([1]))
+    );
+
+    let first = save_verification(&client, &edit("First", json!([1, 2]))).await;
+    assert_eq!(first, Status::Ok);
+
+    // Someone who loaded the page before that save does not undo it.
+    let second = save_verification(&client, &edit("Second", json!([]))).await;
+    assert_eq!(second, Status::Conflict);
+    let (saved, links) = saved_verification(&client).await;
+    assert_eq!(saved["name"], "First");
+    assert_eq!(links, json!([1, 2]));
+
+    // Same values, other links: also a conflict.
+    let mut stale_links = edit("Third", json!([]));
+    stale_links["expected"] = saved.clone();
+    let third = save_verification(&client, &stale_links).await;
+    assert_eq!(third, Status::Conflict);
+
+    // Without the optional members it works as before and keeps the links.
+    let mut plain = loaded.clone();
+    plain["name"] = json!("Plain");
+    assert_eq!(save_verification(&client, &plain).await, Status::Ok);
+    let (saved, links) = saved_verification(&client).await;
+    assert_eq!(saved["name"], "Plain");
+    assert_eq!(links, json!([1, 2]));
+}

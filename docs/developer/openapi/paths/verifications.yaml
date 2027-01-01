@@ -664,14 +664,15 @@
       Audited api/requirements.rs, api/verifications.rs and models/entities.rs/forms.rs. Both variants use the
       same serializers. Scoped routes check project boundaries and scopes; mutations require EditRequirements
       and unarchived projects, with project-reviewer checks for status/approval transitions. Idempotent
-      creates reject conflicting payloads with 409.
+      creates reject conflicting payloads with 409. The values and the links are saved together or not at all;
+      with an OAuth token, requirement_ids also needs the traceability:write scope.
     security:
       - cookieAuth: []
       - bearerAuth: []
     requestBody:
       required: true
       content:
-        application/json: {schema: {$ref: ../schemas/verifications.yaml#/NewVerification}}
+        application/json: {schema: {$ref: ../schemas/verifications.yaml#/VerificationUpdate}}
     x-marreq-bearer-scopes:
       - verifications:write
     x-marreq-authorization: project-membership;EditRequirements;conditional-project-reviewer;not-archived

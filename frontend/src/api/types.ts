@@ -141,6 +141,15 @@ export type NewVerificationBody = {
   reviewer_id: number;
 };
 
+/** PUT body: the new values and links, saved together or not at all. */
+export type VerificationUpdateBody = NewVerificationBody & {
+  /** Requirements it covers from now on; leave out to keep the links. */
+  requirement_ids?: number[];
+  /** What the form started from: if it changed since, the server answers 409. */
+  expected?: NewVerificationBody;
+  expected_requirement_ids?: number[];
+};
+
 /** Normalized for UI; `id` / `slug` mirror Rocket `Project` fields. */
 export interface DashboardProject {
   id: number;

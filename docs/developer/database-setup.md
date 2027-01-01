@@ -414,3 +414,50 @@ docker volume rm docker_pgdata
 **Managed PostgreSQL** (not Compose): upgrade the server with your provider's
 major-version upgrade (or dump and restore as above), and run the backend image
 from this release so its `pg_dump` (17) matches the server.
+
+## Moving the data out of an anonymous volume
+
+Earlier Compose files mounted the `pgdata17` volume one level too high. PostgreSQL
+wrote to an **anonymous** volume instead and `pgdata17` stayed empty. That volume
+is kept while the `db` container is recreated, but after `docker compose down` the
+next start gets a new, empty one, and `docker volume prune` can delete the old one.
+
+The current files mount `pgdata17` where the data is. They do not move existing
+data, so the `db` container stops with a message pointing here if it finds the old
+layout. To move the data:
+
+1. Take a backup if the old stack still runs: `./marreq-core/scripts/db_backup.sh`.
+   **Do not run `docker compose down -v` or `docker volume prune`.**
+2. Find the volume with the data. If the `db` container still exists (here
+   `docker-db-1`; see `docker ps -a`):
+   ```bash
+   OLD=$(docker inspect docker-db-1 --format \
+     '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}')
+   echo "$OLD"   # a long hexadecimal name
+   ```
+   If it was already removed, list the unused volumes that hold a PostgreSQL 17
+   database, with the time of their last change, and set `OLD` to the right one:
+   ```bash
+   for v in $(docker volume ls -qf dangling=true); do
+     docker run --rm -v "$v":/v:ro --entrypoint bash pgvector/pgvector:pg17-trixie -c \
+       'grep -qx 17 /v/PG_VERSION 2>/dev/null && stat -c "%y $0" /v/global/pg_control' "$v"
+   done
+   ```
+3. Stop the stack (use the `-f` files you normally run with) and copy the data.
+   The old volume is only read:
+   ```bash
+   docker compose -f docker/docker-compose.yml stop
+   docker run --rm -v "$OLD":/old:ro -v docker_pgdata17:/new \
+     --entrypoint bash pgvector/pgvector:pg17-trixie -c \
+     'test -s /old/PG_VERSION && test ! -e /new/pgdata && cp -a /old /new/pgdata && echo copied'
+   ```
+4. Update to this release, start the stack and check the data:
+   ```bash
+   docker compose -f docker/docker-compose.yml up -d
+   ```
+
+Keep the old volume until the data is confirmed. To start with an empty database
+instead, remove the marker directory; `rmdir` fails if it is not empty:
+```bash
+docker run --rm -v docker_pgdata17:/new --entrypoint rmdir pgvector/pgvector:pg17-trixie /new/data
+```

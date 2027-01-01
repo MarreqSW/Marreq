@@ -33,6 +33,8 @@ Documentation index (by audience): [docs/README.md](docs/README.md)
 ### 📊 Reporting & Export
 - **Excel Export**: Export requirements with all fields to Excel format; includes a **Comments** sheet (requirement_id, version_id, author, created_at, body)
 - **Matrix Export**: Export traceability matrix to Excel
+- **Report documents**: Verification control document, traceability & coverage report, and requirement and use case specifications, as PDF or ODT, from saved templates
+- **CSV**: Lists of requirements and verifications; cells that a spreadsheet could run as a formula are marked as text
 - **ReqIF 1.2 (partial)**: Backend import/export with hierarchy and representable relations; ReqIFZ archives carry attachment files both ways (`MARREQ_REQIFZ_MAX_MB`, default 100); custom datatypes, rich XHTML and lossless vendor round-trips remain limited. See the [compatibility report](docs/developer/reqif-import-compatibility-report.md)
 - **Comprehensive Data**: All metadata included in exports (categories, applicability, dates, comments, etc.)
 
@@ -46,7 +48,7 @@ Documentation index (by audience): [docs/README.md](docs/README.md)
 - **Diff vs current**: From a baseline view, compare a requirement’s snapshot to the current version in a **diff modal**; the “Diff vs current” action is hidden when the requirement is unchanged (same version as current)
 
 ### 🎨 Web UI (React SPA)
-- **Stack**: React 19, Vite 6, TypeScript, Tailwind CSS; light/dark theming and shared design tokens
+- **Stack**: React 19, Vite 8, TypeScript, Tailwind CSS; light/dark theming and shared design tokens
 - **Routing**: Login, project-scoped requirements and verification views, requirement editor, traceability graph — see [frontend/README.md](frontend/README.md)
 - **Responsive**: Layout tuned for desktop and smaller viewports
 - **Same-origin API**: Session cookies and CSRF work when the SPA and `/api` share an origin (Docker nginx or Vite dev proxy); details in [docs/developer/http-api-contract.md](docs/developer/http-api-contract.md)
@@ -63,15 +65,20 @@ Documentation index (by audience): [docs/README.md](docs/README.md)
 - **Remote access**: Streamable HTTP at configurable `/mcp`, with Marreq-issued delegated OAuth credentials, explicit capability consent, and connected-application revocation. Local `stdio` + API-token use remains supported.
 - **Core read (default)**: `MARREQ_MODE=read_only` — requirements, trace, coverage, baselines (get + diff).
 - **Extended read**: `MARREQ_MODE=read_extended` (or `draft_write`) — verifications, baseline list, audit activity, comments, matrix read, catalog, baseline-vs-current diff.
-- **Draft write**: `MARREQ_MODE=draft_write` — create/patch requirement, approvals, baselines, requirement comments.
+- **Draft write**: `MARREQ_MODE=draft_write` — create/patch requirements and use case drafts, approvals, baselines, requirement comments, categories and applicability.
 - **Trace write**: `MARREQ_TRACE_WRITE=true` — replace verification matrix links, clear suspect flags.
 - **Audit**: Tool calls emit trusted, best-effort audit events through an internally authenticated endpoint; audit transport failure never changes a committed tool result into a retryable failure.
 
-### ✅ Requirement approval workflow (UI)
-- **Detail page**: Approval badge (draft / reviewed / approved), metadata (approved by, date), and contextual actions: *Mark as Reviewed* and *Approve Requirement* for users in the **project reviewers** list (or administrators). Confirmation modals before each transition.
-- **Edit when approved**: Clicking *Edit* on an approved requirement shows a warning that editing creates a new Draft version; user can cancel or proceed.
-- **Version history**: Each version shows its approval state; list and detail show approval consistently.
-- **List view**: Approval column and filters (*Approved only* / *Not approved*). Approval state is read-only once set; transitions are explicit and audit-friendly.
+### ✅ Requirement workflow and approval
+- **Configurable workflow**: Each project defines its requirement states, the moves and edits allowed between them, which need a project reviewer or a reason, and which approval each state gives. New projects start with a default workflow; older projects can adopt it
+- **Approval**: Each requirement and use case version is draft, reviewed or approved, with who and when. Only **project reviewers** raise it (site administrators while the list is empty)
+- **Separate author and approver** (optional, per project): authors cannot approve their own versions
+- **Edit when approved**: Editing an approved requirement creates a new version, which goes where the workflow says
+
+### 🧭 Use cases
+- **Scenarios**: Preconditions, numbered main scenario, alternatives and exceptions, as a document or a flow diagram
+- **Shared draft and versions**: Edit one shared draft, compare it, publish it as a numbered version and approve it
+- **Links**: Link a use case or a step to requirements and verifications, with suspect links when a requirement changes
 
 ## ToDo List
 + [X] Hierarchy for
@@ -85,7 +92,7 @@ Documentation index (by audience): [docs/README.md](docs/README.md)
   + [X] Excel export for requirements
   + [X] Excel export for traceability matrix
   + [ ] Latex template
-  + [ ] PDF document
+  + [X] PDF and ODT documents
 + [X] Categories management
   + [X] CRUD operations
   + [X] API endpoints
@@ -211,6 +218,10 @@ Behind the Docker frontend (or Vite dev), use the **same origin** as the SPA (e.
 - `GET /projects` - Projects visible to the current user
 - `POST /projects` - Create a project (body: `name`, optional `description`, `group_id`)
 - `PATCH /projects/{project_id}` - Edit name, description, status, owner or group (project Admin or instance admin; the slug is fixed)
+- `GET|PUT /projects/{project_id}/reviewers` - Members who may change statuses and approve versions
+- `GET|PUT /projects/{project_id}/approval-policy` - Approval rule (body: `author_cannot_approve`)
+- `GET|PUT /projects/{project_id}/requirement-workflow` - Requirement workflow (`GET .../template`, `POST .../validate`)
+- `POST /projects/{project_id}/archive`, `POST /projects/{project_id}/unarchive` - Make the project read-only, or undo it
 - `DELETE /projects/{project_id}` - Permanently delete the project and all its data (owner or instance admin; body `confirm_slug`; session only)
 
 #### Requirements
@@ -219,7 +230,7 @@ Behind the Docker frontend (or Vite dev), use the **same origin** as the SPA (e.
 - `GET /requirements/{id}/versions` - List versions for a requirement (newest first)
 - `GET /requirements/{req_id}/versions/{version_id}` - Get a specific requirement version (includes custom fields and verification method ids)
 - `GET /requirements/{req_id}/versions/{v1}/diff/{v2}` - Diff two requirement versions (structured JSON: text and metadata added/removed/unchanged; includes optional labels for status, category, applicability, verification)
-- `PUT /requirements/{req_id}/versions/{version_id}/approval` - Set approval state (body: `state`: "reviewed" | "approved"; project owners/managers only)
+- `PUT /requirements/{req_id}/versions/{version_id}/approval` - Set approval state (body: `state`: "reviewed" | "approved"; project reviewers only)
 - `GET /requirements/{id}/comments` - List comments for a requirement (query: optional `version_id`; chronological order)
 - `POST /requirements/{id}/comments` - Add a comment (body: `body`, optional `requirement_version_id`; approved versions rejected when `LOCK_APPROVED_VERSION_COMMENTS=true`)
 - `POST /requirements` - Create new requirement
@@ -237,13 +248,17 @@ Behind the Docker frontend (or Vite dev), use the **same origin** as the SPA (e.
 - `POST /projects/{project_id}/requirements` - Create requirement (body must include `project_id` matching route)
 - `PATCH /projects/{project_id}/requirements/{id}` - Partially update requirement
 - `PUT /projects/{project_id}/requirements/{req_id}/versions/{version_id}/approval` - Set approval state (body: `state`: "reviewed" | "approved")
+- `GET /projects/{project_id}/requirements/{id}/transitions`, `POST /projects/{project_id}/requirements/{id}/transition` - Workflow moves available from the current state, and make one
+- `GET|POST /projects/{project_id}/requirements/{id}/comments` - Comments; `PATCH|DELETE .../{comment_id}` and `GET .../{comment_id}/history` to edit, delete and see earlier text
 
-#### Tests
-- `GET /tests` - List all tests
-- `GET /tests/{id}` - Get specific test
-- `POST /tests` - Create new test
-- `POST /tests/{id}/field` - Partially update a test field (body: `field`, `value`; supported fields: name, description, source, status_id, reference_code, parent_id)
-- `DELETE /tests/{id}` - Delete test
+#### Verifications (tests)
+- `GET /verifications`, `GET /verifications/{id}` - List or get verifications
+- `GET|POST /projects/{project_id}/verifications` - List or create verifications in a project
+- `GET|PUT /projects/{project_id}/verifications/{id}` - Get or update; the update can also replace its requirement links in the same transaction
+- `POST /projects/{project_id}/verifications/{id}/field` - Update one field (body: `field`, `value`)
+- `GET|PUT /projects/{project_id}/verifications/{id}/matrix` - Requirements linked to a verification
+- `DELETE /verifications/{id}` - Delete a verification
+- `GET /verification-status` - Verification statuses
 
 #### Categories
 - `GET /categories` - List all categories
@@ -310,9 +325,9 @@ Behind the Docker frontend (or Vite dev), use the **same origin** as the SPA (e.
 - `GET|PUT /projects/{project_id}/verifications/{id}/control` - Verification level, stage and evidence reference (issue #353)
 - `GET /projects/{project_id}/requirements/{id}/close_out`, `GET /projects/{project_id}/close_out` - Compliance assessment and derived close-out (open/closed with a reason)
 - `PUT /projects/{project_id}/requirements/{id}/compliance` - Set C / PC / NC or clear it (project reviewers)
-- `GET /projects/{project_id}/reports/types` - Report document types (VCD, traceability & coverage), their sections and default templates
+- `GET /projects/{project_id}/reports/types` - Report document types (VCD, traceability & coverage, specification), their sections and default templates
 - `GET|POST /projects/{project_id}/report_templates`, `GET|PATCH|DELETE /projects/{project_id}/report_templates/{id}` - Saved report templates (section order, on/off, options, document fields)
-- `POST /projects/{project_id}/reports/{vcd|coverage}.{pdf|odt}` - Generate a report document (body: optional `template_id` or `definition`)
+- `POST /projects/{project_id}/reports/{vcd|coverage|specification}.{pdf|odt}` - Generate a report document (body: optional `template_id` or `definition`)
 - `GET /projects/{project_id}/dsm` - Dependency structure matrix: requirement × requirement links, loops and upstream changes (query: `link_types`, `order=hierarchy|partition`, `category_id`, `root_id`; session or Bearer)
 - `GET /projects/{project_id}/exports/dsm.xlsx` - The same matrix as an Excel workbook (DSM, Loops and Legend sheets)
 - `POST /traceability/clear_suspect` - Clear suspect flag for a traceability link (body: `req_id`, `test_id`; records current user and timestamp)
@@ -344,8 +359,9 @@ curl -X POST http://localhost:8000/api/categories \
   -H "Content-Type: application/json" \
   -d '{"title": "API", "description": "API requirements", "tag": "API"}'
 
-# Export requirements to Excel
-curl -O http://localhost:8000/requirements.xls
+# Export the requirements of project 1 to Excel (needs a session cookie or a Bearer token)
+curl -OJ -H "Authorization: Bearer $MARREQ_TOKEN" \
+  http://localhost:8000/api/projects/1/exports/requirements.xlsx
 ```
 
 ## 🗄️ Database
@@ -355,16 +371,18 @@ The application uses PostgreSQL with the following main entities:
 - **Projects**: Multi-project support with project metadata
 - **Requirements**: Logical requirement containers; current content lives in **requirement_versions** (immutable version history)
 - **Requirement versions**: Immutable snapshots of requirement content (title, description, status, category, applicability, etc.)
-- **Requirement comments**: Immutable comments attached to a requirement (general) or a specific version; author, body, created_at; optional requirement_version_id
-- **Tests**: Test cases with status and source information, project association
-- **Matrix**: Traceability links between requirements and tests (live), project-scoped
+- **Discussion comments**: Comments on requirements, use cases and their versions, with edit and deletion history
+- **Use cases**: Versioned scenarios with a shared draft, links and comments
+- **Requirement workflow**: States and transitions of each project
+- **Verifications**: Tests and other verifications with status and source information, project association
+- **Matrix**: Traceability links between requirements and verifications (live), project-scoped
 - **Baselines**: Immutable project snapshots; **baseline_requirements** stores which requirement_version was current per requirement, **baseline_traceability** stores the matrix at baseline time
-- **Categories**, **Applicability**, **Requirement status**, **Test status**, **Verification**: Project-scoped lookup/config tables
+- **Categories**, **Applicability**, **Requirement status**, **Verification status**, **Verification methods**: Project-scoped lookup/config tables
 - **Users**: System users (authors, reviewers) with authentication
 - **User API tokens**: Bearer tokens for headless/MCP access; optional project scope; hashed storage, last_used_at tracking
 - **Logs**: Audit trail for all system activities
 
-For a full entity-relationship diagram see [docs/architecture/database-schema.md](docs/architecture/database-schema.md) (Mermaid).
+For a full entity-relationship diagram see [docs/architecture/database-schema.md](docs/architecture/database-schema.md) (Mermaid); for every table see [docs/architecture/database-models.md](docs/architecture/database-models.md).
 
 ### Database Initialization System
 
@@ -384,7 +402,7 @@ diesel migration generate migration_name
 # Run migrations
 cargo run --locked -p marreq-migrations -- dev-init
 
-# Revert migrations
+# Revert the last migration (disposable development databases only)
 diesel migration redo
 ```
 

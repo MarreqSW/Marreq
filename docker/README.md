@@ -244,6 +244,8 @@ With DNS pointing to the server and ports 80/443 reachable, Caddy can obtain and
 
 The frontend nginx preserves the trusted outer scheme across all proxied routes. `/mcp` uses HTTP/1.1 with response and request buffering disabled and forwards `Authorization`, `Mcp-Session-Id`, and `Last-Event-ID`. The default access log does not include request headers or bodies.
 
+The frontend nginx adds `Content-Security-Policy`, `Strict-Transport-Security` and `X-Content-Type-Options` to the web UI, so the outer proxy does not need to. The policy only allows scripts from the same origin: a script added from another host does not run.
+
 #### Client addresses
 
 Login rate limits and the audit log use the client address, which the frontend nginx only sees through the outer proxy. `MARREQ_TRUSTED_PROXIES` on the frontend container lists the proxies whose `X-Forwarded-For` it believes (addresses, CIDR ranges or `gateway`, separated by spaces or commas). `docker-compose.prod.yml` sets `gateway`: a proxy on the same host reaches the loopback-bound port through the Docker gateway. Without the setting, all users share the proxy's address, and 20 failed logins by anyone lock everyone out for 15 minutes.

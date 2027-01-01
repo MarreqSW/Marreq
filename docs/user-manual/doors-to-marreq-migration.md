@@ -62,7 +62,7 @@ flowchart LR
 | Workflow | DOORS (typical) | Marreq (equivalent) |
 |----------|------------------|----------------------|
 | **Authoring** | Create and edit objects in modules; set attributes. | Create and edit requirements in a project; set category, applicability, status, verification; optionally set parent requirement. See [User Manual §4 Requirements](user-manual.md#4-requirements). |
-| **Review / approval** | DOORS: change requests, reviews; DNG: lifecycle states. | Marreq: Draft → Reviewed → Approved, with “Mark as Reviewed” and “Approve Requirement” (and comments). See [Workflow §4 Review and approve](workflow.md#4-review-and-approve-requirements). |
+| **Review / approval** | DOORS: change requests, reviews; DNG: lifecycle states. | Marreq: a configurable workflow per project, by default Draft → In review → Approved → Verified, with **Move to…** on the requirement page (and comments). See [Workflow §4 Review and approve](workflow.md#4-review-and-approve-requirements). |
 | **Linking / traceability** | Create links between objects (or to test artifacts in DNG). | Link each verification (test) to the requirements it verifies on the verification's edit page; the requirement page lists them in its “Verification” tab, and **Traceability › Matrix** and Reports show coverage. See [User Manual §5 Test Management](user-manual.md#5-test-management-verifications) and [§6 Traceability](user-manual.md#6-traceability). |
 | **Baselines** | Create module (or stream) baseline; immutable. | Create a **project baseline** (Baselines → Create baseline); immutable; export as ReqIF or use “Diff vs current” on requirements. See [User Manual §7 Baselines](user-manual.md#7-baselines). |
 | **Export** | ReqIF, CSV, PDF, etc. | ReqIF 1.2 (current or from baseline), Excel (requirements, matrix, tests), PDF reports. See [User Manual §9 Reports & Export](user-manual.md#9-reports--export). |
@@ -70,7 +70,7 @@ flowchart LR
 
 **Authoring:** In DOORS you work in modules and set object attributes. In Marreq you work in a project: each requirement has title, statement, rationale, category, applicability, status, verification methods, and optional parent. Version history is automatic on edit.
 
-**Review and approval:** Marreq uses an explicit three-state workflow (Draft → Reviewed → Approved) with comments. Project owners/managers perform the transitions; the manual describes the actions and confirmation dialogs.
+**Review and approval:** each Marreq project has its own workflow of states and allowed moves, which you can adapt to your DOORS lifecycle (see [User Manual §8.1](user-manual.md#81-requirement-workflow)). **Project reviewers** approve, and a project can keep authors from approving their own versions.
 
 **Traceability:** Marreq links requirements to verifications (tests); the requirement detail page lists them with their status in its “Verification” tab, and the Traceability › Matrix tab shows the whole grid. Coverage (requirements without tests, tests without requirements) appears in Reports. This is the main place to re-create traceability after migration if it was not carried over in ReqIF.
 

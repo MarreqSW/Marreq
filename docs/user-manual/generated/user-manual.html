@@ -303,9 +303,10 @@ downloads</td>
 start screen (<a href="#22-start-screen">§2.2</a>). At the bottom:</p>
 <ul>
 <li><strong>Project settings</strong>: one page with tabs for
-<strong>General</strong> (name, status, owner, group), <strong>Members
-&amp; reviewers</strong>, <strong>Catalog</strong> (categories,
-applicability, statuses, custom fields, verification methods),
+<strong>General</strong> (name, status, owner, group; only the owner or
+an instance administrator can change the owner), <strong>Members &amp;
+reviewers</strong>, <strong>Catalog</strong> (categories, applicability,
+statuses, custom fields, verification methods),
 <strong>Storage</strong>, <strong>Notifications</strong> and
 <strong>Import</strong>.</li>
 <li><strong>Help</strong> and the <strong>Collapse</strong> button (the
@@ -388,10 +389,11 @@ in which you may manage projects.</li>
 <li>Select <strong>Create project</strong>. You become the project's
 Admin and land on its dashboard.</li>
 </ol>
-<p>Every new project starts with default statuses, verification methods
-(Inspection, Test, Analysis, Review), one category and one applicability
-value. Before anyone can create requirements, add at least one
-<strong>project reviewer</strong> (<a
+<p>Every new project starts with the default requirement workflow (<a
+href="#81-requirement-workflow">§8.1</a>), verification statuses,
+verification methods (Inspection, Test, Analysis, Review), one category
+and one applicability value. Before anyone can create requirements, add
+at least one <strong>project reviewer</strong> (<a
 href="#111-project-reviewers-workflow-gates">§11.1</a>). To start from
 an existing project instead, use <strong>Import from JSON
 bundle</strong> on the same page (<a
@@ -540,10 +542,11 @@ separately from the group.</p>
 <h2 id="4-requirements">4. Requirements</h2>
 <p>Requirements are the core artifact. Each requirement can have
 multiple <strong>versions</strong> (history), <strong>comments</strong>,
-attachments and an <strong>approval</strong> state (draft → reviewed →
-approved). Requirements are linked to parent requirements (with a link
-type such as <em>derives from</em>) and to the verifications that verify
-them.</p>
+attachments, a <strong>state</strong> that follows the project's
+workflow (<a href="#81-requirement-workflow">§8.1</a>) and an
+<strong>approval</strong> (draft, reviewed or approved). Requirements
+are linked to parent requirements (with a link type such as <em>derives
+from</em>) and to the verifications that verify them.</p>
 <h3 id="41-requirements-views">4.1 Requirements Views</h3>
 <ul>
 <li><strong>Requirements</strong> in the sidebar, or
@@ -587,12 +590,12 @@ search by text, use <strong>Global Search</strong> in the top bar.</li>
 <strong>Sort</strong> (a column, or <em>Default order</em>, and
 <strong>Ascending</strong> or <strong>Descending</strong>),
 <strong>Columns</strong> (Table only: show or hide Key, Title, Category,
-Parents, Status, Approval, Verification, Modified, Author and Actions),
-<strong>Edit mode</strong> (Table only, see below) and <strong>More
-actions</strong> (⋯) with the downloads: <strong>Download CSV</strong>
-with all matching rows across pages in the current sort order and
-<strong>Download Excel</strong> with the whole project (<a
-href="#92-exporting-requirements-to-excel">§9.2</a>).</li>
+Parents, Status, Approval, Verification, Modified, Author and Actions;
+Approval is hidden by default), <strong>Edit mode</strong> (Table only,
+see below) and <strong>More actions</strong> (⋯) with the downloads:
+<strong>Download CSV</strong> with all matching rows across pages in the
+current sort order and <strong>Download Excel</strong> with the whole
+project (<a href="#92-exporting-requirements-to-excel">§9.2</a>).</li>
 <li>Below the list: <strong>Show rows</strong> (25, 50 or 100 per
 page).</li>
 </ul>
@@ -609,11 +612,25 @@ List.</p>
 no longer available, the view opens the last available page.</p>
 <p>In the <strong>Table</strong> view:</p>
 <ul>
+<li>An icon next to the requirement key marks requirements whose current
+version is not approved yet: one icon for <strong>Draft</strong>,
+another for <strong>Reviewed</strong>. Approved requirements have no
+icon. The legend below the table explains the icons, and hovering over
+one names its state. To see the approval of every requirement as text,
+show <strong>Approval</strong> in the <strong>Columns</strong> menu; the
+icons are then hidden. Saved views keep the columns they were saved
+with. To list only pending work, filter by
+<strong>Approval</strong>.</li>
 <li>Browse, sort, filter and open details with <strong>View</strong> in
 the Actions column. Users with editing permission can select
 <strong>Edit mode</strong> to change the Title, Category or Verification
-methods of Draft requirements. Project reviewers can also change Status
-(<a href="#111-project-reviewers-workflow-gates">§11.1</a>).</li>
+methods of Draft requirements. The <strong>Status</strong> cannot be
+changed here when the project uses a requirement workflow: open the
+requirement and use <strong>Move to…</strong>. In projects without one,
+project reviewers can change it (<a
+href="#111-project-reviewers-workflow-gates">§11.1</a>). A row marked
+<em>Change kind needed · Edit in detail</em> must be edited on its own
+page, because the workflow asks what kind of change it is.</li>
 <li>Changes stay in the table until you select <strong>Save
 changes</strong>, review the old and proposed values, and select
 <strong>Confirm save</strong>. The <strong>Unsaved</strong> marker
@@ -655,10 +672,17 @@ tabs for related information:</p>
 approval badge (Draft / Reviewed / Approved, with who approved and when)
 and the buttons <strong>Compare versions</strong>,
 <strong>Duplicate</strong> and <strong>Edit</strong>.</p></li>
-<li><p><strong>Approval actions</strong> under the header (for
-<strong>project reviewers</strong>, or an administrator when no
-reviewers are configured): <strong>Mark as Reviewed</strong> and
-<strong>Approve Requirement</strong>, each with a confirmation.</p></li>
+<li><p><strong>Move to…</strong> under the header, when the project uses
+a requirement workflow (<a href="#81-requirement-workflow">§8.1</a>):
+lists the moves from the current state, such as <em>Submit</em> or
+<em>Approve</em>. A move you cannot make is shown with the reason, and
+some moves ask you for one.</p></li>
+<li><p>In projects without a workflow, <strong>project
+reviewers</strong> (or an administrator when there are none) see
+<strong>Mark as Reviewed</strong> and then <strong>Approve
+Requirement</strong> instead, each with a confirmation.</p></li>
+<li><p><strong>Compare with last approved</strong>, when an earlier
+version was approved.</p></li>
 <li><p><strong>Statement</strong> and <strong>Rationale</strong>, the
 main content of the page.</p></li>
 <li><p><strong>Details</strong> sidebar: author and reviewer; category,
@@ -691,9 +715,11 @@ given tab. With the keyboard, the arrow keys, <strong>Home</strong> and
 attachments are not versioned.</p></li>
 </ul>
 <p><strong>Editing an approved requirement</strong>:
-<strong>Edit</strong> on an approved requirement first warns that
-editing creates a new <strong>Draft</strong> version; you can cancel or
-continue.</p>
+<strong>Edit</strong> on an approved requirement first warns you that
+saving creates a new version; you can cancel or continue. The approved
+version stays in the history. With a workflow, the new version goes to
+the state the workflow says, for example back to <em>In review</em>; the
+editor tells you which.</p>
 <p><img src="../screenshots/requirement-detail.png"
 alt="Requirement detail page" /></p>
 <h3 id="43-creating-a-requirement">4.3 Creating a Requirement</h3>
@@ -713,8 +739,9 @@ href="#65-hierarchy-graph">§6.5</a>).</li>
 and preview described in <a
 href="#44-editing-a-requirement">§4.4</a>)</li>
 <li><strong>Rationale</strong> (optional)</li>
-<li><strong>Status</strong>: project reviewers choose any status; other
-users create in the project's default initial status</li>
+<li><strong>Status</strong>: the initial state of the project's
+workflow. In projects without one, project reviewers choose any status
+and other users create in the default initial status</li>
 <li><strong>Category</strong> and <strong>Applicability</strong></li>
 <li><strong>Verification methods</strong> (at least one)</li>
 <li><strong>Author</strong> and <strong>Reviewer</strong> (the reviewer
@@ -778,17 +805,22 @@ out.</p>
 <li>Click <strong>Edit</strong>.</li>
 <li>URL:
 <code>/&lt;project-slug&gt;/requirements/&lt;requirement_id&gt;/edit</code>.</li>
-<li>Change title, statement, rationale, category, status (project
-reviewers only), applicability, author and reviewer as needed. Parent
-links are added and removed at once, without Save. Verification methods
-and custom fields are not edited on this page.</li>
+<li>Change title, statement, rationale, category, applicability, author
+and reviewer as needed. Parent links are added and removed at once,
+without Save. Verification methods and custom fields are not edited on
+this page.</li>
 <li>Select <strong>Save requirement</strong> to create a new version; it
 is enabled once something changed. <strong>Revert changes</strong> puts
 back the saved values. <strong>Cancel</strong> returns to the
 requirements list; if you have unsaved changes it asks first and then
 discards them.</li>
 </ol>
-<p>Only project reviewers can change the <strong>Status</strong> (<a
+<p>The <strong>Status</strong> is not changed here when the project uses
+a workflow: use <strong>Move to…</strong> on the requirement page. The
+page says in which state the new version will be, and some edits ask
+whether the change is, for example, <em>Substantive</em> or
+<em>Editorial</em> (<a href="#81-requirement-workflow">§8.1</a>). In
+projects without a workflow, project reviewers can change the status (<a
 href="#111-project-reviewers-workflow-gates">§11.1</a>). <strong>Delete
 requirement</strong> at the bottom left deletes the requirement
 permanently, with its versions, links, comments and attachments, after a
@@ -930,11 +962,10 @@ member of the project does nothing.</li>
 <li>A new comment also notifies the requirement's author and reviewer,
 unless the comment mentions them (then they get only the mention). You
 are never notified of your own comments.</li>
-<li>Comments cannot be edited or deleted.</li>
 <li>When the current version is <strong>Approved</strong>, the form is
-replaced by <em>Comments are locked on this approved version.</em>
-Editing the requirement creates a new draft version, which can be
-discussed again.</li>
+replaced by <em>Comments are locked on this approved version.</em> Once
+an edit creates a version that is not approved, it can be discussed
+again.</li>
 <li>Open <strong>Comment actions</strong> and choose
 <strong>Edit</strong> to update your comment. The comment shows
 <strong>Edited</strong> and the modification time alongside its original
@@ -1755,7 +1786,13 @@ edit: there must be exactly one initial state, a final state cannot have
 moves out, an approved state needs an edit rule, and several edit rules
 from one state need distinct change kinds. Unreachable states and dead
 ends are shown as warnings. <strong>Publish workflow</strong> saves it;
-nothing changes for requirements until you publish.</p>
+nothing changes for requirements until you publish.
+<strong>List</strong> shows the same workflow as text,
+<strong>Tidy</strong> arranges the states, <strong>Reset to
+default</strong> brings back the default workflow, and <strong>Workflow
+on</strong> turns the rules on or off.</p>
+<p><img src="../screenshots/workflow.png"
+alt="Requirement workflow" /></p>
 <p>A state that has requirements cannot be deleted; move them first. The
 states every project starts with cannot be deleted either, but can be
 renamed.</p>
@@ -1831,8 +1868,8 @@ listed requirement version, regardless of which table columns are
 visible. Rationale is stored as <code>justification</code> in the API
 and exports as an empty cell when unset. Markdown is exported as source
 text.</li>
-<li>The requirements CSV prefixes formula-like cells with an apostrophe
-so spreadsheet importers can treat them as text. CSV parsers read the
+<li>Every CSV export prefixes formula-like cells with an apostrophe so
+spreadsheet importers can treat them as text. CSV parsers read the
 apostrophe as part of the cell value. Spreadsheet behavior can vary,
 especially after saving the file again.</li>
 </ul>
@@ -1862,9 +1899,15 @@ under <code>files/&lt;attachment id&gt;/&lt;file name&gt;</code>. The
 statements link to the files the standard ReqIF way (XHTML objects), so
 DOORS, Polarion, Codebeamer and Marreq itself can pick them up.</li>
 <li><strong>From a baseline</strong>: open the baseline and use
-<strong>Export ReqIF</strong> for an immutable ReqIF 1.2 snapshot, or
-<strong>Export ReqIFZ (with files)</strong> to include the files the
-baseline recorded, including ones deleted since.</li>
+<strong>Export ReqIF</strong> for the requirements as the baseline
+recorded them, in ReqIF 1.2, or <strong>Export ReqIFZ (with
+files)</strong> to include the files the baseline recorded, including
+ones deleted since. Comments are not part of a baseline: the Remarks are
+the comments at the time of the export.</li>
+<li><strong>Check the files</strong>: if the server has lost a stored
+file, the archive is made without it and shows no error. Each name in
+the <strong>Attachments</strong> attribute should have its file under
+<code>files/</code>.</li>
 </ul>
 <h3 id="95-exporting-a-project-bundle">9.5 Exporting a project
 bundle</h3>
@@ -1950,9 +1993,11 @@ CSV</h3>
 <strong>Create → Import</strong>, or
 <code>/{project-slug}/settings/import</code>.</li>
 <li>You need <strong>Edit requirements</strong> permission.</li>
-<li>Upload a <strong><code>.xlsx</code></strong>,
-<strong><code>.xls</code></strong> or <strong><code>.csv</code></strong>
-file (first sheet only).</li>
+<li>Upload a <strong><code>.xlsx</code></strong> or
+<strong><code>.csv</code></strong> file (first sheet only) of up to 20
+MiB, 50,000 rows, 256 columns and 1,000,000 cells. Save an old
+<strong><code>.xls</code></strong> file as <code>.xlsx</code>
+first.</li>
 <li>Click <strong>Upload and map columns</strong>.</li>
 <li>Choose <strong>Requirements</strong>,
 <strong>Verifications</strong>, or <strong>Matrix links</strong>, map
@@ -1987,7 +2032,10 @@ requirements</strong> permission.</li>
 <strong><code>.reqifz</code></strong> archive.</li>
 <li>Click <strong>Import ReqIF</strong>. Marreq uses the first project
 status, category, applicability, and verification method, and the
-current user as author and reviewer.</li>
+current user as author and reviewer. A status in the file is used if the
+project has one with that title and you are a project reviewer.
+Otherwise every requirement starts in the draft status, with a warning
+if the file asked for another.</li>
 <li>Review the imported count, created links, and any warnings or
 errors, then open the requirements list.</li>
 </ol>
@@ -2103,6 +2151,15 @@ requirement workflow is enabled (<a
 href="#81-requirement-workflow">§8.1</a>), the workflow decides instead
 which requirement moves need a reviewer: those marked <em>reviewers
 only</em> and those that raise approval.</li>
+<li><strong>Approval rule</strong>: tick <strong>Authors cannot approve
+their own versions</strong> on the same page to require a second person.
+A requirement or use case version can then be approved only by a
+reviewer who is not its author and did not write it, site administrators
+included. Marking a version as reviewed is not limited. The rule is off
+by default, needs <strong>Manage project configuration</strong>, and
+each change is recorded in the project's activity. Turn it on only with
+at least two reviewers, or nobody can approve what the only reviewer
+writes.</li>
 <li><strong>Reviewer fields</strong>: the <strong>Reviewer</strong> of a
 requirement or verification is chosen from this list.</li>
 <li><strong>Audit</strong>: reviews, approvals and status changes record
@@ -2195,9 +2252,9 @@ value, or that the API could not be reached.</p>
 user menu (avatar, top right); other users don't see the entry. The area
 lives outside any project at <code>/admin</code>, with tabs for
 <strong>Users</strong>, <strong>System logs</strong>, <strong>Log
-analytics</strong> and <strong>Backup</strong>, and a <strong>Back to
-project</strong> link. Old <code>/&lt;project-slug&gt;/admin/…</code>
-links redirect here.</p>
+analytics</strong>, <strong>Backup</strong> and <strong>Cache</strong>,
+and a <strong>Back to project</strong> link. Old
+<code>/&lt;project-slug&gt;/admin/…</code> links redirect here.</p>
 <h3 id="131-user-management">13.1 User Management</h3>
 <ul>
 <li><strong>Administration › Users</strong>.</li>
@@ -2206,10 +2263,12 @@ links redirect here.</p>
 <p>The <strong>User directory</strong> lists every account (username,
 name, email, admin flag). Row actions:</p>
 <ul>
-<li><strong>New user</strong> (header): username, full name, email,
-password (entered twice), and optionally <strong>Site
-administrator</strong>. Password-policy problems (too short, too common,
-contains your username or email, …) are shown in the form.</li>
+<li><strong>New user</strong> (header): username (letters, digits,
+<code>_</code> and <code>-</code>, not starting or ending with
+<code>-</code>), full name, email, password (entered twice), and
+optionally <strong>Site administrator</strong>. Password-policy problems
+(too short, too common, contains your username or email, …) are shown in
+the form.</li>
 <li><strong>Edit</strong>: change username, name, email, and the
 <strong>Site administrator</strong> flag. You cannot remove your own
 administrator rights, and at least one administrator must remain.</li>
@@ -2298,6 +2357,23 @@ that action or user for the same period.</li>
 </ul>
 <p>Days are calendar days in <strong>UTC</strong>. Available to
 administrators only.</p>
+<h3 id="135-cache">13.5 Cache</h3>
+<ul>
+<li><strong>Administration › Cache</strong>.</li>
+<li>URL: <code>/admin/cache</code>.</li>
+</ul>
+<p>Marreq keeps recently read data in memory. This page shows how many
+entries the cache holds, its size, how often it is used (<strong>Hit
+rate</strong>) and recommendations. You rarely need it; the usual reason
+is that someone changed data directly in the database.</p>
+<ul>
+<li><strong>Clean up expired</strong> removes only entries that are out
+of date.</li>
+<li><strong>Clear all</strong> empties the cache, after a confirmation.
+Pages are slower until it fills again; no project data is lost.</li>
+<li><strong>Reset counters</strong> sets the hit and miss counters to
+zero, after a confirmation.</li>
+</ul>
 <hr />
 <h2 id="14-use-cases">14. Use Cases</h2>
 <p>A use case describes how an actor and the system interact to reach a
@@ -2333,6 +2409,8 @@ steps move, the numbers and the branch labels change with them, and the
 branches stay attached to their step.</p>
 <p>Click a branch's label or title to select it: its origin step is
 highlighted and <strong>Jump to origin</strong> scrolls to it.</p>
+<p><img src="../screenshots/use-case.png"
+alt="Use case as a document" /></p>
 <p><strong>Flow</strong> shows the same use case as a diagram: the main
 scenario from <strong>Start</strong> (with the preconditions) down to
 <strong>End</strong> (with the postconditions), and the alternatives and
@@ -2352,6 +2430,8 @@ selecting a step of a collapsed branch, for example from the document,
 expands that branch. The side panel shows the actors, who published the
 version and its change note, and the <strong>Versions</strong> list;
 click an older version to read it.</p>
+<p><img src="../screenshots/use-case-flow.png"
+alt="Use case as a flow diagram" /></p>
 <h3 id="143-editing">14.3 Editing</h3>
 <p>Click <strong>Edit</strong> (or <strong>Continue editing</strong>
 when a draft exists). Changes go to a <strong>draft</strong> shared by
@@ -2389,6 +2469,10 @@ step</strong>, or <strong>delete it too</strong>.</p>
 <p>If someone else changed the draft since you opened it, Marreq does
 not overwrite their work: a message asks you to <strong>Reload the
 draft</strong> and make your change again.</p>
+<p><strong>View draft</strong> shows the saved draft read-only, and
+<strong>View published</strong> goes back to the current version. A use
+case that was never published opens on its draft. Comments cannot be
+added or edited while you view a draft.</p>
 <p><strong>Done</strong> leaves the editor; the draft stays.
 <strong>Discard draft</strong> throws it away and keeps the published
 version.</p>
@@ -2402,8 +2486,11 @@ to be published.</p>
 Project reviewers (<a
 href="#111-project-reviewers-workflow-gates">§11.1</a>) move it to
 <strong>Reviewed</strong> with <strong>Mark as reviewed</strong>, then
-to <strong>Approved</strong> with <strong>Approve</strong>, as for
-requirements.</p>
+to <strong>Approved</strong> with <strong>Approve</strong>. The
+requirement workflow does not apply to use cases. If the project keeps
+authors from approving their own versions, whoever published the version
+cannot approve it (<a
+href="#111-project-reviewers-workflow-gates">§11.1</a>).</p>
 <p>Archived projects are read-only: use cases can be read but not
 edited, published or approved. Editing needs the same permission as
 editing requirements.</p>

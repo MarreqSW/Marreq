@@ -48,7 +48,11 @@ hashes in the operator review.
 
 Use `MARREQ_ALLOW_DEMO_CREDENTIALS=true` only for a disposable local runtime.
 Production Compose sets it to false, and production `apply` always checks the
-credential regardless of the runtime setting.
+credential regardless of the runtime setting. That check runs **after** the
+migrations are committed. On a public demo that keeps the published password on
+purpose, `apply` therefore migrates and still exits with an error: run
+`marreq-migrations check` to confirm the schema, and set
+`MARREQ_ALLOW_DEMO_CREDENTIALS=true` on the backend, or it does not start.
 
 Only supported runner commands serialize; direct Diesel/psql writes can bypass
 advisory locks. Restrict the migration owner credential to operators/jobs; ordinary

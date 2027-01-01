@@ -1,15 +1,21 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<html xmlns="http://www.w3.org/1999/xhtml">
 <head>
   <meta charset="utf-8" />
-  <meta name="generator" content="pandoc" />
+  <meta name="generator" content="pandoc 3.11" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <title>Migrating from DOORS to Marreq</title>
   <style>
-    code{white-space: pre-wrap;}
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
     span.smallcaps{font-variant: small-caps;}
-    div.columns{display: flex; gap: min(4vw, 1.5em);}
-    div.column{flex: auto; overflow-x: auto;}
+    div.columns{display: flex; gap: 1.5em;}
+    div.column{flex: auto;}
+    @media screen {
+    div.columns{gap: min(4vw, 1.5em);}
+    div.column{overflow-x: auto;}
+    }
     div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
     /* The extra [class] is a hack that increases specificity enough to
        override a similar rule in reveal.js */
@@ -20,7 +26,6 @@
       margin: 0 0.8em 0.2em -1.6em;
       vertical-align: middle;
     }
-    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
   </style>
   <link rel="stylesheet" href="../styles.css" />
 </head>
@@ -160,8 +165,9 @@ Requirements</a>.</td>
 <tr>
 <td><strong>Review / approval</strong></td>
 <td>DOORS: change requests, reviews; DNG: lifecycle states.</td>
-<td>Marreq: Draft → Reviewed → Approved, with “Mark as Reviewed” and
-“Approve Requirement” (and comments). See <a
+<td>Marreq: a configurable workflow per project, by default Draft → In
+review → Approved → Verified, with <strong>Move to…</strong> on the
+requirement page (and comments). See <a
 href="workflow.html#4-review-and-approve-requirements">Workflow §4
 Review and approve</a>.</td>
 </tr>
@@ -169,9 +175,9 @@ Review and approve</a>.</td>
 <td><strong>Linking / traceability</strong></td>
 <td>Create links between objects (or to test artifacts in DNG).</td>
 <td>Link each verification (test) to the requirements it verifies on the
-verification's edit page; the requirement page lists them under
-“Downstream (verifications)”, and <strong>Traceability › Matrix</strong>
-and Reports show coverage. See <a
+verification's edit page; the requirement page lists them in its
+“Verification” tab, and <strong>Traceability › Matrix</strong> and
+Reports show coverage. See <a
 href="user-manual.html#5-test-management-verifications">User Manual §5
 Test Management</a> and <a href="user-manual.html#6-traceability">§6
 Traceability</a>.</td>
@@ -206,14 +212,15 @@ object attributes. In Marreq you work in a project: each requirement has
 title, statement, rationale, category, applicability, status,
 verification methods, and optional parent. Version history is automatic
 on edit.</p>
-<p><strong>Review and approval:</strong> Marreq uses an explicit
-three-state workflow (Draft → Reviewed → Approved) with comments.
-Project owners/managers perform the transitions; the manual describes
-the actions and confirmation dialogs.</p>
+<p><strong>Review and approval:</strong> each Marreq project has its own
+workflow of states and allowed moves, which you can adapt to your DOORS
+lifecycle (see <a href="user-manual.html#81-requirement-workflow">User
+Manual §8.1</a>). <strong>Project reviewers</strong> approve, and a
+project can keep authors from approving their own versions.</p>
 <p><strong>Traceability:</strong> Marreq links requirements to
 verifications (tests); the requirement detail page lists them with their
-status under “Downstream (verifications)”, and the Traceability › Matrix
-tab shows the whole grid. Coverage (requirements without tests, tests
+status in its “Verification” tab, and the Traceability › Matrix tab
+shows the whole grid. Coverage (requirements without tests, tests
 without requirements) appears in Reports. This is the main place to
 re-create traceability after migration if it was not carried over in
 ReqIF.</p>

@@ -123,7 +123,7 @@ Having these in place before bulk-adding requirements keeps data consistent and 
 
 All of these are on **Reports & exports**:
 
-- **Requirements (.xlsx)** (with a Comments sheet) and **Verifications (.xlsx)**; the list pages also export their visible rows as CSV.
+- **Requirements (.xlsx)** (with a Comments sheet) and **Verifications (.xlsx)**; the list pages also export CSV: every requirement that matches the filters, or the verifications shown.
 - **Matrix (.xlsx)** (coverage grid) and **Matrix links (.xlsx)** (for re-import); the Matrix tab has its own **Export Excel**.
 - **ReqIF**: **Requirements (.reqif)** for the current state, or **Requirements with files (.reqifz)** to include the attachments. From a baseline, use **Export ReqIF** / **Export ReqIFZ** on its page.
 - **Report documents**: the **Verification Control Document (VCD)** and the **traceability & coverage report**, as PDF or ODT, from a default or saved template (**Customize…** opens the report builder). **Report PDF** is the coverage report with default settings, and **Requirements PDF** lists the requirements.

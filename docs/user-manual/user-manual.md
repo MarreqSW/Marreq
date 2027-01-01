@@ -153,7 +153,7 @@ Project URLs use the project slug only (`/<project-slug>/dashboard`). Owner user
 3. Enter the **Project name** and an optional **Description**.
 4. Select **Create project**. You become the project's Admin and land on its dashboard.
 
-Every new project starts with default statuses, verification methods (Inspection, Test, Analysis, Review), one category and one applicability value. Before anyone can create requirements, add at least one **project reviewer** ([§11.1](#111-project-reviewers-workflow-gates)). To start from an existing project instead, use **Import from JSON bundle** on the same page ([§10.3](#103-importing-a-project-bundle)).
+Every new project starts with the default requirement workflow ([§8.1](#81-requirement-workflow)), verification statuses, verification methods (Inspection, Test, Analysis, Review), one category and one applicability value. Before anyone can create requirements, add at least one **project reviewer** ([§11.1](#111-project-reviewers-workflow-gates)). To start from an existing project instead, use **Import from JSON bundle** on the same page ([§10.3](#103-importing-a-project-bundle)).
 
 ### 3.3 Editing a Project
 
@@ -227,7 +227,7 @@ Owners manage members on the group's **Members** page (add a user with a role, c
 
 ## 4. Requirements
 
-Requirements are the core artifact. Each requirement can have multiple **versions** (history), **comments**, attachments and an **approval** state (draft → reviewed → approved). Requirements are linked to parent requirements (with a link type such as *derives from*) and to the verifications that verify them.
+Requirements are the core artifact. Each requirement can have multiple **versions** (history), **comments**, attachments, a **state** that follows the project's workflow ([§8.1](#81-requirement-workflow)) and an **approval** (draft, reviewed or approved). Requirements are linked to parent requirements (with a link type such as *derives from*) and to the verifications that verify them.
 
 ### 4.1 Requirements Views
 
@@ -253,7 +253,7 @@ Table and List keep the selected page in the URL (for example, `?page=3`), so yo
 In the **Table** view:
 
 - An icon next to the requirement key marks requirements whose current version is not approved yet: one icon for **Draft**, another for **Reviewed**. Approved requirements have no icon. The legend below the table explains the icons, and hovering over one names its state. To see the approval of every requirement as text, show **Approval** in the **Columns** menu; the icons are then hidden. Saved views keep the columns they were saved with. To list only pending work, filter by **Approval**.
-- Browse, sort, filter and open details with **View** in the Actions column. Users with editing permission can select **Edit mode** to change the Title, Category or Verification methods of Draft requirements. Project reviewers can also change Status ([§11.1](#111-project-reviewers-workflow-gates)).
+- Browse, sort, filter and open details with **View** in the Actions column. Users with editing permission can select **Edit mode** to change the Title, Category or Verification methods of Draft requirements. The **Status** cannot be changed here when the project uses a requirement workflow: open the requirement and use **Move to…**. In projects without one, project reviewers can change it ([§11.1](#111-project-reviewers-workflow-gates)). A row marked *Change kind needed · Edit in detail* must be edited on its own page, because the workflow asks what kind of change it is.
 - Changes stay in the table until you select **Save changes**, review the old and proposed values, and select **Confirm save**. The **Unsaved** marker identifies changed rows and fields. Filters, sorting, pagination, saved views and column changes keep pending edits available. **Discard changes** restores the persisted values. Leaving the page prompts you when you have unsaved edits.
 - Each successful save creates a new Draft version. If some requirements fail to save, the table identifies the failures and keeps those edits for retry or discard. When a version or approval state has changed, open the current requirement to compare it before discarding and editing again.
 - Open Reviewed or Approved requirements in the detail editor to create a new Draft version. The earlier version and its approval remain in history.
@@ -273,7 +273,9 @@ In the **List** view, select a card's title to open the requirement; its menu ha
 The page has a header, the requirement text, a details sidebar and tabs for related information:
 
 - **Header**: title, reference code, version, status, approval badge (Draft / Reviewed / Approved, with who approved and when) and the buttons **Compare versions**, **Duplicate** and **Edit**.
-- **Approval actions** under the header (for **project reviewers**, or an administrator when no reviewers are configured): **Mark as Reviewed** and **Approve Requirement**, each with a confirmation.
+- **Move to…** under the header, when the project uses a requirement workflow ([§8.1](#81-requirement-workflow)): lists the moves from the current state, such as *Submit* or *Approve*. A move you cannot make is shown with the reason, and some moves ask you for one.
+- In projects without a workflow, **project reviewers** (or an administrator when there are none) see **Mark as Reviewed** and then **Approve Requirement** instead, each with a confirmation.
+- **Compare with last approved**, when an earlier version was approved.
 - **Statement** and **Rationale**, the main content of the page.
 - **Details** sidebar: author and reviewer; category, applicability and verification methods; the project's **custom fields** (such as *Priority*); and the created and modified dates. On a narrow screen it appears below the rationale.
 - Tabs below the rationale:
@@ -285,7 +287,7 @@ The page has a header, the requirement text, a details sidebar and tabs for rela
 
   Each tab shows a count where it applies. The open tab is kept in the address (`?tab=history`, for example), so a link can open a given tab. With the keyboard, the arrow keys, **Home** and **End** move between tabs. A historical snapshot shows only **Discussion**, **Traceability** and **History**, because close-out, linked verifications and attachments are not versioned.
 
-**Editing an approved requirement**: **Edit** on an approved requirement first warns that editing creates a new **Draft** version; you can cancel or continue.
+**Editing an approved requirement**: **Edit** on an approved requirement first warns you that saving creates a new version; you can cancel or continue. The approved version stays in the history. With a workflow, the new version goes to the state the workflow says, for example back to *In review*; the editor tells you which.
 
 ![Requirement detail page](screenshots/requirement-detail.png)
 
@@ -297,7 +299,7 @@ The page has a header, the requirement text, a details sidebar and tabs for rela
    - **Reference code** (required, e.g. `REQ-0001`) and **Title** (required)
    - **Statement** (required; labelled **Description** on the form, with the formatting toolbar and preview described in [§4.4](#44-editing-a-requirement))
    - **Rationale** (optional)
-   - **Status**: project reviewers choose any status; other users create in the project's default initial status
+   - **Status**: the initial state of the project's workflow. In projects without one, project reviewers choose any status and other users create in the default initial status
    - **Category** and **Applicability**
    - **Verification methods** (at least one)
    - **Author** and **Reviewer** (the reviewer list offers the project reviewers)
@@ -327,10 +329,10 @@ Combine them, e.g. `?from=12&parent=3`. An id that is not a requirement of this 
 1. Open the requirement detail page.
 2. Click **Edit**.
 3. URL: `/<project-slug>/requirements/<requirement_id>/edit`.
-4. Change title, statement, rationale, category, status (project reviewers only), applicability, author and reviewer as needed. Parent links are added and removed at once, without Save. Verification methods and custom fields are not edited on this page.
+4. Change title, statement, rationale, category, applicability, author and reviewer as needed. Parent links are added and removed at once, without Save. Verification methods and custom fields are not edited on this page.
 5. Select **Save requirement** to create a new version; it is enabled once something changed. **Revert changes** puts back the saved values. **Cancel** returns to the requirements list; if you have unsaved changes it asks first and then discards them.
 
-Only project reviewers can change the **Status** ([§11.1](#111-project-reviewers-workflow-gates)). **Delete requirement** at the bottom left deletes the requirement permanently, with its versions, links, comments and attachments, after a confirmation.
+The **Status** is not changed here when the project uses a workflow: use **Move to…** on the requirement page. The page says in which state the new version will be, and some edits ask whether the change is, for example, *Substantive* or *Editorial* ([§8.1](#81-requirement-workflow)). In projects without a workflow, project reviewers can change the status ([§11.1](#111-project-reviewers-workflow-gates)). **Delete requirement** at the bottom left deletes the requirement permanently, with its versions, links, comments and attachments, after a confirmation.
 
 #### Unsaved changes and drafts
 
@@ -375,8 +377,7 @@ Formatting is shown on the requirement page, and version snapshots and review ca
 - The **Discussion** tab of the requirement page lists the comments and has the form to add one. Each comment is attached to the version that was current when it was written.
 - To **mention** a project member, type `@` and choose them from the list (arrow keys and **Enter** or **Tab**, or click; **Esc** closes it), or type their username, for example `@alice`. Mentions of project members are highlighted. Each member you mention is notified (*… mentioned you on REQ-…*) and sees it under **Needs your attention** on the start screen ([§2.2](#22-start-screen)). Mentioning someone who is not a member of the project does nothing.
 - A new comment also notifies the requirement's author and reviewer, unless the comment mentions them (then they get only the mention). You are never notified of your own comments.
-- Comments cannot be edited or deleted.
-- When the current version is **Approved**, the form is replaced by *Comments are locked on this approved version.* Editing the requirement creates a new draft version, which can be discussed again.
+- When the current version is **Approved**, the form is replaced by *Comments are locked on this approved version.* Once an edit creates a version that is not approved, it can be discussed again.
 - Open **Comment actions** and choose **Edit** to update your comment. The comment shows **Edited** and the modification time alongside its original author and creation time.
 - Choose **Delete** and confirm to remove your comment from the discussion and future exports. Project administrators and site administrators can also delete other users' comments where the discussion is writable. Archived projects and locked approved versions block both actions.
 - If someone changes a comment while you are working, choose **Load latest comment**. Review the current text before saving again. Your draft stays in the editor.
@@ -705,7 +706,9 @@ Moves: *Submit* (Draft → In review), *Approve*, *Request changes* and *Reject*
 
 **Approval follows the state.** Each state can set the approval a requirement takes when it enters it; *(kept)* leaves the current approval. Moves that raise approval (for example to *Approved*) are reserved to project reviewers, and the approver and date are recorded on the new version. Every move or edit creates a new version, so the history, baselines and suspect links work as before.
 
-**Designing the workflow.** The canvas shows states as tiles, moves as solid arrows and edit rules as dashed arrows. Select a state to edit its properties (title, tag, colour, approval on entry, initial, final, *entry requires a closed close-out*), the moves out of it and its edit rules. Add states and transitions from the toolbar; drag states to arrange them. Marreq checks the workflow as you edit: there must be exactly one initial state, a final state cannot have moves out, an approved state needs an edit rule, and several edit rules from one state need distinct change kinds. Unreachable states and dead ends are shown as warnings. **Publish workflow** saves it; nothing changes for requirements until you publish.
+**Designing the workflow.** The canvas shows states as tiles, moves as solid arrows and edit rules as dashed arrows. Select a state to edit its properties (title, tag, colour, approval on entry, initial, final, *entry requires a closed close-out*), the moves out of it and its edit rules. Add states and transitions from the toolbar; drag states to arrange them. Marreq checks the workflow as you edit: there must be exactly one initial state, a final state cannot have moves out, an approved state needs an edit rule, and several edit rules from one state need distinct change kinds. Unreachable states and dead ends are shown as warnings. **Publish workflow** saves it; nothing changes for requirements until you publish. **List** shows the same workflow as text, **Tidy** arranges the states, **Reset to default** brings back the default workflow, and **Workflow on** turns the rules on or off.
+
+![Requirement workflow](screenshots/workflow.png)
 
 A state that has requirements cannot be deleted; move them first. The states every project starts with cannot be deleted either, but can be renamed.
 
@@ -742,7 +745,7 @@ You see:
 - **Reports & exports → Requirements (.xlsx)**, or **More actions → Download Excel** on the Requirements list.
 - The workbook (`.xlsx`) contains every requirement in the project with all configured fields, and a **Comments** sheet when there are comments.
 - **More actions → Download CSV** exports all requirements that match the active filters and Global Search, across all pages in the current sort order. It includes the full **Description** and **Rationale** from the listed requirement version, regardless of which table columns are visible. Rationale is stored as `justification` in the API and exports as an empty cell when unset. Markdown is exported as source text.
-- The requirements CSV prefixes formula-like cells with an apostrophe so spreadsheet importers can treat them as text. CSV parsers read the apostrophe as part of the cell value. Spreadsheet behavior can vary, especially after saving the file again.
+- Every CSV export prefixes formula-like cells with an apostrophe so spreadsheet importers can treat them as text. CSV parsers read the apostrophe as part of the cell value. Spreadsheet behavior can vary, especially after saving the file again.
 
 ### 9.3 Exporting Verifications to Excel
 
@@ -755,7 +758,8 @@ You see:
 - **Current project**: open **Reports** and download **Requirements (.reqif)** for the live requirement set (comments are included as Remarks when present).
 - Attachment file names are listed in an **Attachments** attribute; the files themselves are not included in a `.reqif` file.
 - **With the files**: download **Requirements with files (.reqifz)** instead. A ReqIFZ archive is a ZIP file holding the `.reqif` document and each requirement's attachments under `files/<attachment id>/<file name>`. The statements link to the files the standard ReqIF way (XHTML objects), so DOORS, Polarion, Codebeamer and Marreq itself can pick them up.
-- **From a baseline**: open the baseline and use **Export ReqIF** for an immutable ReqIF 1.2 snapshot, or **Export ReqIFZ (with files)** to include the files the baseline recorded, including ones deleted since.
+- **From a baseline**: open the baseline and use **Export ReqIF** for the requirements as the baseline recorded them, in ReqIF 1.2, or **Export ReqIFZ (with files)** to include the files the baseline recorded, including ones deleted since. Comments are not part of a baseline: the Remarks are the comments at the time of the export.
+- **Check the files**: if the server has lost a stored file, the archive is made without it and shows no error. Each name in the **Attachments** attribute should have its file under `files/`.
 
 ### 9.5 Exporting a project bundle
 
@@ -908,7 +912,7 @@ The page shows:
 
 ## 13. Administration
 
-Available only to **instance administrators** (`is_admin`). Open **Administration** from the user menu (avatar, top right); other users don't see the entry. The area lives outside any project at `/admin`, with tabs for **Users**, **System logs**, **Log analytics** and **Backup**, and a **Back to project** link. Old `/<project-slug>/admin/…` links redirect here.
+Available only to **instance administrators** (`is_admin`). Open **Administration** from the user menu (avatar, top right); other users don't see the entry. The area lives outside any project at `/admin`, with tabs for **Users**, **System logs**, **Log analytics**, **Backup** and **Cache**, and a **Back to project** link. Old `/<project-slug>/admin/…` links redirect here.
 
 ### 13.1 User Management
 
@@ -917,7 +921,7 @@ Available only to **instance administrators** (`is_admin`). Open **Administratio
 
 The **User directory** lists every account (username, name, email, admin flag). Row actions:
 
-- **New user** (header): username, full name, email, password (entered twice), and optionally **Site administrator**. Password-policy problems (too short, too common, contains your username or email, …) are shown in the form.
+- **New user** (header): username (letters, digits, `_` and `-`, not starting or ending with `-`), full name, email, password (entered twice), and optionally **Site administrator**. Password-policy problems (too short, too common, contains your username or email, …) are shown in the form.
 - **Edit**: change username, name, email, and the **Site administrator** flag. You cannot remove your own administrator rights, and at least one administrator must remain.
 - **Set password**: choose a new password for the user without knowing the old one. The user is signed out of their other sessions.
 - **Delete**: asks for confirmation. You cannot delete your own account. A user who still owns or authored records (groups, baselines, saved views, requirements, …) cannot be deleted until those are reassigned.
@@ -967,6 +971,17 @@ A summary of instance-wide activity from the audit log, for the last **7**, **30
 
 Days are calendar days in **UTC**. Available to administrators only.
 
+### 13.5 Cache
+
+- **Administration › Cache**.
+- URL: `/admin/cache`.
+
+Marreq keeps recently read data in memory. This page shows how many entries the cache holds, its size, how often it is used (**Hit rate**) and recommendations. You rarely need it; the usual reason is that someone changed data directly in the database.
+
+- **Clean up expired** removes only entries that are out of date.
+- **Clear all** empties the cache, after a confirmation. Pages are slower until it fills again; no project data is lost.
+- **Reset counters** sets the hit and miss counters to zero, after a confirmation.
+
 ---
 
 ## 14. Use Cases
@@ -987,7 +1002,11 @@ Numbers are never typed: they follow the order of the steps. When steps move, th
 
 Click a branch's label or title to select it: its origin step is highlighted and **Jump to origin** scrolls to it.
 
+![Use case as a document](screenshots/use-case.png)
+
 **Flow** shows the same use case as a diagram: the main scenario from **Start** (with the preconditions) down to **End** (with the postconditions), and the alternatives and exceptions beside it, each starting from its step and either returning (dashed arrow, *continues at N*) or ending the use case. It is drawn from the document, so it is always up to date. Zoom with the buttons or the mouse wheel; click a step or branch to select it, and **Show in document** to go back to it in the text. A branch selected in one view stays selected in the other. To follow the main scenario, collapse a branch with the arrow button on its title: its steps (and its ending) are hidden, and the card keeps the label, the step it starts from, where it continues and how many steps it has. Use the button again to expand it, or **Expand all** and **Collapse all** at the top right. Collapsed branches are remembered for each use case until the browser tab is closed, and selecting a step of a collapsed branch, for example from the document, expands that branch. The side panel shows the actors, who published the version and its change note, and the **Versions** list; click an older version to read it.
+
+![Use case as a flow diagram](screenshots/use-case-flow.png)
 
 ### 14.3 Editing
 
@@ -1004,13 +1023,15 @@ Deleting a step that a branch starts from or returns to asks what should happen 
 
 If someone else changed the draft since you opened it, Marreq does not overwrite their work: a message asks you to **Reload the draft** and make your change again.
 
+**View draft** shows the saved draft read-only, and **View published** goes back to the current version. A use case that was never published opens on its draft. Comments cannot be added or edited while you view a draft.
+
 **Done** leaves the editor; the draft stays. **Discard draft** throws it away and keeps the published version.
 
 ### 14.4 Publishing and Approval
 
 **Publish version** turns the draft into the next numbered version (v1, v2, …), with an optional change note for reviewers. Published versions never change; the next edit starts a new draft from the current version. A use case needs at least one main step to be published.
 
-A new version starts in the **Draft** approval state. Project reviewers ([§11.1](#111-project-reviewers-workflow-gates)) move it to **Reviewed** with **Mark as reviewed**, then to **Approved** with **Approve**, as for requirements.
+A new version starts in the **Draft** approval state. Project reviewers ([§11.1](#111-project-reviewers-workflow-gates)) move it to **Reviewed** with **Mark as reviewed**, then to **Approved** with **Approve**. The requirement workflow does not apply to use cases. If the project keeps authors from approving their own versions, whoever published the version cannot approve it ([§11.1](#111-project-reviewers-workflow-gates)).
 
 Archived projects are read-only: use cases can be read but not edited, published or approved. Editing needs the same permission as editing requirements.
 

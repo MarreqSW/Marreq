@@ -14,7 +14,7 @@
  *   MARREQ_PROJECT_BASE_PATH   project to show (default /space-project)
  *   MARREQ_CHROME              Chrome/Chromium executable, if Playwright's own browser is not installed
  *
- * Use a throwaway database: the script only reads, but it signs in.
+ * Run `prepare_screenshots.mjs` first, on a throwaway database. This script only reads, but it signs in.
  */
 
 import { chromium } from 'playwright';
@@ -67,7 +67,9 @@ async function main() {
     await open(`${PROJECT}/dashboard`, 'Project overview');
     await shot('dashboard');
 
-    await open(`${PROJECT}/requirements`, /Requirements found/);
+    await open(`${PROJECT}/requirements`);
+    await page.getByRole('button', { name: 'Edit mode', exact: true }).waitFor();
+    await page.locator('tbody tr').first().waitFor();
     await shot('requirements-list');
 
     await page.getByRole('button', { name: 'Edit mode', exact: true }).click();
@@ -130,6 +132,18 @@ async function main() {
 
     await open(`${PROJECT}/settings/members`, 'Save reviewer list');
     await shot('settings-members');
+
+    await open(`${PROJECT}/settings/catalog/workflow`);
+    await page.locator('.react-flow__node').first().waitFor({ timeout: 15000 });
+    await shot('workflow');
+
+    await open(`${PROJECT}/use-cases`);
+    await page.getByText('Enter safe mode').first().click();
+    await page.getByText('Related artifacts').first().waitFor();
+    await shot('use-case');
+    await page.getByRole('tab', { name: /Flow/ }).click();
+    await page.locator('.react-flow__node').first().waitFor({ timeout: 15000 });
+    await shot('use-case-flow');
   } catch (err) {
     console.error('Capture failed:', err.message);
     process.exitCode = 1;

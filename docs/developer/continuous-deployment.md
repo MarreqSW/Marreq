@@ -282,6 +282,25 @@ automatic coherent recovery (quiesce → `marreq-backup` → isolated restore
 rehearsal → migrate) is an operator procedure. Follow
 [database migrations](database-migrations.md), then re-run deploy.
 
+For a release with migrations, the `deploy / ssh` job of the release run fails
+at this point. That is expected: the images and the GitHub Release are already
+published, and the previous version keeps running. The sequence is:
+
+1. Pull the published images while the previous version still runs.
+2. Hold the operations lock, stop `mcp-server` and `marreq-server`, and make the
+   recovery bundle.
+3. Restore the bundle in an isolated database, run `verify-restored`, and try the
+   migrations on that copy.
+4. Run `marreq-migrations apply` on production, then `marreq-migrations check`.
+5. Release the lock and run **Deploy Marreq production** with the same tag. The
+   stopped services do not prevent it.
+
+If a step before `apply` fails, start the previous containers again. After
+`apply` they refuse to start, because the schema is newer than they know.
+
+Keep `main` at the release commit until the release is published: the product
+tag must point at its tip.
+
 Never use `dev-init` in production. Never auto-restore PostgreSQL or run
 `down.sql`.
 
@@ -399,6 +418,7 @@ Never run against production:
 | Deploy blocked by lock | Backup still running; wait or inspect `.marreq-operations.lock` |
 | Stale deploy rejected | Requested tag older than `releases/current/installed-state.json` |
 | Cluster identity mismatch | Wrong volume mounted; stop and investigate before any write |
+| `deploy / ssh` fails right after a release with migrations | Expected; see [Migrations](#migrations) |
 | Pending migrations | Perform operator recovery gate, then redeploy |
 | Provenance unverified | Runtime checks may still pass; inspect RepoDigests vs digests |
 | SSH denied | Forced-command key vs admin key; known_hosts mismatch |

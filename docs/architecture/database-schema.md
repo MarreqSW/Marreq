@@ -1,6 +1,6 @@
 # Database Schema (ER Diagram)
 
-This is the current database entity-relationship diagram in Mermaid format.
+This Mermaid diagram shows the core tables: projects, requirements, verifications, traceability and baselines. It leaves out accounts, use cases, attachments, comments, notifications and reports; [Database models](database-models.md) describes every table.
 
 Source file: `docs/architecture/diagrams/database-schema.mmd`.
 

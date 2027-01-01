@@ -124,11 +124,11 @@ behavioral guidance and is not an authorization mechanism. No client-specific
 manifest is committed: the integration uses standard remote MCP and OAuth
 discovery rather than a fabricated or vendor-locked packaging format.
 
-The MCP server implements a **subset** of the HTTP API on purpose (smaller attack surface). A full route-by-route matrix is in [API parity (MCP vs REST)](#api-parity-mcp-vs-rest) below.
+The MCP server implements a **subset** of the HTTP API on purpose (smaller attack surface). A full route-by-route matrix is in [API parity (MCP vs REST)](#6-api-parity-mcp-vs-rest) below.
 
 ## Prerequisites
 
-1. **Marreq** running with the API available (e.g. `cargo run --bin marreq`).
+1. **Marreq** running with the API available (e.g. `cargo run -p marreq-server`).
 2. **API token** for a Marreq user, with optional project scope (see below).
 3. **Node.js** 18+ to run the MCP server.
 

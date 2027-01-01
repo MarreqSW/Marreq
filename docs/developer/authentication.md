@@ -231,7 +231,9 @@ limit comes first (issue #285):
   The idle limit is therefore exact to within that interval.
 - **Cleanup.** Every server deletes sessions past any limit once an hour.
 - **Revocation** is unchanged: sign-out deletes the session; changing your
-  password, or an administrator setting it, deletes all of that user's sessions.
+  password, resetting it by email (Cloud), or an administrator setting it,
+  deletes all of that user's sessions. A reset also invalidates the user's other
+  reset links.
 
 The cookie itself has no `Max-Age`: it is a browser-session cookie, and the
 server-side limits above decide.

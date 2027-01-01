@@ -74,7 +74,8 @@ fn change_user_password_impl<R: Repository>(
             let new_hash =
                 hash_password(new_password).map_err(|e| AuthError::Verify(e.to_string()))?;
 
-            repo.update_user_password(uid, &new_hash)?;
+            // Every device, this one included, has to sign in again.
+            repo.change_password_and_end_sessions(uid, &new_hash)?;
             Ok(())
         }
         Ok(false) => Err(AuthError::InvalidCredentials),
@@ -89,14 +90,10 @@ pub fn change_user_password<R: Repository>(
     new_password: &str,
     cookies: &CookieJar<'_>,
 ) -> Result<(), AuthError> {
-    // Resolve session via DB lookup, then revoke other sessions on success
-    // so the user is forced to log in again on every other device.
     let user_id = crate::auth::session::read_session_user_id(cookies, &*repo)
         .ok_or(AuthError::NotLoggedIn)?;
 
-    change_user_password_impl(repo, user_id, current_password, new_password)?;
-    let _ = repo.delete_user_sessions(user_id);
-    Ok(())
+    change_user_password_impl(repo, user_id, current_password, new_password)
 }
 
 /// Set a user's password as admin (no current password required).

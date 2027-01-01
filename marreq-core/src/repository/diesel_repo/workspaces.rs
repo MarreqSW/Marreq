@@ -89,6 +89,51 @@ impl EmailTokensRepository for DieselRepo {
             .execute(conn.as_mut())?;
         Ok(())
     }
+
+    fn reset_password_with_token(&mut self, id: i32, new_hash: &str) -> Result<(), RepoError> {
+        use schema::email_tokens::dsl;
+        let mut conn = self.get_conn()?;
+        let now = chrono::Utc::now().naive_utc();
+        conn.as_mut().transaction::<_, RepoError, _>(|conn| {
+            // The condition on `used_at` lets only one of two parallel resets through.
+            let user_id: i32 = diesel::update(
+                dsl::email_tokens
+                    .filter(dsl::id.eq(id))
+                    .filter(dsl::purpose.eq(EmailToken::PURPOSE_RESET_PASSWORD))
+                    .filter(dsl::used_at.is_null()),
+            )
+            .set(dsl::used_at.eq(now))
+            .returning(dsl::user_id)
+            .get_result(conn)
+            .optional()?
+            .ok_or(RepoError::NotFound)?;
+            diesel::update(
+                dsl::email_tokens
+                    .filter(dsl::user_id.eq(user_id))
+                    .filter(dsl::purpose.eq(EmailToken::PURPOSE_RESET_PASSWORD))
+                    .filter(dsl::used_at.is_null()),
+            )
+            .set(dsl::used_at.eq(now))
+            .execute(conn)?;
+            set_password_and_delete_sessions(conn, user_id, new_hash)
+        })
+    }
+}
+
+fn set_password_and_delete_sessions(
+    conn: &mut PgConnection,
+    user_id: i32,
+    new_hash: &str,
+) -> Result<(), RepoError> {
+    use schema::{sessions::dsl as session, users::dsl as user};
+    let updated = diesel::update(user::users.filter(user::id.eq(user_id)))
+        .set(user::password_hash.eq(new_hash))
+        .execute(conn)?;
+    if updated == 0 {
+        return Err(RepoError::NotFound);
+    }
+    diesel::delete(session::sessions.filter(session::user_id.eq(user_id))).execute(conn)?;
+    Ok(())
 }
 
 /// Extra `UserRepository` methods on the real Diesel-backed repo that were
@@ -190,6 +235,16 @@ impl crate::repository::SessionRepository for DieselRepo {
         let mut conn = self.get_conn()?;
         diesel::delete(dsl::sessions.filter(dsl::user_id.eq(user_id))).execute(conn.as_mut())?;
         Ok(())
+    }
+
+    fn change_password_and_end_sessions(
+        &mut self,
+        user_id: i32,
+        new_hash: &str,
+    ) -> Result<(), RepoError> {
+        let mut conn = self.get_conn()?;
+        conn.as_mut()
+            .transaction(|conn| set_password_and_delete_sessions(conn, user_id, new_hash))
     }
 
     fn purge_expired_sessions(

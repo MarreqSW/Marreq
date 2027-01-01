@@ -1069,6 +1069,25 @@ impl EmailTokensRepository for DieselRepoMock {
             Err(RepoError::NotFound)
         }
     }
+
+    fn reset_password_with_token(&mut self, id: i32, new_hash: &str) -> Result<(), RepoError> {
+        let user_id = self
+            .email_tokens
+            .iter()
+            .find(|t| {
+                t.id == id && t.purpose == EmailToken::PURPOSE_RESET_PASSWORD && t.used_at.is_none()
+            })
+            .map(|t| t.user_id)
+            .ok_or(RepoError::NotFound)?;
+        super::SessionRepository::change_password_and_end_sessions(self, user_id, new_hash)?;
+        let now = chrono::Utc::now().naive_utc();
+        for t in &mut self.email_tokens {
+            if t.user_id == user_id && t.purpose == EmailToken::PURPOSE_RESET_PASSWORD {
+                t.used_at.get_or_insert(now);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl super::SessionRepository for DieselRepoMock {
@@ -1126,6 +1145,15 @@ impl super::SessionRepository for DieselRepoMock {
     fn delete_user_sessions(&mut self, user_id: i32) -> Result<(), RepoError> {
         self.sessions.retain(|s| s.user_id != user_id);
         Ok(())
+    }
+
+    fn change_password_and_end_sessions(
+        &mut self,
+        user_id: i32,
+        new_hash: &str,
+    ) -> Result<(), RepoError> {
+        self.update_user_password(user_id, new_hash)?;
+        self.delete_user_sessions(user_id)
     }
 
     fn purge_expired_sessions(

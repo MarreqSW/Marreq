@@ -169,9 +169,12 @@ impl<'a> RegistrationService<'a> {
         Ok(())
     }
 
-    /// Consume a reset token and update the user's password.
+    /// Consume a reset token and update the user's password. This signs the user
+    /// out everywhere and invalidates their other reset links: the reset may be
+    /// the answer to a stolen session.
     pub fn reset_password(&self, token: &str, new_password: &str) -> Result<i32, TokenError> {
-        let user_id = self.lookup_user_for_token(token, EmailToken::PURPOSE_RESET_PASSWORD)?;
+        let row = self.lookup_token(token, EmailToken::PURPOSE_RESET_PASSWORD)?;
+        let user_id = row.user_id;
         let user: User = {
             let repo = self.state.repo_read();
             repo.get_user_by_id(user_id).map_err(TokenError::from)?
@@ -188,18 +191,18 @@ impl<'a> RegistrationService<'a> {
         let new_hash = hash_password(new_password)
             .map_err(|e| TokenError::PasswordPolicy(format!("hashing failed: {e}")))?;
 
-        consume_token(
-            self.state,
-            token,
-            EmailToken::PURPOSE_RESET_PASSWORD,
-            |repo, uid| {
-                repo.update_user_password(uid, &new_hash)
-                    .map_err(TokenError::from)
-            },
-        )
+        self.state
+            .repo_write()
+            .reset_password_with_token(row.id, &new_hash)
+            .map_err(|e| match e {
+                // Another request used the token first.
+                RepoError::NotFound => TokenError::NotFound,
+                e => TokenError::Repo(e),
+            })?;
+        Ok(user_id)
     }
 
-    fn lookup_user_for_token(&self, token: &str, purpose: &str) -> Result<i32, TokenError> {
+    fn lookup_token(&self, token: &str, purpose: &str) -> Result<EmailToken, TokenError> {
         if token.is_empty() {
             return Err(TokenError::Invalid);
         }
@@ -214,7 +217,7 @@ impl<'a> RegistrationService<'a> {
         if row.expires_at < Utc::now().naive_utc() {
             return Err(TokenError::Expired);
         }
-        Ok(row.user_id)
+        Ok(row)
     }
 }
 
@@ -313,9 +316,11 @@ fn send_password_reset_email(to: &str, token: &str) -> Result<(), email_sender::
 #[cfg(test)]
 mod tests {
     use super::*;
+    use marreq_core::auth::password::verify_password;
     use marreq_core::models::NewWorkspace;
+    use marreq_core::models::entities::NewSession;
     use marreq_core::repository::diesel_repo_mock::DieselRepoMock;
-    use marreq_core::repository::{CacheRepository, WorkspacesRepository};
+    use marreq_core::repository::{CacheRepository, SessionRepository, WorkspacesRepository};
     use std::sync::{Arc, RwLock};
 
     fn state_with_repo(repo: DieselRepoMock) -> AppState<DieselCachedRepo> {
@@ -453,6 +458,72 @@ mod tests {
             service.reset_password("expired-token", "Another!Strong_2026"),
             Err(TokenError::Expired)
         ));
+    }
+
+    #[test]
+    fn reset_password_ends_sessions_and_other_reset_links() {
+        let mut repo = DieselRepoMock::default();
+        let mut ids = Vec::new();
+        for name in ["alice", "bob"] {
+            let user_id = repo
+                .insert_user(&NewUser {
+                    id: None,
+                    username: name.into(),
+                    name: name.into(),
+                    email: format!("{name}@example.com"),
+                    password_hash: Some("old-hash".into()),
+                    is_admin: false,
+                    email_verified: Some(true),
+                })
+                .unwrap();
+            repo.create_session(&NewSession {
+                token_hash: sha256_hex(name),
+                user_id,
+                expires_at: (Utc::now() + Duration::days(1)).naive_utc(),
+                user_agent: None,
+                ip_addr: None,
+            })
+            .unwrap();
+            ids.push(user_id);
+        }
+        let (first, second) = (mint_token(), mint_token());
+        for token in [&first, &second] {
+            repo.insert_email_token(&NewEmailToken {
+                user_id: ids[0],
+                token_hash: sha256_hex(token),
+                purpose: EmailToken::PURPOSE_RESET_PASSWORD.into(),
+                expires_at: (Utc::now() + Duration::hours(1)).naive_utc(),
+            })
+            .unwrap();
+        }
+        let state = state_with_repo(repo);
+        let service = RegistrationService::new(&state);
+        // Random, and long enough for the password policy.
+        let new_password = format!("Aa1!{}", mint_token());
+
+        assert_eq!(
+            service.reset_password(&first, &new_password).unwrap(),
+            ids[0]
+        );
+
+        {
+            let repo = state.repo_read();
+            let signed_in: Vec<i32> = repo
+                .inner_repo()
+                .sessions
+                .iter()
+                .map(|s| s.user_id)
+                .collect();
+            assert_eq!(signed_in, vec![ids[1]], "only the other user stays");
+            let hash = repo.inner_repo().users[&ids[0]].password_hash.clone();
+            assert!(verify_password(&new_password, &hash.unwrap()).unwrap());
+        }
+        for used in [&first, &second] {
+            assert!(matches!(
+                service.reset_password(used, &new_password),
+                Err(TokenError::NotFound)
+            ));
+        }
     }
 
     #[test]

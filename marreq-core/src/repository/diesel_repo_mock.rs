@@ -2214,6 +2214,31 @@ impl VerificationsRepository for DieselRepoMock {
         }
     }
 
+    fn save_verification(
+        &mut self,
+        change: &crate::repository::VerificationChange<'_>,
+    ) -> Result<(), RepoError> {
+        let current = self.get_verification_by_id(change.id)?;
+        let linked = self
+            .matrices
+            .iter()
+            .filter(|m| m.verification_id == change.id);
+        change.check(&current, linked.map(|m| m.req_id))?;
+        let mut new = change.new.clone();
+        new.id = Some(change.id);
+        self.edit_verification(&new)?;
+        if let Some(verification) = self.verifications.get_mut(&change.id) {
+            verification.reference_code = new.reference_code;
+        }
+        if current.status_id != new.status_id {
+            self.record_verification_status_audit(change.id, change.actor_id)?;
+        }
+        if let Some(ids) = change.requirement_ids {
+            self.update_verification_requirement_links(change.id, ids)?;
+        }
+        Ok(())
+    }
+
     fn delete_verification(&mut self, verification_id: i32) -> Result<Verification, RepoError> {
         self.verifications
             .remove(&verification_id)

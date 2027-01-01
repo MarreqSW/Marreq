@@ -292,6 +292,10 @@ fn consumed_json_requests_match_real_handler_deserializers() {
         "verifications_create_by_project",
         json!({"name":"Verification","reference_code":"VER-1","description":"Description","source":"manual","status_id":1,"project_id":1,"author_id":1,"reviewer_id":1}),
     );
+    request_model::<api::verifications::VerificationUpdateRequest>(
+        "verifications_update_by_project",
+        json!({"name":"Verification","reference_code":"VER-1","description":"Description","source":"manual","status_id":1,"project_id":1,"author_id":1,"reviewer_id":1,"requirement_ids":[1],"expected":null,"expected_requirement_ids":[]}),
+    );
     request_model::<api::comments::CreateCommentRequest>(
         "comments_create_by_project",
         json!({"body":"Comment","requirement_version_id":null}),

@@ -87,12 +87,7 @@ describe('EditVerificationPage method', () => {
     vi.mocked(apiClient.getProjectReviewers).mockResolvedValue({ user_ids: [9] });
     vi.mocked(apiClient.listUsersOptional).mockResolvedValue(null);
     vi.mocked(apiClient.listVerificationSnapshotsByProject).mockResolvedValue([]);
-    vi.mocked(apiClient.updateVerificationField).mockResolvedValue(undefined);
-    vi.mocked(apiClient.putVerificationMatrix).mockResolvedValue({
-      status: 'ok',
-      verification_id: 42,
-      requirement_ids: [11],
-    });
+    vi.mocked(apiClient.updateVerification).mockResolvedValue({} as never);
   });
 
   it('saves a catalog method without rewriting matrix links', async () => {
@@ -113,15 +108,53 @@ describe('EditVerificationPage method', () => {
     await user.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() =>
-      expect(apiClient.updateVerificationField).toHaveBeenCalledWith(
+      expect(apiClient.updateVerification).toHaveBeenCalledWith(
         5,
         42,
-        'verification_method_id',
-        '15',
+        expect.objectContaining({
+          name: 'Power test',
+          verification_method_id: 15,
+          expected: expect.objectContaining({ verification_method_id: 14 }),
+        }),
         'csrf-test',
       ),
     );
-    expect(apiClient.putVerificationMatrix).not.toHaveBeenCalled();
+    expect(vi.mocked(apiClient.updateVerification).mock.calls[0][2]).not.toHaveProperty('requirement_ids');
+  });
+
+  it('saves several changes and the links in one request, and keeps them on a conflict', async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.listRequirements).mockResolvedValue([
+      { id: 11, reference_code: 'REQ-011', title: 'Linked', project_id: 5 },
+    ] as never);
+    vi.mocked(apiClient.updateVerification).mockRejectedValue(new Error('Someone changed this verification'));
+    render(
+      <MemoryRouter initialEntries={['/space-project/verifications/42/edit']}>
+        <Routes>
+          <Route path="/space-project/verifications/:verificationId/edit" element={<EditVerificationPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const name = await screen.findByDisplayValue('Power test');
+    await user.type(name, ' 2');
+    await user.type(screen.getByDisplayValue('VER-010'), 'B');
+    await user.click(screen.getByRole('checkbox', { name: /REQ-011/ }));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText(/someone changed this verification/i)).toBeInTheDocument();
+    expect(name).toHaveValue('Power test 2');
+    expect(apiClient.updateVerification).toHaveBeenCalledTimes(1);
+    expect(apiClient.updateVerification).toHaveBeenCalledWith(
+      5,
+      42,
+      expect.objectContaining({
+        name: 'Power test 2',
+        reference_code: 'VER-010B',
+        requirement_ids: [],
+        expected_requirement_ids: [11],
+      }),
+      'csrf-test',
+    );
   });
 
   // The route element is the same for both verifications, so React would reuse the page.
@@ -163,11 +196,10 @@ describe('EditVerificationPage method', () => {
 
     await user.click(screen.getByRole('button', { name: /save changes/i }));
     await waitFor(() =>
-      expect(apiClient.updateVerificationField).toHaveBeenCalledWith(
+      expect(apiClient.updateVerification).toHaveBeenCalledWith(
         5,
         42,
-        'description',
-        'Measure **500W**',
+        expect.objectContaining({ description: 'Measure **500W**' }),
         'csrf-test',
       ),
     );

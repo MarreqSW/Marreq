@@ -673,6 +673,29 @@ async fn delegated_scope_rbac_revocation_and_downgrade_matrix() {
         Status::Ok
     );
 
+    // Saving a verification with its links also needs the scope of the links.
+    for (links, expected) in [
+        (None, Status::Ok),
+        (Some(serde_json::json!([1])), Status::Forbidden),
+    ] {
+        let mut body = serde_json::json!({
+            "reference_code": "VER-1", "name": "Verification", "description": "Description",
+            "source": "manual", "status_id": 2, "project_id": 1, "verification_method_id": 1,
+            "author_id": 3, "reviewer_id": 1,
+        });
+        if let Some(links) = links {
+            body["requirement_ids"] = links;
+        }
+        let response = client
+            .put("/api/projects/1/verifications/1")
+            .header(ContentType::JSON)
+            .header(bearer("verification-write"))
+            .body(body.to_string())
+            .dispatch()
+            .await;
+        assert_eq!(response.status(), expected);
+    }
+
     assert_eq!(
         client
             .get("/api/projects/1/requirements/1/trace_up")

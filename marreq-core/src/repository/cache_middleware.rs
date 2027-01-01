@@ -902,6 +902,24 @@ impl<R: Repository> VerificationsRepository for CacheRepository<R> {
         Ok(res)
     }
 
+    fn save_verification(
+        &mut self,
+        change: &crate::repository::VerificationChange<'_>,
+    ) -> Result<(), RepoError> {
+        self.inner.save_verification(change)?;
+        self.cache.invalidate_verification(change.id);
+        for list in [change.requirement_ids, change.expected_requirement_ids] {
+            for &requirement_id in list.unwrap_or_default() {
+                self.cache.invalidate_requirement(requirement_id);
+            }
+        }
+        self.cache.invalidate_project(change.new.project_id);
+        self.cache.remove(&super::cache::keys::Matrix::by_project(
+            change.new.project_id,
+        ));
+        Ok(())
+    }
+
     fn delete_verification(&mut self, verification_id: i32) -> Result<Verification, RepoError> {
         let verification = self.inner.delete_verification(verification_id)?;
         self.cache.invalidate_verification(verification_id);

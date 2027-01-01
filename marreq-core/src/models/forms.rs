@@ -426,6 +426,24 @@ pub struct NewVerification {
     pub reviewer_id: i32,
 }
 
+impl From<&super::entities::Verification> for NewVerification {
+    fn from(v: &super::entities::Verification) -> Self {
+        Self {
+            id: Some(v.id),
+            reference_code: v.reference_code.clone(),
+            name: v.name.clone(),
+            description: v.description.clone(),
+            source: v.source.clone(),
+            status_id: v.status_id,
+            parent_id: v.parent_id,
+            project_id: v.project_id,
+            verification_method_id: v.verification_method_id,
+            author_id: v.author_id,
+            reviewer_id: v.reviewer_id,
+        }
+    }
+}
+
 /// Form data submitted when creating a new verification along with linked
 /// requirements.
 #[derive(Serialize, Deserialize, FromForm)]

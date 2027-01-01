@@ -18,6 +18,7 @@
 
 ### Fixed
 - Shorten long text without cutting an accented character in half, which made requirement activity, ReqIF import and semantic search fail.
+- Save an edited verification and its requirement links together or not at all, refuse the save (409) if someone else changed them meanwhile, and keep the suspect mark of the links that stay.
 - Send and show project notifications only to users who can read the project, require that access to subscribe to them, and end the subscription when a member is removed.
 - Reject a category, status, applicability, verification method or parent verification of another project when creating or updating requirements and verifications.
 - Change a password and end its sessions in one transaction, and report an error when an administrator sets a password but the user's sessions could not be ended.

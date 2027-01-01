@@ -13,8 +13,7 @@ import {
   listVerificationMethodsByProject,
   listVerificationStatuses,
   listVerifications,
-  putVerificationMatrix,
-  updateVerificationField,
+  updateVerification,
 } from '@/api/client';
 import { useDashboard } from '@/context/DashboardContext';
 import type {
@@ -199,45 +198,41 @@ function VerificationEditor() {
     setSaveError(null);
     setSaving(true);
     try {
-      const updates: Array<{ field: string; value: string }> = [];
-      if (name !== base.name) updates.push({ field: 'name', value: name.trim() });
-      if (referenceCode !== base.reference_code) {
-        updates.push({ field: 'reference_code', value: referenceCode.trim() });
-      }
-      if (description !== base.description) {
-        updates.push({ field: 'description', value: description.trim() });
-      }
-      if (source !== base.source) updates.push({ field: 'source', value: source.trim() });
-      if (statusId !== base.status_id) {
-        updates.push({ field: 'status_id', value: String(statusId) });
-      }
-      if (authorId !== base.author_id) {
-        updates.push({ field: 'author_id', value: String(authorId) });
-      }
-      if (reviewerId !== base.reviewer_id) {
-        updates.push({ field: 'reviewer_id', value: String(reviewerId) });
-      }
-      const newParent = parentId === '' ? null : Number(parentId);
-      if (newParent !== base.parent_id) {
-        updates.push({
-          field: 'parent_id',
-          value: newParent == null ? '' : String(newParent),
-        });
-      }
-      const newMethod = methodId === '' ? null : Number(methodId);
-      if (newMethod !== base.verification_method_id) {
-        updates.push({
-          field: 'verification_method_id',
-          value: newMethod == null ? '' : String(newMethod),
-        });
-      }
-      for (const u of updates) {
-        await updateVerificationField(pid, vid, u.field, u.value, token);
-      }
-      if (matrixDirty) {
-        await putVerificationMatrix(pid, vid, { requirement_ids: linkedReqIds }, token);
-        setBaselineLinkedIds([...linkedReqIds].sort((a, b) => a - b));
-      }
+      const expected = {
+        reference_code: base.reference_code,
+        name: base.name,
+        description: base.description,
+        source: base.source,
+        status_id: base.status_id,
+        parent_id: base.parent_id,
+        project_id: pid,
+        verification_method_id: base.verification_method_id,
+        author_id: base.author_id,
+        reviewer_id: base.reviewer_id,
+      };
+      // Text that was not edited is sent as it was, without trimming it.
+      const edited = (value: string, before: string) => (value === before ? before : value.trim());
+      await updateVerification(
+        pid,
+        vid,
+        {
+          ...expected,
+          reference_code: edited(referenceCode, base.reference_code),
+          name: edited(name, base.name),
+          description: edited(description, base.description),
+          source: edited(source, base.source),
+          status_id: statusId,
+          parent_id: parentId === '' ? null : Number(parentId),
+          verification_method_id: methodId === '' ? null : Number(methodId),
+          author_id: authorId,
+          reviewer_id: reviewerId,
+          expected,
+          ...(matrixDirty
+            ? { requirement_ids: linkedReqIds, expected_requirement_ids: baselineLinkedIds }
+            : {}),
+        },
+        token,
+      );
       await refreshDashboard();
       await load();
     } catch (err) {
@@ -315,7 +310,7 @@ function VerificationEditor() {
           {base.name}
         </h1>
         <p className="text-stitch-muted text-sm mt-2">
-          Fields update via the API per changed column; traceability links save together with your changes.
+          Your changes and the traceability links are saved together.
         </p>
         <button
           type="button"
@@ -520,8 +515,7 @@ function VerificationEditor() {
           <div>
             <h2 className="text-sm font-bold font-headline text-stitch-fg">Traceability (requirements)</h2>
             <p className="text-xs text-stitch-muted mt-1">
-              Which requirements this verification covers in the matrix. Replaces all links for this test when you
-              save.
+              Which requirements this verification covers in the matrix.
             </p>
           </div>
           <RequirementMatrixPicker

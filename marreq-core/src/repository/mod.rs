@@ -18,6 +18,7 @@ use crate::models::*;
 use errors::RepoError;
 use rocket::async_trait;
 use rocket::tokio::task;
+use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
 
 pub trait UserRepository {
@@ -303,6 +304,49 @@ impl RequirementUpdateGuard {
     }
 }
 
+/// One save of a verification and, optionally, of its requirement links.
+pub struct VerificationChange<'a> {
+    pub id: i32,
+    pub new: &'a NewVerification,
+    /// The requirements it covers from now on; `None` leaves the links alone.
+    pub requirement_ids: Option<&'a [i32]>,
+    /// The values the client started from; a difference is a conflict.
+    pub expected: Option<&'a NewVerification>,
+    /// The links the client started from; a difference is a conflict.
+    pub expected_requirement_ids: Option<&'a [i32]>,
+    pub actor_id: i32,
+}
+
+impl VerificationChange<'_> {
+    pub(crate) fn check(
+        &self,
+        current: &Verification,
+        linked: impl IntoIterator<Item = i32>,
+    ) -> Result<(), RepoError> {
+        let same_values = self.expected.is_none_or(|e| {
+            e.reference_code == current.reference_code
+                && e.name == current.name
+                && e.description == current.description
+                && e.source == current.source
+                && e.status_id == current.status_id
+                && e.parent_id == current.parent_id
+                && e.verification_method_id == current.verification_method_id
+                && e.author_id == current.author_id
+                && e.reviewer_id == current.reviewer_id
+        });
+        let same_links = self.expected_requirement_ids.is_none_or(|ids| {
+            ids.iter().copied().collect::<BTreeSet<_>>() == linked.into_iter().collect()
+        });
+        if same_values && same_links {
+            return Ok(());
+        }
+        Err(RepoError::Conflict(
+            "Someone changed this verification or its links. Reload it and make your changes again."
+                .into(),
+        ))
+    }
+}
+
 pub trait RequirementsRepository {
     fn get_requirement_by_id(&self, requirement_id: i32) -> Result<Requirement, RepoError>;
     fn get_requirements_all(&self) -> Result<Vec<Requirement>, RepoError>;
@@ -414,6 +458,9 @@ pub trait VerificationsRepository {
         mcp_idempotency_identity: Option<&str>,
     ) -> Result<i32, RepoError>;
     fn edit_verification(&mut self, new: &NewVerification) -> Result<bool, RepoError>;
+    /// Check and save a [`VerificationChange`] as a whole, or nothing of it.
+    /// Records who changed the status, if it changes.
+    fn save_verification(&mut self, change: &VerificationChange<'_>) -> Result<(), RepoError>;
     fn delete_verification(&mut self, verification_id: i32) -> Result<Verification, RepoError>;
     fn update_verification_requirement_links(
         &mut self,

@@ -12,6 +12,7 @@ import {
   listVerificationsByProject,
   listVerificationSnapshotsByProject,
   putVerificationMatrix,
+  updateVerification,
   updateVerificationField,
 } from '../verifications';
 
@@ -42,6 +43,13 @@ describe('verifications API', () => {
       returns: { id: 77 },
     },
     { name: 'getVerification', call: () => getVerification(77), method: 'GET', url: '/api/verifications/77' },
+    {
+      name: 'updateVerification saves everything in one request',
+      call: () => updateVerification(5, 77, { name: 'N', requirement_ids: [1] } as never, CSRF),
+      method: 'PUT',
+      url: '/api/projects/5/verifications/77',
+      body: { name: 'N', requirement_ids: [1] },
+    },
     {
       name: 'updateVerificationField',
       call: () => updateVerificationField(5, 77, 'status_id', '3', CSRF),

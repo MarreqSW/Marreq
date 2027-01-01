@@ -11,6 +11,7 @@
 - Keep simultaneous spreadsheet imports from using the same temporary file, which made them fail or read each other's file.
 - Wait out the login delay after failed attempts without blocking other requests, check passwords outside the repository lock, and count parallel login attempts against the same lockout.
 - Import ReqIF requirements in the draft status, with a warning, when the file asks for another status and the user is not a project reviewer.
+- Show on the OAuth consent page which host receives the access, and explain an invalid request on a page instead of redirecting to the application.
 - Reserve `settings` as a system route, so new users, groups and projects cannot use it as their URL name. Existing ones keep it, and a user whose username is reserved can still update their profile (#461).
 - Refuse API tokens limited to a project (403) on group routes, project creation and project bundle import.
 - Mark cells that a spreadsheet could run as a formula as text in the traceability matrix CSV.

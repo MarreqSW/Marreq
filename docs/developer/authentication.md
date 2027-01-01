@@ -49,7 +49,9 @@ Dynamic registration remains available for standards-compatible MCP clients.
 It is rate-limited per source address and accepts at most ten unique redirect
 URIs, with bounded client-name and URI lengths. A registered client name is
 self-asserted metadata, not proof of a vendor identity; the consent page states
-that distinction. Deployments that need a stronger client trust policy should
+that distinction and names the host that will receive the access. An invalid
+request from a registered client shows an error page with a link back to the
+client; Marreq does not redirect there by itself. Deployments that need a stronger client trust policy should
 pre-register approved clients at their ingress/provisioning layer.
 
 Supported scopes are `projects:read`, `requirements:read`,

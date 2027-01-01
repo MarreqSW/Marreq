@@ -12,18 +12,25 @@ use rocket::http::CookieJar;
 // API
 // --------------------------------
 
-/// Process a login attempt. On success, session + CSRF cookies are set and the
-/// authenticated user is returned. On failure an auth error is returned.
-pub fn login_user<R: Repository>(
+/// Finish a password login for a user whose password [`verify_login_password`]
+/// accepted. The password is checked without holding the repository, so the
+/// account is read again: a password changed (or an account removed) meanwhile
+/// must not get a session.
+pub fn complete_password_login<R: Repository>(
     repo: &mut R,
-    login_form: &LoginForm,
+    verified: &User,
     cookies: &CookieJar<'_>,
     user_agent: Option<String>,
     ip_addr: Option<String>,
 ) -> Result<User, AuthError> {
-    let user = authenticate_user(&*repo, &login_form.username, &login_form.password)?;
-
+    let user = unchanged_login_user(&*repo, verified)?;
     complete_login(repo, user, "password", cookies, user_agent, ip_addr)
+}
+
+fn unchanged_login_user<R: Repository>(repo: &R, verified: &User) -> Result<User, AuthError> {
+    find_login_user(repo, &verified.username)?
+        .filter(|user| user.id == verified.id && user.password_hash == verified.password_hash)
+        .ok_or(AuthError::InvalidCredentials)
 }
 
 /// Finish every human browser login in one place. Password and federated
@@ -79,22 +86,17 @@ pub fn canonicalize_username(username: &str) -> String {
     username.trim().to_lowercase()
 }
 
-fn authenticate_user<R: Repository>(
-    repo: &R,
-    username: &str,
-    password: &str,
-) -> Result<User, AuthError> {
+/// The account a login names, if it exists.
+pub fn find_login_user<R: Repository>(repo: &R, username: &str) -> Result<Option<User>, AuthError> {
     // Normalise before lookup so "Alice" and "alice" resolve to the same account.
-    let username_normalised = canonicalize_username(username);
-    let user_opt = repo
-        .get_user_by_username(&username_normalised)
-        .map_err(|e| AuthError::Db(e.to_string()))?;
+    repo.get_user_by_username(&canonicalize_username(username))
+        .map_err(|e| AuthError::Db(e.to_string()))
+}
 
-    let user = match user_opt {
-        Some(u) => u,
-        None => return Err(AuthError::InvalidCredentials),
-    };
-
+/// Check a login password. Deliberately slow (Argon2): call it off the async
+/// workers and without holding the repository lock.
+pub fn verify_login_password(user: Option<User>, password: &str) -> Result<User, AuthError> {
+    let user = user.ok_or(AuthError::InvalidCredentials)?;
     let Some(password_hash) = user.password_hash.as_deref() else {
         return Err(AuthError::InvalidCredentials);
     };
@@ -110,6 +112,34 @@ mod tests {
     use super::*;
     use crate::auth::hash_password;
     use crate::repository::diesel_repo_mock::DieselRepoMock;
+
+    fn authenticate_user(
+        repo: &DieselRepoMock,
+        username: &str,
+        password: &str,
+    ) -> Result<User, AuthError> {
+        verify_login_password(find_login_user(repo, username)?, password)
+    }
+
+    #[test]
+    fn a_password_changed_during_the_check_gets_no_session() {
+        let old = hash_password("secret").unwrap();
+        let mut repo = DieselRepoMock::with_users([DieselRepoMock::make_user(1, "alice", &old)]);
+        let verified = authenticate_user(&repo, "alice", "secret").unwrap();
+        assert!(unchanged_login_user(&repo, &verified).is_ok());
+
+        repo.users.get_mut(&1).unwrap().password_hash = Some(hash_password("other").unwrap());
+        assert!(matches!(
+            unchanged_login_user(&repo, &verified),
+            Err(AuthError::InvalidCredentials)
+        ));
+
+        repo.users.clear();
+        assert!(matches!(
+            unchanged_login_user(&repo, &verified),
+            Err(AuthError::InvalidCredentials)
+        ));
+    }
 
     // ---------- authenticate_user tests ----------
 

@@ -19,6 +19,7 @@ mod common;
 use common::cloud_client;
 use marreq_core::models::EmailToken;
 use marreq_core::repository::UserRepository;
+use rocket::futures::future::join_all;
 use rocket::http::{ContentType, Status};
 use serde_json::{Value, json};
 
@@ -64,7 +65,7 @@ async fn register_happy_path_returns_created_and_seeds_verification_token() {
 }
 
 #[rocket::async_test]
-async fn register_with_duplicate_email_returns_ok_for_anti_enumeration() {
+async fn register_with_duplicate_email_answers_like_a_new_one() {
     let client = cloud_client().await;
 
     // First registration: succeeds with 201.
@@ -85,7 +86,7 @@ async fn register_with_duplicate_email_returns_ok_for_anti_enumeration() {
     assert_eq!(first.status(), Status::Created);
 
     // Second registration reusing the same email but a different username
-    // must not leak the conflict — surface a generic 200 ok.
+    // must not leak the conflict: same status and body.
     let second = client
         .post("/api/auth/register")
         .header(ContentType::JSON)
@@ -101,7 +102,7 @@ async fn register_with_duplicate_email_returns_ok_for_anti_enumeration() {
         .dispatch()
         .await;
 
-    assert_eq!(second.status(), Status::Ok);
+    assert_eq!(second.status(), Status::Created);
     let body: Value = second.into_json().await.expect("json body");
     assert_eq!(body, json!({ "status": "ok" }));
 }
@@ -255,4 +256,61 @@ async fn reset_password_with_invalid_token_returns_400() {
             .contains("invalid or already-used token"),
         "expected body to mention the invalid token, got: {body}"
     );
+}
+
+/// Each endpoint allows 20 requests per hour and client address.
+#[rocket::async_test]
+async fn public_account_endpoints_are_limited_per_client_address() {
+    let client = cloud_client().await;
+    // Invalid input answers at once; it counts like any other request.
+    for (path, body, expected) in [
+        (
+            "/api/auth/register",
+            json!({ "username": "x", "name": "x", "email": "x", "password": "x" }),
+            Status::BadRequest,
+        ),
+        (
+            "/api/auth/reset-password",
+            json!({ "token": "unknown", "new_password": "x" }),
+            Status::BadRequest,
+        ),
+        (
+            "/api/auth/forgot-password",
+            json!({ "email": "ghost@example.com" }),
+            Status::Ok,
+        ),
+    ] {
+        let send = |address: &str| {
+            client
+                .post(path)
+                .header(ContentType::JSON)
+                .remote(address.parse().unwrap())
+                .body(body.to_string())
+                .dispatch()
+        };
+        let statuses = join_all((0..21).map(|_| send("192.0.2.10:4000"))).await;
+        let count = |status| statuses.iter().filter(|r| r.status() == status).count();
+        assert_eq!(count(expected), 20, "{path}");
+        assert_eq!(count(Status::TooManyRequests), 1, "{path}");
+        assert_eq!(
+            send("192.0.2.11:4000").await.status(),
+            expected,
+            "{path}: another address is not affected"
+        );
+    }
+}
+
+/// The answer must not come sooner when there is nothing to do.
+#[rocket::async_test]
+async fn answers_take_the_same_time_with_and_without_an_account() {
+    let client = cloud_client().await;
+    let started = std::time::Instant::now();
+    let response = client
+        .post("/api/auth/forgot-password")
+        .header(ContentType::JSON)
+        .body(json!({ "email": "ghost@example.com" }).to_string())
+        .dispatch()
+        .await;
+    assert_eq!(response.status(), Status::Ok);
+    assert!(started.elapsed() >= std::time::Duration::from_millis(500));
 }

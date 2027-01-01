@@ -273,3 +273,17 @@ The PostgreSQL store:
 
 Startup logs the active store (`[marreq] login rate limit store: postgres`).
 Test builds always use the in-memory store.
+
+## Limits on the public account endpoints (Cloud)
+
+Anyone can call `register`, `forgot-password` and `reset-password` under
+`/api/auth`:
+
+- **Per client address:** 20 requests per hour to each endpoint, then **429**.
+  An IPv6 /64 counts as one address. The counters are kept in memory, per
+  process. They rely on the real client address, as login rate limiting does.
+- **Per account:** 3 reset emails per hour, counted in the database. Further
+  requests get the usual answer and send nothing.
+- **Same answer with and without an account.** Status, body and minimum time
+  (500 ms) are the same. Emails are sent in the background; a failure is logged.
+  Registration does report a taken *username*.

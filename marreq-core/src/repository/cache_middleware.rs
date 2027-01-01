@@ -661,6 +661,16 @@ impl<R: Repository> super::WorkspacesRepository for CacheRepository<R> {
 }
 
 impl<R: Repository> super::EmailTokensRepository for CacheRepository<R> {
+    fn count_unexpired_email_tokens(
+        &self,
+        user_id: i32,
+        purpose: &str,
+        now: chrono::NaiveDateTime,
+    ) -> Result<i64, RepoError> {
+        self.inner
+            .count_unexpired_email_tokens(user_id, purpose, now)
+    }
+
     fn insert_email_token(&mut self, new: &crate::models::NewEmailToken) -> Result<i32, RepoError> {
         self.inner.insert_email_token(new)
     }

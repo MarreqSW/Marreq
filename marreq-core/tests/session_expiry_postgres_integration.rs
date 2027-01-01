@@ -112,6 +112,24 @@ fn session_limits_touch_and_purge() {
         "{stored} vs {now}"
     );
 
+    // Email tokens: only this user's unexpired ones for the purpose, used or not.
+    conn.batch_execute(
+        "INSERT INTO users (id,username,name,email,password_hash,is_admin) VALUES (2,'sam','Sam','sam@example.test','!',false);
+         INSERT INTO email_tokens (user_id, token_hash, purpose, expires_at, used_at)
+           SELECT u, h, p, (now() AT TIME ZONE 'utc') + m * interval '1 minute', used
+           FROM (VALUES (1,'a','reset_password',30,NULL::timestamp), (1,'b','reset_password',30,now()::timestamp),
+                        (1,'c','reset_password',-1,NULL), (1,'d','verify_email',30,NULL),
+                        (2,'e','reset_password',30,NULL)) AS v(u, h, p, m, used);",
+    )
+    .expect("seed email tokens");
+    let count = marreq_core::repository::EmailTokensRepository::count_unexpired_email_tokens(
+        &repo,
+        1,
+        "reset_password",
+        now,
+    );
+    assert_eq!(count.unwrap(), 2);
+
     // The sweep removes every session past a limit and keeps the active one.
     assert_eq!(repo.purge_expired_sessions(&cutoffs).unwrap(), 3);
     assert!(last_seen(&mut conn, "active").is_some());

@@ -4,6 +4,7 @@
 
 ### Added
 - Report the optional UTC `build_date` in `GET /api/meta/build` (#461).
+- Limit registration and password reset requests per client address (20 per hour, then 429) and reset emails per account (3 per hour). Registration now answers 201 also for an email that already has an account, and emails are sent in the background.
 
 ### Changed
 - Reserve `settings` as a system route, so new users, groups and projects cannot use it as their URL name. Existing ones keep it, and a user whose username is reserved can still update their profile (#461).

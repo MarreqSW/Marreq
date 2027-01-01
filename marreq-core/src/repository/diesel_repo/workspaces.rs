@@ -61,6 +61,23 @@ impl WorkspacesRepository for DieselRepo {
 }
 
 impl EmailTokensRepository for DieselRepo {
+    fn count_unexpired_email_tokens(
+        &self,
+        user_id: i32,
+        purpose: &str,
+        now: chrono::NaiveDateTime,
+    ) -> Result<i64, RepoError> {
+        use schema::email_tokens::dsl;
+        let mut conn = self.get_conn()?;
+        dsl::email_tokens
+            .filter(dsl::user_id.eq(user_id))
+            .filter(dsl::purpose.eq(purpose))
+            .filter(dsl::expires_at.gt(now))
+            .count()
+            .get_result(conn.as_mut())
+            .map_err(RepoError::from)
+    }
+
     fn insert_email_token(&mut self, new: &NewEmailToken) -> Result<i32, RepoError> {
         use schema::email_tokens::dsl;
         let mut conn = self.get_conn()?;

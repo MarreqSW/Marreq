@@ -29,6 +29,8 @@ pub enum ApiError {
     PayloadTooLarge(String),
     /// Upload whose file type is not on the allowlist (HTTP 415).
     UnsupportedMediaType(String),
+    /// The caller exceeded a rate limit (HTTP 429).
+    TooManyRequests(String),
     Internal(String),
 }
 
@@ -44,6 +46,7 @@ impl ApiError {
             | ApiError::Gone(msg)
             | ApiError::PayloadTooLarge(msg)
             | ApiError::UnsupportedMediaType(msg)
+            | ApiError::TooManyRequests(msg)
             | ApiError::Internal(msg) => msg,
         }
     }
@@ -59,6 +62,7 @@ impl ApiError {
             ApiError::Gone(_) => Status::Gone,
             ApiError::PayloadTooLarge(_) => Status::PayloadTooLarge,
             ApiError::UnsupportedMediaType(_) => Status::UnsupportedMediaType,
+            ApiError::TooManyRequests(_) => Status::TooManyRequests,
             ApiError::Internal(_) => Status::InternalServerError,
         }
     }

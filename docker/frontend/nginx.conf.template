@@ -114,6 +114,11 @@ server {
     }
 
     location / {
+        # The backend sets these headers for its own responses; here they cover the
+        # web UI. Scripts only come from this origin: no inline ones.
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options nosniff always;
         try_files $uri $uri/ /index.html;
     }
 }

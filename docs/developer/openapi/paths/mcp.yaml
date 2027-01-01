@@ -37,8 +37,8 @@
         $ref: ../components/responses.yaml#/ApiError
     description: >-
       Audited api/mcp.rs and McpAuditAuth. Internal audit requires both service secret and user credential;
-      stdio rejects delegated OAuth and sessions. Allowed tool names and summary limits are enforced. Shared
-      in Server and Cloud.
+      stdio rejects delegated OAuth and sessions. Any well-formed tool name is accepted. Summaries over
+      2000 bytes are shortened, not refused. Shared in Server and Cloud.
     security:
       - bearerAuth: []
     x-marreq-authentication-note: Personal API tokens only; delegated OAuth and sessions rejected.
@@ -72,8 +72,8 @@
         $ref: ../components/responses.yaml#/ApiError
     description: >-
       Audited api/mcp.rs and McpAuditAuth. Internal audit requires both service secret and user credential;
-      stdio rejects delegated OAuth and sessions. Allowed tool names and summary limits are enforced. Shared
-      in Server and Cloud.
+      stdio rejects delegated OAuth and sessions. Any well-formed tool name is accepted. Summaries over
+      2000 bytes are shortened, not refused. Shared in Server and Cloud.
     security:
       - bearerAuth: []
         mcpServiceAuth: []

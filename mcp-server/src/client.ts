@@ -23,6 +23,19 @@ export class MarreqAuthenticationError extends Error {
   }
 }
 
+const MAX_SUMMARY_BYTES = 2_000;
+
+/**
+ * Cut an audit summary to what the backend keeps. Going through bytes also
+ * replaces half characters, left by an earlier cut, which are not valid JSON text.
+ */
+function shortSummary(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  const bytes = Buffer.from(text);
+  if (bytes.length <= MAX_SUMMARY_BYTES) return bytes.toString();
+  return `${bytes.subarray(0, MAX_SUMMARY_BYTES - 3).toString().replace(/\uFFFD+$/, "")}…`;
+}
+
 export class MarreqClient {
   constructor(private ctx: SessionContext) {}
 
@@ -267,7 +280,11 @@ export class MarreqClient {
       headers: auditSecret
         ? { "X-Marreq-MCP-Audit-Secret": auditSecret }
         : {},
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        params_summary: shortSummary(payload.params_summary),
+        result_summary: shortSummary(payload.result_summary),
+      }),
     });
   }
 

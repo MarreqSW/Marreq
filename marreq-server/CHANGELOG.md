@@ -16,6 +16,7 @@
 ### Fixed
 - Send and show project notifications only to users who can read the project, require that access to subscribe to them, and end the subscription when a member is removed.
 - Change a password and end its sessions in one transaction, and report an error when an administrator sets a password but the user's sessions could not be ended.
+- Record every MCP operation in the audit log: accept any tool, including the use case ones, and shorten long parameters instead of refusing the entry.
 
 ## [0.2.5] - 2026-12-02
 

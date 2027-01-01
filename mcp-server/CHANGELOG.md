@@ -9,6 +9,9 @@
 ### Changed
 - `set_approval` describes how an enabled requirement workflow maps it onto a move.
 
+### Fixed
+- Shorten long parameters and results before sending an audit entry, so that the backend does not refuse it.
+
 ## [0.2.4] - 2026-12-02
 
 ### Changed

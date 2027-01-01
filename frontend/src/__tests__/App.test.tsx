@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { appRoutes } from '@/App';
@@ -79,10 +80,30 @@ describe('About route', () => {
     expect(screen.getByRole('region', { name: 'Web UI' })).toHaveTextContent(uiVersion);
     expect(router.state.location.pathname).toBe('/settings/about');
   });
+});
 
-  it('keeps sending other pages to login during an outage', async () => {
+describe('when the server cannot be reached', () => {
+  it('offers to try again instead of signing the user out', async () => {
     stubApi(502);
-    const router = renderAt('/');
+    const router = renderAt('/groups');
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(router.state.location.pathname).toBe('/groups');
+    stubApi(200);
+    await userEvent.click(retry);
+    await waitFor(() => expect(screen.queryByText(/could not be reached/)).not.toBeInTheDocument());
+    expect(router.state.location.pathname).toBe('/groups');
+  });
+
+  it('keeps the page during an outage and leaves it when the session ends', async () => {
+    stubApi(200);
+    const router = renderAt('/settings/about');
+    await screen.findByText('0.1.7');
+    stubApi(502);
+    await act(() => router.navigate('/settings/about?again'));
+    await act(() => router.navigate('/change-password'));
+    expect(await screen.findByLabelText(/current password/i)).toBeInTheDocument();
+    stubApi(401);
+    await act(() => router.navigate('/settings/about'));
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
   });
 });

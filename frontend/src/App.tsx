@@ -1,13 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
   Navigate,
   Outlet,
   Route,
   createRoutesFromElements,
   useLocation,
-  useNavigate,
 } from 'react-router-dom';
-import { ApiError } from '@/api/client';
 import { DashboardProvider, useDashboard } from '@/context/DashboardContext';
 import StartPage from '@/pages/StartPage';
 import LoginPage from '@/pages/LoginPage';
@@ -69,49 +67,46 @@ import CompatibilityBanner from '@/components/CompatibilityBanner';
 
 const ABOUT_PATH = '/settings/about';
 
-function isAuthError(err: unknown): boolean {
-  return err instanceof ApiError && (err.status === 401 || err.status === 403);
-}
-
 function ProtectedShell() {
-  const { refresh, loading, dashboard, error } = useDashboard();
-  const navigate = useNavigate();
+  const { refresh, loading, dashboard, error, sessionEnded } = useDashboard();
   const location = useLocation();
-  const [bootError, setBootError] = useState<string | null>(null);
-  const [apiUnavailable, setApiUnavailable] = useState(false);
 
   useEffect(() => {
-    setApiUnavailable(false);
-    refresh().catch((err: unknown) => {
-      // About still has to report the UI version during an API outage (issue #461).
-      // Without the API it only shows what the login page already does.
-      if (location.pathname === ABOUT_PATH && !isAuthError(err)) {
-        setApiUnavailable(true);
-        return;
-      }
-      setBootError('unauthorized');
-      navigate('/login', { replace: true, state: { from: location.pathname } });
-    });
-  }, [refresh, navigate, location.pathname]);
+    // The context keeps the outcome, which decides what is shown below.
+    refresh().catch(() => undefined);
+  }, [refresh, location.pathname]);
 
-  if (apiUnavailable && location.pathname === ABOUT_PATH) {
-    return <Outlet />;
-  }
-
-  if (bootError || (!loading && !dashboard)) {
-    return null;
-  }
-
-  if (loading && !dashboard) {
+  if (!dashboard) {
+    if (loading) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-stitch-canvas text-stitch-muted text-sm">
+          Loading…
+        </div>
+      );
+    }
+    if (sessionEnded) {
+      return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    }
+    // Signed out: the page that did it goes to the login page.
+    if (!error) return null;
+    // About still has to report the UI version during an API outage (issue #461).
+    // Without the API it only shows what the login page already does.
+    if (location.pathname === ABOUT_PATH) return <Outlet />;
     return (
-      <div className="min-h-screen flex items-center justify-center bg-stitch-canvas text-stitch-muted text-sm">
-        Loading…
+      <div
+        role="alert"
+        className="min-h-screen flex flex-col items-center justify-center gap-4 bg-stitch-canvas text-stitch-fg text-sm"
+      >
+        <p>Marreq could not be reached. You are still signed in.</p>
+        <button
+          type="button"
+          onClick={() => void refresh().catch(() => undefined)}
+          className="bg-stitch-accent text-stitch-canvas text-xs font-bold uppercase px-4 py-2 rounded-md"
+        >
+          Try again
+        </button>
       </div>
     );
-  }
-
-  if (error && !dashboard) {
-    return null;
   }
 
   return (

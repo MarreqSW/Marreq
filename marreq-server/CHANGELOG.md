@@ -21,6 +21,7 @@
 - Send and show project notifications only to users who can read the project, require that access to subscribe to them, and end the subscription when a member is removed.
 - Reject a category, status, applicability, verification method or parent verification of another project when creating or updating requirements and verifications.
 - Change a password and end its sessions in one transaction, and report an error when an administrator sets a password but the user's sessions could not be ended.
+- Keep the first reviewer or approver of a requirement version when two people decide at the same time, and record the decision and its suspect links together.
 - Record every MCP operation in the audit log: accept any tool, including the use case ones, and shorten long parameters instead of refusing the entry.
 
 ## [0.2.5] - 2026-12-02

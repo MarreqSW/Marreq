@@ -36,7 +36,7 @@ fn requirement_update_keeps_or_replaces_custom_field_values() {
     let mut conn = PgConnection::establish(&database_url).expect("test PostgreSQL connection");
     conn.batch_execute(
         "TRUNCATE users, projects RESTART IDENTITY CASCADE;
-         INSERT INTO users (id,username,name,email,password_hash,is_admin) VALUES (1,'rita','Rita','rita@example.test','!',false);
+         INSERT INTO users (id,username,name,email,password_hash,is_admin) VALUES (1,'rita','Rita','rita@example.test','!',false), (2,'omar','Omar','omar@example.test','!',false);
          INSERT INTO projects (id,name,description,status,owner_id,slug) VALUES (1,'P','','active',1,'p');
          INSERT INTO requirement_status (id,title,description,tag,project_id) VALUES (1,'Draft','','D',1);
          INSERT INTO categories (id,title,description,tag,project_id) VALUES (1,'General','','G',1);
@@ -202,6 +202,43 @@ fn requirement_update_keeps_or_replaces_custom_field_values() {
     assert_eq!(historical.approval_state, "approved");
     assert_eq!(historical.approved_by, Some(1));
     assert_eq!(historical.title, "Power");
+
+    // Two reviewers at once: the second one waits for the first and does not
+    // replace the recorded reviewer.
+    let current_id = current.current_version_id.expect("current version");
+    let second = conn
+        .transaction::<_, diesel::result::Error, _>(|conn| {
+            conn.batch_execute(&format!(
+                "UPDATE requirement_versions SET approval_state='reviewed', reviewed_by=1, reviewed_at=now() WHERE id={current_id}"
+            ))?;
+            let second = std::thread::spawn(move || {
+                let mut repo = DieselRepo::new().expect("second reviewer");
+                repo.set_requirement_version_approval(current_id, "reviewed", 2)
+            });
+            // Commit once the second reviewer waits for the row.
+            let mut watcher = PgConnection::establish(&database_url)
+                .expect("watcher connection");
+            let waiting = || {
+                diesel::select(diesel::dsl::sql::<diesel::sql_types::Bool>(
+                    "EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)",
+                ))
+                .get_result::<bool>(&mut watcher)
+                .expect("locks")
+            };
+            assert!(
+                std::iter::repeat_with(waiting).take(400).any(|waiting| {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    waiting
+                }),
+                "the second reviewer never waited"
+            );
+            Ok(second)
+        })
+        .expect("first review");
+    let second = second.join().unwrap().expect("second review");
+    assert_eq!(second.reviewed_by, Some(1));
+    let stored = repo.get_requirement_version_by_id(current_id).unwrap();
+    assert_eq!(stored.reviewed_by, Some(1));
 
     wait_for_quiet_pool(&repo);
 }

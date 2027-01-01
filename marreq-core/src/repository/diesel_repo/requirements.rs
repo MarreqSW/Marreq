@@ -5,7 +5,7 @@ use super::{DieselRepo, map_db_error};
 use crate::models::entities::*;
 use crate::models::forms::*;
 use crate::repository::errors::RepoError;
-use crate::repository::{MatrixRepository, RequirementUpdateGuard, RequirementsRepository};
+use crate::repository::{RequirementUpdateGuard, RequirementsRepository};
 use crate::schema;
 use diesel::expression_methods::NullableExpressionMethods;
 use diesel::prelude::*;
@@ -728,67 +728,66 @@ impl RequirementsRepository for DieselRepo {
         use crate::status_enums::ApprovalState;
         use schema::requirement_versions::dsl;
         let mut conn = self.get_conn()?;
-        let version: RequirementVersion = dsl::requirement_versions
-            .filter(dsl::id.eq(version_id))
-            .select(RequirementVersion::as_select())
-            .get_result(conn.as_mut())
-            .map_err(|e| {
-                if e == diesel::result::Error::NotFound {
-                    RepoError::NotFound
-                } else {
-                    e.into()
-                }
+        conn.as_mut().transaction::<_, RepoError, _>(|conn| {
+            // Lock the version, so that two decisions at once are taken in turn.
+            let version: RequirementVersion = dsl::requirement_versions
+                .find(version_id)
+                .for_update()
+                .select(RequirementVersion::as_select())
+                .first(conn)
+                .map_err(|e| match e {
+                    diesel::result::Error::NotFound => RepoError::NotFound,
+                    other => other.into(),
+                })?;
+            let current =
+                ApprovalState::from_db_string(&version.approval_state).ok_or_else(|| {
+                    RepoError::BadInput(format!(
+                        "invalid approval_state in DB: {}",
+                        version.approval_state
+                    ))
+                })?;
+            let target = ApprovalState::from_db_string(new_state).ok_or_else(|| {
+                RepoError::BadInput(format!("invalid approval_state: {}", new_state))
             })?;
-        let current = ApprovalState::from_db_string(&version.approval_state).ok_or_else(|| {
-            RepoError::BadInput(format!(
-                "invalid approval_state in DB: {}",
-                version.approval_state
-            ))
-        })?;
-        let target = ApprovalState::from_db_string(new_state)
-            .ok_or_else(|| RepoError::BadInput(format!("invalid approval_state: {}", new_state)))?;
-        if !current.can_transition_to(target) {
-            return Err(RepoError::BadInput(format!(
-                "invalid transition: {} -> {}",
-                version.approval_state, new_state
-            )));
-        }
-        // Idempotent: already in target state — return version unchanged
-        if current == target {
-            return Ok(version);
-        }
-        let now = chrono::Utc::now().naive_utc();
-        let (approved_by, approved_at) = if target == ApprovalState::Approved {
-            (Some(approved_by_user_id), Some(now))
-        } else {
-            (version.approved_by, version.approved_at)
-        };
-        let (reviewed_by, reviewed_at) = if target == ApprovalState::Reviewed {
-            (Some(approved_by_user_id), Some(now))
-        } else {
-            (version.reviewed_by, version.reviewed_at)
-        };
-        diesel::update(dsl::requirement_versions.filter(dsl::id.eq(version_id)))
-            .set((
-                dsl::approval_state.eq(target.to_db_string()),
-                dsl::approved_by.eq(approved_by),
-                dsl::approved_at.eq(approved_at),
-                dsl::reviewed_by.eq(reviewed_by),
-                dsl::reviewed_at.eq(reviewed_at),
-            ))
-            .execute(conn.as_mut())?;
-        drop(conn);
-        let _ = self.mark_links_suspect_for_requirement(
-            version.requirement_id,
-            "Approval state changed",
-            Some(version_id),
-            Some(approved_by_user_id),
-        )?;
-        let mut conn = self.get_conn()?;
-        dsl::requirement_versions
-            .filter(dsl::id.eq(version_id))
-            .select(RequirementVersion::as_select())
-            .get_result(conn.as_mut())
-            .map_err(RepoError::from)
+            if !current.can_transition_to(target) {
+                return Err(RepoError::BadInput(format!(
+                    "invalid transition: {} -> {}",
+                    version.approval_state, new_state
+                )));
+            }
+            // Idempotent: already in target state — return version unchanged
+            if current == target {
+                return Ok(version);
+            }
+            let now = chrono::Utc::now().naive_utc();
+            let (approved_by, approved_at) = if target == ApprovalState::Approved {
+                (Some(approved_by_user_id), Some(now))
+            } else {
+                (version.approved_by, version.approved_at)
+            };
+            let (reviewed_by, reviewed_at) = if target == ApprovalState::Reviewed {
+                (Some(approved_by_user_id), Some(now))
+            } else {
+                (version.reviewed_by, version.reviewed_at)
+            };
+            let updated = diesel::update(dsl::requirement_versions.find(version_id))
+                .set((
+                    dsl::approval_state.eq(target.to_db_string()),
+                    dsl::approved_by.eq(approved_by),
+                    dsl::approved_at.eq(approved_at),
+                    dsl::reviewed_by.eq(reviewed_by),
+                    dsl::reviewed_at.eq(reviewed_at),
+                ))
+                .returning(RequirementVersion::as_returning())
+                .get_result(conn)?;
+            super::matrix::mark_links_suspect(
+                conn,
+                version.requirement_id,
+                "Approval state changed",
+                Some(version_id),
+                Some(approved_by_user_id),
+            )?;
+            Ok(updated)
+        })
     }
 }

@@ -159,14 +159,30 @@ impl<'a> ProjectService<'a> {
                 status: payload.status,
                 group_id: payload.group_id,
             })?;
-            repo.add_project_member(&NewProjectMember {
+            if let Err(err) = repo.add_project_member(&NewProjectMember {
                 project_id: id,
                 user_id: owner_id,
                 role: 1, // Owner
-            })?;
+            }) {
+                drop(repo);
+                self.discard(actor, id);
+                return Err(err);
+            }
             id
         };
+        if let Err(err) = self.seed_defaults(actor, id) {
+            self.discard(actor, id);
+            return Err(err);
+        }
 
+        if let Ok(project) = self.get_by_id(id) {
+            self.audit_created(actor, id, &project);
+        }
+        Ok(id)
+    }
+
+    /// Give a new project its default statuses, workflow and catalog.
+    fn seed_defaults(&self, actor: &User, id: i32) -> Result<(), RepoError> {
         // Seed the project defaults through the explicit trusted path: the
         // actor need not be a member (e.g. `owner_id` names someone else).
         let bootstrap = ProjectBootstrap { project_id: id };
@@ -221,11 +237,7 @@ impl<'a> ProjectService<'a> {
                 project_id: id,
             },
         )?;
-
-        if let Ok(project) = self.get_by_id(id) {
-            self.audit_created(actor, id, &project);
-        }
-        Ok(id)
+        Ok(())
     }
 
     /// Update an existing project entry and log the change.
@@ -338,15 +350,28 @@ impl<'a> ProjectService<'a> {
         if !Self::can_delete(actor, &project) {
             return Err(RepoError::Unauthorized);
         }
-        let purge = self.state.repo_write().delete_project(id)?;
+        self.purge(actor, id)
+    }
+
+    /// Remove a project that could not be created completely.
+    pub(crate) fn discard(&self, actor: &User, id: i32) {
+        if let Err(err) = self.purge(actor, id) {
+            eprintln!("[marreq] could not remove the incomplete project {id}: {err}");
+        }
+    }
+
+    /// Delete the project and its unused files, and log it. Does not panic on a
+    /// poisoned lock: it also runs while a failed import unwinds.
+    fn purge(&self, actor: &User, id: i32) -> Result<ProjectPurge, RepoError> {
+        let purge = self.state.try_repo_write()?.delete_project(id)?;
 
         if let Some(storage) = crate::storage::installed() {
             for sha in &purge.attachment_blobs {
                 let state = self.state;
                 let _ = storage.delete_if_unused(sha, || {
                     state
-                        .repo_read()
-                        .attachment_blob_in_use(sha)
+                        .try_repo_read()
+                        .and_then(|repo| repo.attachment_blob_in_use(sha))
                         .unwrap_or(true)
                 });
             }
@@ -373,7 +398,11 @@ impl<'a> ProjectService<'a> {
             ip_address: None,
             user_agent: None,
         };
-        if let Err(_e) = self.state.repo_write().insert_log(&log) {
+        let logged = self
+            .state
+            .try_repo_write()
+            .and_then(|mut repo| repo.insert_log(&log));
+        if let Err(_e) = logged {
             #[cfg(debug_assertions)]
             eprintln!("audit: failed to log deletion of project {}: {_e}", p.id);
         }

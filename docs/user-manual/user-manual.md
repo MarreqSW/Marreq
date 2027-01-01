@@ -822,9 +822,10 @@ Import creates new requirements; it does not update existing ones. Custom attrib
 
 1. Go to **New project** (`/projects/new`) and open **Import from JSON bundle**, or visit `/projects/import-bundle`.
 2. Upload a bundle exported from Reports: the `.json` bundle or the `.zip` bundle with files. Optionally choose a group namespace you manage.
-3. Marreq **creates a new project** (it does not merge into an existing one). Catalog tags, requirement and verification reference codes, matrix links, and comments are restored. Authors and members are matched by username or email on this instance; missing users are skipped or mapped to you.
-4. From a `.zip` bundle, each file is attached to its requirement or verification with the same checks as a manual upload ([§4.9](#49-attachments)): allowed types, the per-file limit and the new project's storage limit ([§3.4](#34-project-storage)). A file that fails a check is skipped and listed as a warning; the rest of the project is imported. Archives can be up to 100 MB (`MARREQ_REQIFZ_MAX_MB`).
-5. Without warnings you land on the new project's dashboard; otherwise the warnings are shown first, with **Open project**.
+3. Marreq **creates a new project** (it does not merge into an existing one). Catalog tags, requirement and verification reference codes, matrix links, and comments are restored. The import works as a whole or not at all: if an item cannot be created, no project is left behind and the message says which items failed.
+4. **You become the author** of everything imported, because the file is no proof of who wrote it. A comment by somebody else starts with *Originally by …*; for requirements and verifications, the original names are kept in the audit log, which instance administrators can read. Members and reviewers are added by username only if you can already see them: people who share a project with you, or everybody if you are an instance administrator. A warning says how many were not added.
+5. From a `.zip` bundle, each file is attached to its requirement or verification with the same checks as a manual upload ([§4.9](#49-attachments)): allowed types, the per-file limit and the new project's storage limit ([§3.4](#34-project-storage)). A file that fails a check is skipped and listed as a warning; the rest of the project is imported. Archives can be up to 100 MB (`MARREQ_REQIFZ_MAX_MB`).
+6. Without warnings you land on the new project's dashboard; otherwise the warnings are shown first, with **Open project**.
 
 This is separate from in-project Excel/CSV and ReqIF import, which add records to the project you already have open.
 

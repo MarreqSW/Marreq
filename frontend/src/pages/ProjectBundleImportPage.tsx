@@ -73,7 +73,12 @@ export default function ProjectBundleImportPage() {
           <p className="text-sm text-stitch-muted mt-1 mb-6">
             Creates a <strong>new</strong> project from a bundle exported from Reports: the{' '}
             <code>.json</code> bundle, or the <code>.zip</code> bundle with attachment files. It
-            does not merge into an existing project.
+            does not merge into an existing project. If an item cannot be created, nothing is
+            imported.
+          </p>
+          <p className="text-sm text-stitch-muted -mt-4 mb-6">
+            You become the author of everything imported. Comments written by other people say who
+            wrote them originally.
           </p>
           <p className="text-sm text-stitch-muted -mt-4 mb-6">
             Files are stored within the new project&apos;s storage quota. A file that is too large,

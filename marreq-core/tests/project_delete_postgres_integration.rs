@@ -12,10 +12,15 @@ use diesel::connection::SimpleConnection;
 use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use diesel::sql_types::BigInt;
+use marreq_core::app::AppState;
+use marreq_core::importers::project_bundle::{import_bundle, parse_bundle};
 use marreq_core::repository::errors::RepoError;
 use marreq_core::repository::{
-    DieselRepo, NotificationRepository, ProjectMembersRepository, ProjectsRepository,
+    CacheRepository, DieselRepo, NotificationRepository, ProjectMembersRepository,
+    ProjectsRepository, UserRepository,
 };
+use serde_json::json;
+use std::sync::{Arc, RwLock};
 
 #[derive(QueryableByName)]
 struct Count {
@@ -285,7 +290,99 @@ fn deleting_a_project_removes_everything_and_keeps_baselines_immutable_elsewhere
         2
     );
 
+    an_import_that_fails_leaves_nothing_behind(&mut conn);
+
     wait_for_quiet_pool(&repo);
+}
+
+/// A project bundle is imported as a whole or not at all: the cleanup has to
+/// work with the real foreign keys and triggers, at any point of the import.
+fn an_import_that_fails_leaves_nothing_behind(conn: &mut PgConnection) {
+    let state = AppState {
+        repo: Arc::new(RwLock::new(CacheRepository::new(
+            DieselRepo::new().expect("repo"),
+            60,
+        ))),
+    };
+    let member = state.repo_read().get_user_by_id(2).expect("member");
+    let bundle = |extra: serde_json::Value| {
+        let mut bundle = json!({
+            "format": "marreq.project-bundle.v1",
+            "project": { "name": "Imported" },
+            "requirements": [
+                { "reference_code": "REQ-1", "title": "Parent", "description": "text", "author_username": "owner" },
+                { "reference_code": "REQ-2", "title": "Child", "description": "text",
+                  "parent_links": [{ "reference_code": "REQ-1", "link_type": "DERIVES_FROM" }] },
+            ],
+            "verifications": [{ "reference_code": "VER-1", "name": "Test", "description": "text", "source": "lab", "author_username": "owner" }],
+            "matrix": [{ "requirement_reference_code": "REQ-1", "verification_reference_code": "VER-1" }],
+            "comments": [{ "requirement_reference_code": "REQ-1", "body": "Fine.", "author_username": "owner" }],
+            "use_cases": [{ "reference_code": "UC-1", "document": { "schema": "marreq.use-case.v1", "title": "Draft" } }],
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            bundle[key] = value.clone();
+        }
+        parse_bundle(bundle.to_string().as_bytes()).expect("bundle")
+    };
+    let leftovers = |conn: &mut PgConnection| {
+        [
+            "projects",
+            "project_members",
+            "requirement_status",
+            "custom_field_definitions",
+            "requirements",
+            "requirement_comments",
+            "requirement_version_links",
+            "verifications",
+            "matrix",
+            "use_cases",
+        ]
+        .map(|t| (t, count(conn, &format!("SELECT count(*) AS n FROM {t}"))))
+    };
+
+    for (extra, reason) in [
+        (
+            json!({ "catalog": { "custom_fields": [{ "label": "X", "field_type": "no-such-type" }] } }),
+            "stops in the catalog",
+        ),
+        (
+            json!({ "use_cases": [{ "reference_code": "UC-1", "document": { "title": 7 } }] }),
+            "fails on the last item",
+        ),
+    ] {
+        import_bundle(&state, &member, bundle(extra), None).expect_err(reason);
+        let left = leftovers(conn);
+        assert!(left.iter().all(|(_, n)| *n == 0), "{reason}: {left:?}");
+    }
+
+    let done = import_bundle(&state, &member, bundle(json!({})), None).expect("import");
+    assert!(done.errors.is_empty(), "{:?}", done.errors);
+    let filled = leftovers(conn);
+    assert!(
+        filled
+            .iter()
+            .all(|(t, n)| *n > 0 || *t == "custom_field_definitions"),
+        "{filled:?}"
+    );
+    assert_eq!(
+        count(
+            conn,
+            "SELECT (SELECT count(*) FROM requirement_versions WHERE author_id = 1)
+                  + (SELECT count(*) FROM verifications WHERE author_id = 1)
+                  + (SELECT count(*) FROM requirement_comments WHERE author_id = 1) AS n"
+        ),
+        0,
+        "nothing is attributed to the person the bundle names"
+    );
+    assert_eq!(
+        count(
+            conn,
+            "SELECT count(*) AS n FROM logs WHERE action_type = 'IMPORT' AND user_id = 2 AND project_id IS NOT NULL
+               AND description LIKE '%according to the bundle: owner'"
+        ),
+        2,
+        "the audit log keeps the original author"
+    );
 }
 
 /// r2d2 opens connections in the background to keep `min_idle` after

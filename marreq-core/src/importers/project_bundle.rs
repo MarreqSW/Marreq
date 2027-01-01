@@ -14,16 +14,17 @@ use rocket::serde::{Deserialize, Serialize};
 
 use crate::app::{AppState, DieselCachedRepo};
 use crate::models::{
-    CustomFieldDefinitionPayload, CustomFieldValueInput, NewApplicability, NewCategory, NewProject,
-    NewProjectMember, NewRequirement, NewRequirementComment, NewRequirementStatus, NewVerification,
-    NewVerificationMethod, NewVerificationStatus, UpdateProject, User,
+    ActionType, CustomFieldDefinitionPayload, CustomFieldValueInput, EntityType, NewApplicability,
+    NewCategory, NewLog, NewProject, NewProjectMember, NewRequirement, NewRequirementComment,
+    NewRequirementStatus, NewVerification, NewVerificationMethod, NewVerificationStatus,
+    UpdateProject, User,
 };
 use crate::namespaces::project_base_path;
 use crate::permissions::{ROLE_ADMIN, ROLE_AUTHOR, ROLE_REVIEWER, ROLE_VIEWER};
 use crate::repository::errors::RepoError;
 use crate::repository::{
-    AttachmentsRepository, CustomFieldRepository, LookupRepository, MatrixRepository,
-    ProjectMembersRepository, ProjectReviewersRepository, ProjectsRepository,
+    AttachmentsRepository, CustomFieldRepository, LogRepository, LookupRepository,
+    MatrixRepository, ProjectMembersRepository, ProjectReviewersRepository, ProjectsRepository,
     RequirementCommentsRepository, RequirementVersionLinksRepository, RequirementsRepository,
     UseCasesRepository, UserRepository, VerificationsRepository,
 };
@@ -576,6 +577,8 @@ pub fn export_bundle(
     })
 }
 
+/// Create a project from a bundle, as a whole or not at all. Blocking; call
+/// from `spawn_blocking`.
 pub fn import_bundle(
     state: &AppState<DieselCachedRepo>,
     actor: &User,
@@ -601,6 +604,7 @@ fn import_bundle_with_files(
     let mut warnings = Vec::new();
     let mut errors = Vec::new();
     let mut counts = BundleImportedCounts::default();
+    let people = People::visible_to(state, actor)?;
 
     let project_service = ProjectService::new(state);
     let status = bundle
@@ -619,6 +623,13 @@ fn import_bundle_with_files(
             group_id,
         },
     )?;
+    // Any early return from here on, or a panic, removes the new project.
+    let unfinished = UnfinishedImport {
+        service: &project_service,
+        actor,
+        project_id,
+        finished: false,
+    };
     if status != ProjectStatus::Active {
         let project = project_service.get_by_id(project_id)?;
         let _ = project_service.update(
@@ -647,11 +658,22 @@ fn import_bundle_with_files(
         state,
         project_id,
         actor,
+        &people,
         &bundle.members,
         &bundle.reviewers,
         &mut warnings,
         &mut counts,
     )?;
+    let reviewers = ReviewerLookup {
+        members: state
+            .repo_read()
+            .get_members_by_project(project_id)?
+            .into_iter()
+            .map(|m| m.user_id)
+            .collect(),
+        people: &people,
+        fallback: actor.id,
+    };
 
     let req_ids = import_requirements(
         state,
@@ -659,6 +681,7 @@ fn import_bundle_with_files(
         project_id,
         &bundle.requirements,
         &catalog,
+        &reviewers,
         &mut warnings,
         &mut errors,
         &mut counts,
@@ -669,6 +692,7 @@ fn import_bundle_with_files(
         project_id,
         &bundle.verifications,
         &catalog,
+        &reviewers,
         &mut warnings,
         &mut errors,
         &mut counts,
@@ -704,6 +728,9 @@ fn import_bundle_with_files(
         &mut errors,
         &mut counts,
     )?;
+    if !errors.is_empty() {
+        return Err(RepoError::BadInput(rejection(&errors)));
+    }
     import_attachments(
         state,
         actor,
@@ -715,8 +742,10 @@ fn import_bundle_with_files(
         &mut warnings,
         &mut counts,
     );
+    note_original_authors(&bundle, actor, &mut warnings);
 
     let project = project_service.get_by_id(project_id)?;
+    unfinished.keep();
     Ok(BundleImportResult {
         project_id,
         slug: project.slug.clone(),
@@ -725,6 +754,150 @@ fn import_bundle_with_files(
         warnings,
         errors,
     })
+}
+
+/// A project whose import has not finished. Dropping it removes the project, so
+/// an import that fails leaves nothing behind.
+struct UnfinishedImport<'a> {
+    service: &'a ProjectService<'a>,
+    actor: &'a User,
+    project_id: i32,
+    finished: bool,
+}
+
+impl UnfinishedImport<'_> {
+    fn keep(mut self) {
+        self.finished = true;
+    }
+}
+
+impl Drop for UnfinishedImport<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.service.discard(self.actor, self.project_id);
+        }
+    }
+}
+
+/// Why a bundle was refused: the first problems, and how many more there are.
+fn rejection(errors: &[String]) -> String {
+    const SHOWN: usize = 10;
+    let mut message = format!(
+        "Nothing was imported. The bundle has items that cannot be created: {}",
+        errors[..errors.len().min(SHOWN)].join("; ")
+    );
+    if errors.len() > SHOWN {
+        message.push_str(&format!("; and {} more", errors.len() - SHOWN));
+    }
+    message
+}
+
+/// The accounts a bundle may refer to: those the importer can already see. An
+/// instance administrator sees every account, anyone else the members of their
+/// own projects. Other names are treated like names that do not exist, so an
+/// import cannot be used to find out who has an account.
+struct People {
+    ids: HashMap<String, i32>,
+}
+
+impl People {
+    fn visible_to(state: &AppState<DieselCachedRepo>, actor: &User) -> Result<Self, RepoError> {
+        let repo = state.repo_read();
+        let mut users = repo.get_users_all()?;
+        if !actor.is_admin {
+            let mut visible = HashSet::from([actor.id]);
+            for membership in repo.get_projects_for_user(actor.id)? {
+                let members = repo.get_members_by_project(membership.project_id)?;
+                visible.extend(members.into_iter().map(|m| m.user_id));
+            }
+            users.retain(|u| visible.contains(&u.id));
+        }
+        Ok(Self {
+            ids: users
+                .into_iter()
+                .map(|u| (u.username.to_lowercase(), u.id))
+                .collect(),
+        })
+    }
+
+    fn find(&self, username: &str) -> Option<i32> {
+        self.ids.get(&username.trim().to_lowercase()).copied()
+    }
+}
+
+/// Resolves the reviewer of an item: a member of the new project, or the importer.
+struct ReviewerLookup<'a> {
+    members: HashSet<i32>,
+    people: &'a People,
+    fallback: i32,
+}
+
+impl ReviewerLookup<'_> {
+    fn resolve(&self, username: Option<&str>) -> i32 {
+        username
+            .and_then(|name| self.people.find(name))
+            .filter(|id| self.members.contains(id))
+            .unwrap_or(self.fallback)
+    }
+}
+
+/// The author a bundle names, when it is not the importer. Everything imported
+/// belongs to the importer, because the file is no proof of who wrote it; this
+/// name is only ever shown as text.
+fn original_author(username: Option<&str>, actor: &User) -> Option<String> {
+    const MAX_CHARS: usize = 100;
+    let name: String = username?
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | ' '))
+        .take(MAX_CHARS)
+        .collect();
+    let name = name.trim();
+    (!name.is_empty() && !names_match(name, &actor.username)).then(|| name.to_string())
+}
+
+/// Keep the author named in the bundle in the audit log.
+fn log_original_author(
+    state: &AppState<DieselCachedRepo>,
+    actor: &User,
+    project_id: i32,
+    entity: EntityType,
+    entity_id: i32,
+    username: Option<&str>,
+) -> Result<(), RepoError> {
+    let Some(name) = original_author(username, actor) else {
+        return Ok(());
+    };
+    state.repo_write().insert_log(&NewLog {
+        user_id: actor.id,
+        action_type: ActionType::Import.to_string(),
+        entity_type: entity.to_string(),
+        entity_id: Some(entity_id),
+        project_id: Some(project_id),
+        old_values: None,
+        new_values: None,
+        description: Some(format!(
+            "Imported from a project bundle; original author according to the bundle: {name}"
+        )),
+        ip_address: None,
+        user_agent: None,
+    })
+}
+
+/// Tell the importer that they are recorded as the author of other people's items.
+fn note_original_authors(bundle: &ProjectBundle, actor: &User, warnings: &mut Vec<String>) {
+    let authors = bundle
+        .requirements
+        .iter()
+        .map(|r| &r.author_username)
+        .chain(bundle.verifications.iter().map(|v| &v.author_username));
+    let count = authors
+        .filter(|name| original_author(name.as_deref(), actor).is_some())
+        .count();
+    if count > 0 {
+        warnings.push(format!(
+            "you are recorded as the author of {count} requirement(s) and verification(s) that name another author; an administrator can find the original names in the audit log"
+        ));
+    }
 }
 
 /// Attach the bundle's files to the imported requirements and verifications.
@@ -1092,58 +1265,52 @@ fn import_members(
     state: &AppState<DieselCachedRepo>,
     project_id: i32,
     actor: &User,
+    people: &People,
     members: &[BundleMember],
     reviewers: &[String],
     warnings: &mut Vec<String>,
     counts: &mut BundleImportedCounts,
 ) -> Result<(), RepoError> {
-    let users = state.repo_read().get_users_all()?;
+    let mut member_ids = HashSet::from([actor.id]);
+    let mut skipped_members = 0;
     for member in members {
-        let Some(user) = find_user(&users, &member.username) else {
-            warnings.push(format!(
-                "skipped member '{}': user does not exist on this instance",
-                member.username
-            ));
-            continue;
-        };
-        if user.id == actor.id {
+        if names_match(&member.username, &actor.username) {
             continue;
         }
-        let already = state
-            .repo_read()
-            .get_members_by_project(project_id)?
-            .iter()
-            .any(|m| m.user_id == user.id);
-        if already {
+        let Some(user_id) = people.find(&member.username) else {
+            skipped_members += 1;
+            continue;
+        };
+        if !member_ids.insert(user_id) {
             continue;
         }
         state.repo_write().add_project_member(&NewProjectMember {
             project_id,
-            user_id: user.id,
+            user_id,
             role: parse_role(&member.role),
         })?;
         counts.members += 1;
     }
-    let member_ids: HashSet<i32> = state
-        .repo_read()
-        .get_members_by_project(project_id)?
-        .into_iter()
-        .map(|m| m.user_id)
-        .collect();
-    let reviewer_ids: Vec<i32> = reviewers
-        .iter()
-        .filter_map(|name| {
-            let user = find_user(&users, name)?;
-            if member_ids.contains(&user.id) {
-                Some(user.id)
-            } else {
-                warnings.push(format!(
-                    "skipped reviewer '{name}': not a member of the imported project"
-                ));
-                None
-            }
-        })
-        .collect();
+    // Neither warning says which names, or whether they have an account.
+    if skipped_members > 0 {
+        warnings.push(format!(
+            "{skipped_members} member(s) of the bundle were not added; add them in the project settings"
+        ));
+    }
+    let mut reviewer_ids = Vec::new();
+    let mut skipped_reviewers = 0;
+    for name in reviewers {
+        match people.find(name).filter(|id| member_ids.contains(id)) {
+            Some(id) if reviewer_ids.contains(&id) => {}
+            Some(id) => reviewer_ids.push(id),
+            None => skipped_reviewers += 1,
+        }
+    }
+    if skipped_reviewers > 0 {
+        warnings.push(format!(
+            "{skipped_reviewers} project reviewer(s) of the bundle were not added; choose them in the project settings"
+        ));
+    }
     if !reviewer_ids.is_empty() {
         counts.reviewers = reviewer_ids.len();
         state
@@ -1160,11 +1327,11 @@ fn import_requirements(
     project_id: i32,
     items: &[BundleRequirement],
     catalog: &CatalogMaps,
+    reviewers: &ReviewerLookup<'_>,
     warnings: &mut Vec<String>,
     errors: &mut Vec<String>,
     counts: &mut BundleImportedCounts,
 ) -> Result<HashMap<String, i32>, RepoError> {
-    let users = state.repo_read().get_users_all()?;
     let ordered = topo_by_parents(
         items,
         |r| r.reference_code.clone(),
@@ -1193,8 +1360,7 @@ fn import_requirements(
             &catalog.applicability,
             catalog.default_applicability,
         );
-        let author_id = resolve_user(&users, req.author_username.as_deref(), actor.id);
-        let reviewer_id = resolve_user(&users, req.reviewer_username.as_deref(), actor.id);
+        let reviewer_id = reviewers.resolve(req.reviewer_username.as_deref());
         let method_ids: Vec<i32> = req
             .verification_method_tags
             .iter()
@@ -1232,7 +1398,7 @@ fn import_requirements(
             id: None,
             title: req.title.clone(),
             description: req.description.clone(),
-            author_id,
+            author_id: actor.id,
             category_id,
             status_id,
             reference_code: req.reference_code.clone(),
@@ -1294,6 +1460,16 @@ fn import_requirements(
                 }
             }
         }
+        if let Some(&id) = ids.get(&req.reference_code) {
+            log_original_author(
+                state,
+                actor,
+                project_id,
+                EntityType::Requirement,
+                id,
+                req.author_username.as_deref(),
+            )?;
+        }
     }
     Ok(ids)
 }
@@ -1305,11 +1481,11 @@ fn import_verifications(
     project_id: i32,
     items: &[BundleVerification],
     catalog: &CatalogMaps,
+    reviewers: &ReviewerLookup<'_>,
     warnings: &mut Vec<String>,
     errors: &mut Vec<String>,
     counts: &mut BundleImportedCounts,
 ) -> Result<HashMap<String, i32>, RepoError> {
-    let users = state.repo_read().get_users_all()?;
     let ordered = topo_by_parents(
         items,
         |v| v.reference_code.clone(),
@@ -1344,8 +1520,8 @@ fn import_verifications(
                 .verification_method_tag
                 .as_ref()
                 .and_then(|tag| catalog.methods.get(&tag.to_lowercase()).copied()),
-            author_id: resolve_user(&users, ver.author_username.as_deref(), actor.id),
-            reviewer_id: resolve_user(&users, ver.reviewer_username.as_deref(), actor.id),
+            author_id: actor.id,
+            reviewer_id: reviewers.resolve(ver.reviewer_username.as_deref()),
         };
         match service.create(actor, payload.clone()) {
             Ok(id) => {
@@ -1371,6 +1547,16 @@ fn import_verifications(
                     }
                 }
             }
+        }
+        if let Some(&id) = ids.get(&ver.reference_code) {
+            log_original_author(
+                state,
+                actor,
+                project_id,
+                EntityType::Verification,
+                id,
+                ver.author_username.as_deref(),
+            )?;
         }
     }
     Ok(ids)
@@ -1424,7 +1610,6 @@ fn import_comments(
     errors: &mut Vec<String>,
     counts: &mut BundleImportedCounts,
 ) -> Result<(), RepoError> {
-    let users = state.repo_read().get_users_all()?;
     for comment in comments {
         let Some(req_id) = req_ids.get(&comment.requirement_reference_code) else {
             warnings.push(format!(
@@ -1434,14 +1619,17 @@ fn import_comments(
             continue;
         };
         let req = state.repo_read().get_requirement_by_id(*req_id)?;
-        let author_id = resolve_user(&users, comment.author_username.as_deref(), actor.id);
+        let body = match original_author(comment.author_username.as_deref(), actor) {
+            Some(name) => format!("Originally by {name}:\n\n{}", comment.body),
+            None => comment.body.clone(),
+        };
         match state
             .repo_write()
             .insert_requirement_comment(&NewRequirementComment {
                 requirement_id: *req_id,
                 requirement_version_id: req.current_version_id,
-                author_id,
-                body: comment.body.clone(),
+                author_id: actor.id,
+                body,
                 mcp_idempotency_identity: None,
             }) {
             Ok(_) => counts.comments += 1,
@@ -1604,17 +1792,6 @@ fn parse_role(role: &str) -> i32 {
 
 fn names_match(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
-}
-
-fn find_user<'a>(users: &'a [User], name: &str) -> Option<&'a User> {
-    users.iter().find(|u| {
-        names_match(&u.username, name) || names_match(&u.email, name) || names_match(&u.name, name)
-    })
-}
-
-fn resolve_user(users: &[User], name: Option<&str>, fallback: i32) -> i32 {
-    name.and_then(|n| find_user(users, n).map(|u| u.id))
-        .unwrap_or(fallback)
 }
 
 fn lookup_tagged<T>(

@@ -8,7 +8,7 @@ use marreq_core::permissions::ROLE_VIEWER;
 use marreq_core::status_enums::ProjectStatus;
 use rocket::http::{ContentType, Cookie, Status};
 use rocket::local::asynchronous::Client;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub(crate) mod test_support {
     use super::*;
@@ -355,4 +355,156 @@ async fn import_bundle_round_trip_creates_new_project() {
         .map(|r| r["reference_code"].as_str().unwrap_or(""))
         .collect();
     assert!(codes.contains(&"SAT-PWR-001"));
+}
+
+async fn import(client: &Client, user_id: i32, bundle: &Value) -> (Status, Value) {
+    let (ct, body) = json_file_body("bundle.json", &bundle.to_string());
+    let response = client
+        .post("/api/projects/imports/bundle")
+        .header(ct)
+        .private_cookie(session_cookie(client, user_id))
+        .body(body)
+        .dispatch()
+        .await;
+    let status = response.status();
+    (status, response.into_json().await.unwrap_or(Value::Null))
+}
+
+/// A bundle whose content names `author` everywhere.
+fn bundle_by(author: &str) -> Value {
+    json!({
+        "format": "marreq.project-bundle.v1",
+        "project": { "name": "Imported" },
+        "requirements": [{
+            "reference_code": "REQ-1", "title": "Bus voltage", "description": "28V.",
+            "author_username": author, "reviewer_username": author,
+        }],
+        "verifications": [{
+            "reference_code": "VER-1", "name": "Measure it", "description": "With a meter.",
+            "source": "lab", "author_username": author, "reviewer_username": author,
+        }],
+        "comments": [{
+            "requirement_reference_code": "REQ-1", "body": "I approve this.",
+            "author_username": author,
+        }],
+    })
+}
+
+const ADMIN: i32 = 1;
+/// Not an administrator; shares project 1 with `ADMIN` only.
+const VIEWER: i32 = 2;
+
+fn with_repo<T>(
+    client: &Client,
+    read: impl FnOnce(&marreq_core::repository::diesel_repo_mock::DieselRepoMock) -> T,
+) -> T {
+    let state = client.rocket().state::<TestAppState>().unwrap();
+    read(state.repo.read().unwrap().inner_repo())
+}
+
+#[rocket::async_test]
+async fn a_bundle_that_fails_leaves_nothing_behind() {
+    // An item that cannot be created, after everything else was.
+    let mut bad_item = bundle_by("viewer");
+    bad_item["use_cases"] = json!([{ "reference_code": "UC-1", "document": { "title": 7 } }]);
+    let mut bad_requirement = bundle_by("viewer");
+    bad_requirement["requirements"][0]["title"] = json!("");
+
+    for (bundle, reason) in [
+        (bad_item, "use case 'UC-1'"),
+        (bad_requirement, "requirement 'REQ-1'"),
+    ] {
+        let client = test_client(bundle_repo()).await;
+        let (status, body) = import(&client, VIEWER, &bundle).await;
+        assert_eq!(status, Status::BadRequest, "{body}");
+        assert!(body["message"].as_str().unwrap().contains(reason), "{body}");
+        with_repo(&client, |repo| {
+            assert_eq!(repo.projects.keys().collect::<Vec<_>>(), [&1]);
+            assert!(repo.requirements.values().all(|r| r.project_id == 1));
+            assert!(repo.verifications.values().all(|v| v.project_id == 1));
+            assert!(repo.project_members.iter().all(|m| m.project_id == 1));
+            assert_eq!(repo.requirement_comments.len(), 1);
+        });
+    }
+}
+
+#[rocket::async_test]
+async fn imported_content_belongs_to_the_importer() {
+    let client = test_client(bundle_repo()).await;
+    let (status, result) = import(&client, VIEWER, &bundle_by("admin")).await;
+    assert_eq!(status, Status::Ok, "{result}");
+    let project = result["project_id"].as_i64().unwrap() as i32;
+    with_repo(&client, |repo| {
+        let req = repo
+            .requirements
+            .values()
+            .find(|r| r.project_id == project)
+            .unwrap();
+        // The named reviewer is not a member of the new project either.
+        assert_eq!((req.author_id, req.reviewer_id), (VIEWER, VIEWER));
+        let ver = repo
+            .verifications
+            .values()
+            .find(|v| v.project_id == project)
+            .unwrap();
+        assert_eq!((ver.author_id, ver.reviewer_id), (VIEWER, VIEWER));
+        let comment = repo.requirement_comments.last().unwrap();
+        assert_eq!(comment.author_id, VIEWER);
+        assert_eq!(comment.body, "Originally by admin:\n\nI approve this.");
+    });
+    let warnings = result["warnings"].to_string();
+    assert!(
+        warnings.contains("recorded as the author of 2"),
+        "{warnings}"
+    );
+}
+
+#[rocket::async_test]
+async fn your_own_content_gets_no_note() {
+    let client = test_client(bundle_repo()).await;
+    let (_, result) = import(&client, VIEWER, &bundle_by("Viewer")).await;
+    assert_eq!(result["warnings"], json!([]));
+    with_repo(&client, |repo| {
+        assert_eq!(
+            repo.requirement_comments.last().unwrap().body,
+            "I approve this."
+        );
+    });
+}
+
+#[rocket::async_test]
+async fn importing_does_not_reveal_who_has_an_account() {
+    // "outsider" has an account the importer cannot see; "nobody" does not exist.
+    let mut results = Vec::new();
+    for name in ["outsider", "outsider@example.com", "nobody"] {
+        let client = test_client(bundle_repo()).await;
+        let mut bundle = bundle_by(name);
+        bundle["members"] = json!([{ "username": name, "role": "viewer" }]);
+        bundle["reviewers"] = json!([name]);
+        let (status, result) = import(&client, VIEWER, &bundle).await;
+        assert_eq!(status, Status::Ok, "{result}");
+        assert!(!result["warnings"].to_string().contains(name), "{result}");
+        results.push(result);
+    }
+    assert_eq!(results[0], results[2]);
+    assert_eq!(results[1], results[2]);
+}
+
+#[rocket::async_test]
+async fn members_the_importer_can_see_are_added() {
+    for (importer, other, added) in [
+        // They share project 1.
+        (VIEWER, "admin", 1),
+        // Administrators see every account.
+        (ADMIN, "outsider", 1),
+        (VIEWER, "outsider", 0),
+    ] {
+        let client = test_client(bundle_repo()).await;
+        let mut bundle = bundle_by(other);
+        bundle["members"] = json!([{ "username": other, "role": "reviewer" }]);
+        bundle["reviewers"] = json!([other]);
+        let (_, result) = import(&client, importer, &bundle).await;
+        assert_eq!(result["imported_counts"]["members"], added, "{result}");
+        assert_eq!(result["imported_counts"]["reviewers"], added, "{result}");
+    }
 }

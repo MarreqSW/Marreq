@@ -2066,9 +2066,17 @@ or the <code>.zip</code> bundle with files. Optionally choose a group
 namespace you manage.</li>
 <li>Marreq <strong>creates a new project</strong> (it does not merge
 into an existing one). Catalog tags, requirement and verification
-reference codes, matrix links, and comments are restored. Authors and
-members are matched by username or email on this instance; missing users
-are skipped or mapped to you.</li>
+reference codes, matrix links, and comments are restored. The import
+works as a whole or not at all: if an item cannot be created, no project
+is left behind and the message says which items failed.</li>
+<li><strong>You become the author</strong> of everything imported,
+because the file is no proof of who wrote it. A comment by somebody else
+starts with <em>Originally by …</em>; for requirements and
+verifications, the original names are kept in the audit log, which
+instance administrators can read. Members and reviewers are added by
+username only if you can already see them: people who share a project
+with you, or everybody if you are an instance administrator. A warning
+says how many were not added.</li>
 <li>From a <code>.zip</code> bundle, each file is attached to its
 requirement or verification with the same checks as a manual upload (<a
 href="#49-attachments">§4.9</a>): allowed types, the per-file limit and

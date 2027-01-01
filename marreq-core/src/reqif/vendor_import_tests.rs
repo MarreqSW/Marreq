@@ -7,7 +7,7 @@
 use super::import::{ImportConfig, object_to_fields, parse_reqif};
 use crate::app::{AppState, DieselCachedRepo};
 use crate::models::{
-    Applicability, Category, Project, RequirementStatus, User, VerificationMethod,
+    Applicability, Category, Project, ProjectMember, RequirementStatus, User, VerificationMethod,
 };
 use crate::repository::CacheRepository;
 use crate::repository::diesel_repo_mock::DieselRepoMock;
@@ -36,6 +36,17 @@ fn epoch() -> NaiveDateTime {
 }
 
 fn blank_project() -> (AppState<DieselCachedRepo>, User, ImportConfig) {
+    let (repo, user, config) = blank_repo();
+    (state_with(repo), user, config)
+}
+
+fn state_with(repo: DieselRepoMock) -> AppState<DieselCachedRepo> {
+    AppState {
+        repo: Arc::new(RwLock::new(CacheRepository::new(repo, 0))),
+    }
+}
+
+fn blank_repo() -> (DieselRepoMock, User, ImportConfig) {
     let mut repo = DieselRepoMock::default();
     let mut user = DieselRepoMock::make_user(1, "importer", "hash");
     user.is_admin = true;
@@ -98,9 +109,6 @@ fn blank_project() -> (AppState<DieselCachedRepo>, User, ImportConfig) {
             project_id: 1,
         },
     );
-    let state = AppState {
-        repo: Arc::new(RwLock::new(CacheRepository::new(repo, 0))),
-    };
     let config = ImportConfig {
         project_id: 1,
         default_status_id: 1,
@@ -110,7 +118,7 @@ fn blank_project() -> (AppState<DieselCachedRepo>, User, ImportConfig) {
         author_id: 1,
         reviewer_id: 1,
     };
-    (state, user, config)
+    (repo, user, config)
 }
 
 fn expected_link_count(doc: &crate::reqif::import::ParsedDocument) -> usize {
@@ -683,4 +691,65 @@ fn test_reqif_vendor_fixture_semantic_matrix() {
             result.success
         );
     }
+}
+
+/// Only a reviewer may import a requirement in a status other than the draft one.
+#[test]
+fn a_status_in_the_file_needs_a_reviewer() {
+    let object = |id: &str, status: &str| {
+        format!(
+            r#"<SPEC-OBJECT IDENTIFIER="{id}" LONG-NAME="Requirement {id}"><VALUES>
+              <ATTRIBUTE-VALUE-STRING THE-VALUE="{status}"><DEFINITION>
+                <ATTRIBUTE-DEFINITION-STRING-REF>status</ATTRIBUTE-DEFINITION-STRING-REF>
+              </DEFINITION></ATTRIBUTE-VALUE-STRING>
+            </VALUES><TYPE><SPEC-OBJECT-TYPE-REF>type</SPEC-OBJECT-TYPE-REF></TYPE></SPEC-OBJECT>"#
+        )
+    };
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+        <REQ-IF xmlns="http://www.omg.org/spec/ReqIF/20110401/reqif.xsd"><CORE-CONTENT><REQ-IF-CONTENT>
+          <SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER="type"><SPEC-ATTRIBUTES>
+            <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="status" LONG-NAME="Status"/>
+          </SPEC-ATTRIBUTES></SPEC-OBJECT-TYPE></SPEC-TYPES>
+          <SPEC-OBJECTS>{}{}</SPEC-OBJECTS>
+        </REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"#,
+        object("a", "Accepted"),
+        object("b", "Draft"),
+    );
+    let import = |reviewer: bool| {
+        let (mut repo, mut user, mut config) = blank_repo();
+        user.is_admin = false;
+        repo.users.insert(user.id, user.clone());
+        repo.project_members.push(ProjectMember {
+            project_id: 1,
+            user_id: user.id,
+            role: crate::permissions::ROLE_AUTHOR,
+            created_at: epoch(),
+            updated_at: epoch(),
+        });
+        let reviewers = if reviewer { vec![user.id] } else { vec![99] };
+        repo.project_reviewers.insert(1, reviewers);
+        let mut accepted = repo.requirement_statuses[&1].clone();
+        accepted.id = 2;
+        accepted.title = "Accepted".into();
+        accepted.tag = "ACC".into();
+        repo.requirement_statuses.insert(2, accepted);
+        let state = state_with(repo);
+        // A default that is not the draft status is not a way around the rule.
+        config.default_status_id = 2;
+        let result = ReqIFService::new(&state)
+            .import_into_project(xml.as_bytes(), &config, &user)
+            .unwrap();
+        assert_eq!(result.imported_count, 2, "{:?}", result.errors);
+        let repo = state.repo.read().unwrap();
+        let status =
+            |id: &str| repo.inner_repo().requirements[&result.object_requirement_ids[id]].status_id;
+        let warned = result
+            .warnings
+            .iter()
+            .any(|w| w.contains("project reviewers"));
+        ((status("a"), status("b")), warned)
+    };
+    assert_eq!(import(true), ((2, 1), false));
+    assert_eq!(import(false), ((1, 1), true));
 }

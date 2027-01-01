@@ -121,7 +121,8 @@ where
     Ok(())
 }
 
-fn author_default_requirement_status_id(statuses: &[RequirementStatus]) -> Option<i32> {
+/// The status a requirement gets when its author may not choose one: the draft-like one.
+pub(crate) fn author_default_requirement_status_id(statuses: &[RequirementStatus]) -> Option<i32> {
     if statuses.is_empty() {
         return None;
     }

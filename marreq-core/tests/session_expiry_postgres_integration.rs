@@ -13,7 +13,10 @@ use diesel::connection::SimpleConnection;
 use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use marreq_core::auth::session_config::SessionConfig;
-use marreq_core::repository::{DieselRepo, SessionRepository};
+use marreq_core::repository::errors::RepoError;
+use marreq_core::repository::{
+    DieselRepo, EmailTokensRepository, SessionRepository, UserRepository,
+};
 
 /// Insert a session `created` and `seen` hours ago (UTC, like the server).
 fn insert(conn: &mut PgConnection, token: &str, created_h: i64, seen_h: i64, expires_h: i64) {
@@ -119,9 +122,68 @@ fn session_limits_touch_and_purge() {
         assert!(last_seen(&mut conn, token).is_none(), "{token} purged");
     }
 
+    passwords_and_sessions_change_together(&mut conn, &mut repo);
+
     conn.batch_execute("TRUNCATE users RESTART IDENTITY CASCADE")
         .unwrap();
     wait_for_quiet_pool(&repo);
+}
+
+/// A password change or reset ends every session of that user, and only theirs;
+/// a reset also uses up their other reset tokens, and works once.
+fn passwords_and_sessions_change_together(conn: &mut PgConnection, repo: &mut DieselRepo) {
+    conn.batch_execute(
+        "TRUNCATE users RESTART IDENTITY CASCADE;
+         INSERT INTO users (id,username,name,email,password_hash,is_admin) VALUES
+           (1,'rita','Rita','rita@example.test','!',false),
+           (2,'sam','Sam','sam@example.test','!',false);
+         INSERT INTO sessions (token_hash, user_id, expires_at)
+           SELECT rpad(t, 64, '0'), u, now() + interval '1 day'
+           FROM (VALUES ('rita-1',1),('rita-2',1),('sam',2)) AS v(t, u);
+         INSERT INTO email_tokens (id, user_id, token_hash, purpose, expires_at)
+           SELECT i, u, 'h' || i, p, now() + interval '1 hour'
+           FROM (VALUES (1,1,'reset_password'),(2,1,'reset_password'),
+                        (3,1,'verify_email'),(4,2,'reset_password')) AS v(i, u, p);",
+    )
+    .expect("seed");
+    let used = |repo: &DieselRepo, id: i32| {
+        repo.find_email_token_by_hash(&format!("h{id}"))
+            .unwrap()
+            .unwrap()
+            .used_at
+            .is_some()
+    };
+    let password = |repo: &DieselRepo, id: i32| repo.get_user_by_id(id).unwrap().password_hash;
+
+    assert!(matches!(
+        repo.reset_password_with_token(3, "wrong purpose"),
+        Err(RepoError::NotFound)
+    ));
+    assert!(last_seen(conn, "rita-1").is_some());
+
+    repo.reset_password_with_token(1, "reset").unwrap();
+    assert_eq!(password(repo, 1).as_deref(), Some("reset"));
+    assert!(last_seen(conn, "rita-1").is_none() && last_seen(conn, "rita-2").is_none());
+    assert!(last_seen(conn, "sam").is_some());
+    assert_eq!(
+        [1, 2, 3, 4].map(|id| used(repo, id)),
+        [true, true, false, false]
+    );
+    for id in [1, 2] {
+        assert!(matches!(
+            repo.reset_password_with_token(id, "again"),
+            Err(RepoError::NotFound)
+        ));
+    }
+    assert_eq!(password(repo, 1).as_deref(), Some("reset"));
+
+    repo.change_password_and_end_sessions(2, "changed").unwrap();
+    assert_eq!(password(repo, 2).as_deref(), Some("changed"));
+    assert!(last_seen(conn, "sam").is_none());
+    assert!(matches!(
+        repo.change_password_and_end_sessions(99, "nobody"),
+        Err(RepoError::NotFound)
+    ));
 }
 
 /// r2d2 opens connections in the background to keep `min_idle` after

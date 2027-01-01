@@ -315,7 +315,8 @@ impl<'a> UserService<'a> {
                 other => RepoError::BadInput(other.to_string()),
             })?;
             if id != actor.id {
-                let _ = repo.delete_user_sessions(id);
+                // Report a failure: the admin may be locking out an intruder.
+                repo.delete_user_sessions(id)?;
             }
         }
 

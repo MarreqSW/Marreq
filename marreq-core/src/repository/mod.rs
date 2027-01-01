@@ -80,6 +80,10 @@ pub trait EmailTokensRepository {
     fn insert_email_token(&mut self, new: &NewEmailToken) -> Result<i32, RepoError>;
     fn find_email_token_by_hash(&self, token_hash: &str) -> Result<Option<EmailToken>, RepoError>;
     fn mark_email_token_used(&mut self, id: i32) -> Result<(), RepoError>;
+    /// Use up reset token `id` and give its user the new password. All or
+    /// nothing, this also deletes the user's sessions and uses up their other
+    /// reset tokens. `NotFound` if the token was already used.
+    fn reset_password_with_token(&mut self, id: i32, new_hash: &str) -> Result<(), RepoError>;
 }
 
 /// API token lookup for headless auth (e.g. MCP). Returns user and optional project scope.
@@ -219,7 +223,8 @@ impl SessionCutoffs {
 /// 2. each request → `find_active_session(token_hash, cutoffs)`, and
 ///    `touch_session` at most once per throttle interval (best-effort);
 /// 3. logout (single device) → `delete_session(token_hash)`;
-/// 4. logout-everywhere / password change → `delete_user_sessions(user_id)`.
+/// 4. logout-everywhere / `delete_user_sessions(user_id)`; password
+///    change → `change_password_and_end_sessions`.
 ///
 /// `find_active_session` returns only sessions within every limit of
 /// [`SessionCutoffs`] (absolute and idle; issue #285).
@@ -240,6 +245,12 @@ pub trait SessionRepository {
     ) -> Result<bool, RepoError>;
     fn delete_session(&mut self, token_hash: &str) -> Result<(), RepoError>;
     fn delete_user_sessions(&mut self, user_id: i32) -> Result<(), RepoError>;
+    /// Change the password and delete all of the user's sessions, or neither.
+    fn change_password_and_end_sessions(
+        &mut self,
+        user_id: i32,
+        new_hash: &str,
+    ) -> Result<(), RepoError>;
     /// Delete sessions past any limit of `cutoffs`.  Idempotent.
     fn purge_expired_sessions(&mut self, cutoffs: &SessionCutoffs) -> Result<usize, RepoError>;
 }

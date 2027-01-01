@@ -675,6 +675,11 @@ impl<R: Repository> super::EmailTokensRepository for CacheRepository<R> {
     fn mark_email_token_used(&mut self, id: i32) -> Result<(), RepoError> {
         self.inner.mark_email_token_used(id)
     }
+
+    // No user invalidation: cached users never carry `password_hash`.
+    fn reset_password_with_token(&mut self, id: i32, new_hash: &str) -> Result<(), RepoError> {
+        self.inner.reset_password_with_token(id, new_hash)
+    }
 }
 
 impl<R: Repository> super::SessionRepository for CacheRepository<R> {
@@ -708,6 +713,17 @@ impl<R: Repository> super::SessionRepository for CacheRepository<R> {
 
     fn delete_user_sessions(&mut self, user_id: i32) -> Result<(), RepoError> {
         self.inner.delete_user_sessions(user_id)
+    }
+
+    fn change_password_and_end_sessions(
+        &mut self,
+        user_id: i32,
+        new_hash: &str,
+    ) -> Result<(), RepoError> {
+        self.inner
+            .change_password_and_end_sessions(user_id, new_hash)?;
+        self.cache.invalidate_user(user_id);
+        Ok(())
     }
 
     fn purge_expired_sessions(

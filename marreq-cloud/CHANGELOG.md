@@ -11,6 +11,7 @@
 
 ### Fixed
 - Send and show project notifications only to users who can read the project, require that access to subscribe to them, and end the subscription when a member is removed.
+- Sign the user out everywhere and invalidate their other reset links when they reset their password by email, and change a password and end its sessions in one transaction.
 
 ## [0.1.4] - 2026-12-02
 

@@ -6,9 +6,9 @@ Requires Docker Compose >= 2.35 (--no-env-resolution and !override),
 Python 3, and the built SPA image.
 """
 import argparse
+from html.parser import HTMLParser
 import json
 import os
-import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -121,6 +121,18 @@ def request(origin, path, method='GET', body=None, headers=None):
         return exc.code, exc.read()
 
 
+class ScriptSources(HTMLParser):
+    """The `src` of each script in a page; None for an inline one."""
+
+    def __init__(self):
+        super().__init__()
+        self.sources = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'script':
+            self.sources.append(dict(attrs).get('src'))
+
+
 def check_security_headers(origin):
     """The SPA has one of each header, and nothing its own policy would block."""
     for path in ('/', '/projects/fixture', '/theme-init.js'):
@@ -131,9 +143,9 @@ def check_security_headers(origin):
         policy = dict(d.split(' ', 1) for d in headers['Content-Security-Policy'].split('; '))
         assert policy['script-src'] == "'self'" and policy['frame-ancestors'] == "'self'", policy
     assert "marreq-theme-preference" in body, 'theme-init.js is not the script'
-    page = request(origin, '/')[1].decode()
-    scripts = re.findall(r'<script\b[^>]*>', page)
-    assert scripts and all(' src="/' in tag for tag in scripts), scripts
+    page = ScriptSources()
+    page.feed(request(origin, '/')[1].decode())
+    assert page.sources and all((src or '').startswith('/') for src in page.sources), page.sources
 
 
 def exercise(base, production, cloud, args, work):

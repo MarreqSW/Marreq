@@ -327,13 +327,11 @@ impl<'a> NotificationService<'a> {
 
     // ── Internal helpers ─────────────────────────────────────────────────
 
+    /// Store a notification, and email it if the user asked for that. Skipped when
+    /// the recipient may not read the project: titles and bodies quote its content.
     fn create_notification(&self, new: NewNotification) {
         let user_id = new.user_id;
-        if matches!(
-            new.notification_type.as_str(),
-            "comment_added" | "mentioned"
-        ) && !self.can_read_discussion(&new)
-        {
+        if !self.can_read_project(&new) {
             return;
         }
         let wants_email = self.user_wants_email(user_id, new.project_id);
@@ -355,7 +353,7 @@ impl<'a> NotificationService<'a> {
     /// Edit notices are inserted in the comment transaction. Email is only attempted
     /// after commit, using a generic subject and the recipient's current access.
     pub(crate) fn deliver_discussion_mention(&self, notice: &NewNotification) {
-        if self.can_read_discussion(notice)
+        if self.can_read_project(notice)
             && email_sender::is_email_enabled()
             && self.user_wants_email(notice.user_id, notice.project_id)
         {
@@ -363,7 +361,7 @@ impl<'a> NotificationService<'a> {
         }
     }
 
-    fn can_read_discussion(&self, notice: &NewNotification) -> bool {
+    fn can_read_project(&self, notice: &NewNotification) -> bool {
         use crate::permissions::{Permission, has_permission};
 
         let Some(project_id) = notice.project_id else {
@@ -420,6 +418,17 @@ mod tests {
         DieselRepoMock::make_user(1, "alice", "")
     }
 
+    /// Give a mock user Viewer access to project 10.
+    fn join_project(repo: &mut DieselRepoMock, user_id: i32) {
+        repo.project_members.push(crate::models::ProjectMember {
+            project_id: 10,
+            user_id,
+            role: crate::permissions::ROLE_VIEWER,
+            created_at: actor().creation_date,
+            updated_at: actor().creation_date,
+        });
+    }
+
     fn requirement(id: i32, project_id: i32) -> Requirement {
         use chrono::NaiveDate;
         let ts = NaiveDate::from_ymd_opt(2024, 1, 1)
@@ -457,6 +466,7 @@ mod tests {
         repo.users.insert(1, actor());
         repo.users
             .insert(2, DieselRepoMock::make_user(2, "bob", ""));
+        join_project(&mut repo, 2);
         let state = state_with_repo(repo);
         let service = NotificationService::new(&state);
 
@@ -597,6 +607,8 @@ mod tests {
             notify_in_app: true,
             notify_email: false,
         });
+        join_project(&mut repo, 2);
+        join_project(&mut repo, 3);
         let state = state_with_repo(repo);
         let service = NotificationService::new(&state);
 
@@ -608,11 +620,42 @@ mod tests {
     }
 
     #[test]
+    fn project_notifications_skip_users_who_cannot_read_the_project() {
+        let mut repo = DieselRepoMock::default();
+        repo.users.insert(1, actor());
+        repo.users
+            .insert(2, DieselRepoMock::make_user(2, "outsider", ""));
+        // A subscription left from before the membership check, or from a former member.
+        repo.notification_preferences.push(NotificationPreference {
+            id: 1,
+            user_id: 2,
+            project_id: 10,
+            notify_in_app: true,
+            notify_email: false,
+        });
+        let state = state_with_repo(repo);
+        let service = NotificationService::new(&state);
+
+        let req = requirement(1, 10);
+        for event in [
+            "requirement_created",
+            "requirement_updated",
+            "requirement_deleted",
+        ] {
+            service.notify_project_event(&actor(), 10, event, &req);
+        }
+        service.notify_review_assigned(&actor(), &req, 2);
+
+        assert_eq!(service.unread_count(2).unwrap(), 0);
+    }
+
+    #[test]
     fn mark_read_and_mark_all_read() {
         let mut repo = DieselRepoMock::default();
         repo.users.insert(1, actor());
         repo.users
             .insert(2, DieselRepoMock::make_user(2, "bob", ""));
+        join_project(&mut repo, 2);
         let state = state_with_repo(repo);
         let service = NotificationService::new(&state);
 

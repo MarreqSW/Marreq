@@ -13,7 +13,9 @@ use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use diesel::sql_types::BigInt;
 use marreq_core::repository::errors::RepoError;
-use marreq_core::repository::{DieselRepo, ProjectsRepository};
+use marreq_core::repository::{
+    DieselRepo, NotificationRepository, ProjectMembersRepository, ProjectsRepository,
+};
 
 #[derive(QueryableByName)]
 struct Count {
@@ -251,6 +253,26 @@ fn deleting_a_project_removes_everything_and_keeps_baselines_immutable_elsewhere
     }
 
     assert!(matches!(repo.delete_project(1), Err(RepoError::NotFound)));
+
+    // Project notifications quote project content: a removed member loses the
+    // ones already received, and the subscription to new ones.
+    assert_eq!(
+        repo.get_notifications_for_user(2, 10, false).unwrap().len(),
+        1
+    );
+    assert_eq!(repo.get_project_subscribers(2).unwrap().len(), 1);
+    repo.remove_project_member(2, 2).expect("member is removed");
+    assert!(
+        repo.get_notifications_for_user(2, 10, false)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(repo.count_unread_notifications(2).unwrap(), 0);
+    assert!(repo.get_project_subscribers(2).unwrap().is_empty());
+    assert!(matches!(
+        repo.remove_project_member(2, 2),
+        Err(RepoError::NotFound)
+    ));
 
     // Project B can be deleted too, leaving no project data at all.
     repo.delete_project(2).expect("project B is deleted");

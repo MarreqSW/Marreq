@@ -93,21 +93,28 @@ impl ProjectMembersRepository for DieselRepo {
     }
 
     fn remove_project_member(&mut self, project_id: i32, user_id: i32) -> Result<(), RepoError> {
-        use crate::schema::project_members::dsl;
+        use crate::schema::{notification_preferences::dsl as pref, project_members::dsl};
 
         let mut conn = self.get_conn()?;
-        let affected = diesel::delete(
-            dsl::project_members
-                .filter(dsl::project_id.eq(project_id))
-                .filter(dsl::user_id.eq(user_id)),
-        )
-        .execute(conn.as_mut())?;
-
-        if affected == 0 {
-            Err(RepoError::NotFound)
-        } else {
+        conn.as_mut().transaction::<_, RepoError, _>(|conn| {
+            let affected = diesel::delete(
+                dsl::project_members
+                    .filter(dsl::project_id.eq(project_id))
+                    .filter(dsl::user_id.eq(user_id)),
+            )
+            .execute(conn)?;
+            if affected == 0 {
+                return Err(RepoError::NotFound);
+            }
+            // The subscription ends with the membership.
+            diesel::delete(
+                pref::notification_preferences
+                    .filter(pref::project_id.eq(project_id))
+                    .filter(pref::user_id.eq(user_id)),
+            )
+            .execute(conn)?;
             Ok(())
-        }
+        })
     }
 }
 

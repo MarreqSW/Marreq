@@ -853,6 +853,7 @@ Some actions are limited to a **designated reviewer list** for the project (not 
 
 - **Who**: on **Project settings › Members & reviewers**, users with **Manage members** tick which **project members** act as **project reviewers**, then select **Save reviewer list** (**Reset** undoes unsaved changes). Only members of the project can be reviewers.
 - **What they control**: **requirement status**, **verification status**, and **version approval** (**draft → reviewed → approved**). Other editors can still change the other fields of requirements and verifications, but not those. When the project's requirement workflow is enabled ([§8.1](#81-requirement-workflow)), the workflow decides instead which requirement moves need a reviewer: those marked *reviewers only* and those that raise approval.
+- **Approval rule**: tick **Authors cannot approve their own versions** on the same page to require a second person. A requirement or use case version can then be approved only by a reviewer who is not its author and did not write it, site administrators included. Marking a version as reviewed is not limited. The rule is off by default, needs **Manage project configuration**, and each change is recorded in the project's activity. Turn it on only with at least two reviewers, or nobody can approve what the only reviewer writes.
 - **Reviewer fields**: the **Reviewer** of a requirement or verification is chosen from this list.
 - **Audit**: reviews, approvals and status changes record **who** made them.
 

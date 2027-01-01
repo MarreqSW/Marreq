@@ -1,4 +1,5 @@
 import type {
+  ApprovalPolicy,
   CoverageReport,
   EffectivePermissions,
   Project,
@@ -76,6 +77,25 @@ export async function getProjectFromPath(slug: string): Promise<ProjectFromPath>
 
 export async function listProjectMembers(projectId: number): Promise<ProjectMember[]> {
   return fetchJson<ProjectMember[]>(`/api/projects/${projectId}/members`);
+}
+
+export async function getApprovalPolicy(projectId: number): Promise<ApprovalPolicy> {
+  return fetchJson<ApprovalPolicy>(`/api/projects/${projectId}/approval-policy`);
+}
+
+export async function saveApprovalPolicy(
+  projectId: number,
+  policy: ApprovalPolicy,
+  csrfToken: string,
+): Promise<ApprovalPolicy> {
+  return fetchJson<ApprovalPolicy>(`/api/projects/${projectId}/approval-policy`, {
+    method: 'PUT',
+    headers: {
+      ...JSON_HEADERS,
+      'X-CSRF-Token': csrfToken,
+    },
+    body: JSON.stringify(policy),
+  });
 }
 
 export async function getProjectReviewers(

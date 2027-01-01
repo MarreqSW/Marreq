@@ -14,9 +14,10 @@ use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use marreq_core::models::NewRequirement;
 use marreq_core::repository::{
-    DieselRepo, LookupRepository, ProjectsRepository, RequirementUpdateGuard,
-    RequirementWorkflowRepository, RequirementWorkflowSave, RequirementsRepository,
-    VersionApproval, WorkflowStatusUpsert, WorkflowTransitionInsert, errors::RepoError,
+    ApprovalPolicy, ApprovalPolicyRepository, DieselRepo, LookupRepository, ProjectsRepository,
+    RequirementUpdateGuard, RequirementWorkflowRepository, RequirementWorkflowSave,
+    RequirementsRepository, VersionApproval, WorkflowStatusUpsert, WorkflowTransitionInsert,
+    errors::RepoError,
 };
 
 fn state(key: &str, status_id: Option<i32>, title: &str, tag: &str) -> WorkflowStatusUpsert {
@@ -204,10 +205,80 @@ fn requirement_workflow_saves_atomically() {
         .expect("new version");
     assert_eq!(version.approved_by, Some(1));
 
+    // Who counts as author: the author field and whoever wrote the text. A
+    // version that only changes the status keeps the writer of the previous one.
+    conn.batch_execute(
+        "INSERT INTO users (id,username,name,email,password_hash,is_admin) VALUES
+           (2,'ben','Ben','ben@example.test','!',false), (3,'cam','Cam','cam@example.test','!',false);
+         SELECT setval(pg_get_serial_sequence('requirements','id'), 10);",
+    )
+    .expect("more users");
+    assert_eq!(repo.get_requirement_version_authors(10).unwrap(), [1]);
+    let payload = |id: Option<i32>, code: &str, title: &str, status_id: i32| NewRequirement {
+        id,
+        title: title.into(),
+        description: "The system shall.".into(),
+        author_id: 1,
+        category_id: 1,
+        status_id,
+        reference_code: code.into(),
+        reviewer_id: 1,
+        applicability_id: 1,
+        justification: None,
+        project_id: 1,
+    };
+    for (title, status_id, actor, writer) in [
+        ("New text", 1, 2, 2),
+        ("New text", 2, 3, 2),
+        ("Newer text", 2, 3, 3),
+    ] {
+        let saved = repo
+            .update_requirement_atomic(
+                1,
+                &payload(Some(1), "REQ-1", title, status_id),
+                &[],
+                None,
+                None,
+                "Requirement updated",
+                actor,
+                None,
+            )
+            .expect("update");
+        let authors = repo
+            .get_requirement_version_authors(saved.current_version_id.unwrap())
+            .unwrap();
+        assert_eq!(authors, [1, writer], "{title} by {actor}");
+    }
+    let created = repo
+        .create_requirement_atomic(&payload(None, "REQ-2", "Mass", 1), &[], None, &[], 2, None)
+        .expect("create");
+    let version = repo
+        .get_requirement_by_id(created)
+        .unwrap()
+        .current_version_id
+        .unwrap();
+    assert_eq!(
+        repo.get_requirement_version_authors(version).unwrap(),
+        [1, 2]
+    );
+
+    // The approval rule: off until saved, per project, and replaceable.
+    for author_cannot_approve in [true, false, true] {
+        let policy = ApprovalPolicy {
+            author_cannot_approve,
+        };
+        repo.save_approval_policy(1, policy, 1).expect("save rule");
+        assert_eq!(repo.get_approval_policy(1).unwrap(), policy);
+        assert_eq!(
+            repo.get_approval_policy(2).unwrap(),
+            ApprovalPolicy::default()
+        );
+    }
+
     // Deleting the project (as releases without the workflow also do) removes its workflow.
     repo.delete_project(1).expect("delete project");
     let left: i64 = diesel::dsl::sql::<diesel::sql_types::BigInt>(
-        "SELECT (SELECT count(*) FROM requirement_workflows) + (SELECT count(*) FROM requirement_workflow_states) + (SELECT count(*) FROM requirement_workflow_transitions)",
+        "SELECT (SELECT count(*) FROM requirement_workflows) + (SELECT count(*) FROM requirement_workflow_states) + (SELECT count(*) FROM requirement_workflow_transitions) + (SELECT count(*) FROM project_approval_policies)",
     )
     .get_result(&mut conn)
     .expect("count");

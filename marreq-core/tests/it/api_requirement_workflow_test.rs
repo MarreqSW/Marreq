@@ -656,3 +656,186 @@ async fn statuses_in_use_cannot_be_removed() {
             .all(|s| s["title"] != "Blocked")
     );
 }
+
+const POLICY: &str = "/api/projects/1/approval-policy";
+
+/// Both users are reviewers and authors cannot approve their own versions.
+async fn separate_authors(client: &Client) {
+    for (path, body) in [
+        (
+            "/api/projects/1/reviewers",
+            json!({ "user_ids": [ADMIN, AUTHOR] }),
+        ),
+        (POLICY, json!({ "author_cannot_approve": true })),
+    ] {
+        let (status, saved) = send_json(client, ADMIN, Put, path, body).await;
+        assert_eq!(status, Status::Ok, "{saved}");
+    }
+}
+
+async fn approve(client: &Client, user: i32, id: i64, state: &str) -> (Status, Value) {
+    let version = &requirement(client, id).await["current_version_id"];
+    send_json(
+        client,
+        user,
+        Put,
+        &format!("/api/projects/1/requirements/{id}/versions/{version}/approval"),
+        json!({ "state": state }),
+    )
+    .await
+}
+
+async fn name_author(client: &Client, id: i64, author: i32) {
+    let (status, body) = send_json(
+        client,
+        ADMIN,
+        Patch,
+        &format!("/api/projects/1/requirements/{id}"),
+        json!({ "author_id": author }),
+    )
+    .await;
+    assert_eq!(status, Status::Ok, "{body}");
+}
+
+#[rocket::async_test]
+async fn the_approval_rule_is_off_by_default_and_needs_configuration_rights() {
+    let client = test_client().await;
+    let off = json!({ "author_cannot_approve": false });
+    let on = json!({ "author_cannot_approve": true });
+    assert_eq!(
+        get_json(&client, AUTHOR, POLICY).await,
+        (Status::Ok, off.clone())
+    );
+
+    let (status, _) = send_json(&client, AUTHOR, Put, POLICY, on.clone()).await;
+    assert_eq!(status, Status::Forbidden);
+    assert_eq!(get_json(&client, ADMIN, POLICY).await.1, off);
+
+    for body in [&on, &on, &off] {
+        let (status, saved) = send_json(&client, ADMIN, Put, POLICY, body.clone()).await;
+        assert_eq!((status, &saved), (Status::Ok, body));
+        assert_eq!(&get_json(&client, AUTHOR, POLICY).await.1, body);
+    }
+
+    // Each change is in the activity log; saving the same value is not one.
+    let state = client.rocket().state::<TestAppState>().unwrap();
+    let logged: Vec<Option<String>> = state
+        .repo_read()
+        .inner_repo()
+        .logs
+        .iter()
+        .filter(|log| {
+            log.description
+                .as_deref()
+                .is_some_and(|d| d.starts_with("Approval rule"))
+        })
+        .map(|log| log.new_values.clone())
+        .collect();
+    assert_eq!(logged, [Some(on.to_string()), Some(off.to_string())]);
+}
+
+#[rocket::async_test]
+async fn authors_cannot_approve_their_own_version_when_the_project_says_so() {
+    let client = test_client().await;
+    separate_authors(&client).await;
+    let (status, created) = create_requirement(&client, ADMIN, 1).await;
+    assert_eq!(status, Status::Ok, "{created}");
+    let id = created["id"].as_i64().unwrap();
+
+    // Marking as reviewed stays possible; approving does not, on either route.
+    assert_eq!(approve(&client, ADMIN, id, "reviewed").await.0, Status::Ok);
+    let (status, body) = approve(&client, ADMIN, id, "approved").await;
+    assert_eq!(status, Status::Forbidden);
+    assert!(
+        body["message"].as_str().unwrap().contains("whoever wrote"),
+        "{body}"
+    );
+    let version = &requirement(&client, id).await["current_version_id"];
+    let (status, _) = send_json(
+        &client,
+        ADMIN,
+        Put,
+        &format!("/api/requirements/{id}/versions/{version}/approval"),
+        json!({ "state": "approved" }),
+    )
+    .await;
+    assert_eq!(status, Status::Forbidden);
+    let (status, body) = approve(&client, AUTHOR, id, "approved").await;
+    assert_eq!(status, Status::Ok, "{body}");
+
+    // Naming someone else as author does not help whoever wrote it.
+    let (_, created) = create_requirement(&client, ADMIN, 1).await;
+    let id = created["id"].as_i64().unwrap();
+    name_author(&client, id, AUTHOR).await;
+    approve(&client, AUTHOR, id, "reviewed").await;
+    for user in [ADMIN, AUTHOR] {
+        let (status, _) = approve(&client, user, id, "approved").await;
+        assert_eq!(status, Status::Forbidden, "user {user}");
+    }
+
+    // Without the rule, nothing changes from before.
+    send_json(
+        &client,
+        ADMIN,
+        Put,
+        POLICY,
+        json!({ "author_cannot_approve": false }),
+    )
+    .await;
+    let (status, body) = approve(&client, ADMIN, id, "approved").await;
+    assert_eq!(status, Status::Ok, "{body}");
+}
+
+#[rocket::async_test]
+async fn workflow_moves_respect_the_approval_rule() {
+    let client = test_client().await;
+    let workflow = enable_default_workflow(&client).await;
+    separate_authors(&client).await;
+    let draft = state_id(&workflow, "Draft");
+    let in_review = state_id(&workflow, "In review");
+    let approved = state_id(&workflow, "Approved");
+
+    let (status, created) = create_requirement(&client, ADMIN, draft).await;
+    assert_eq!(status, Status::Ok, "{created}");
+    let id = created["id"].as_i64().unwrap();
+    // Someone else submits it: the move is not a new text by that person.
+    let (status, body) =
+        transition(&client, AUTHOR, id, json!({ "to_status_id": in_review })).await;
+    assert_eq!(status, Status::Ok, "{body}");
+
+    let allowed = async |user: i32| {
+        let path = format!("/api/projects/1/requirements/{id}/transitions");
+        let (_, moves) = get_json(&client, user, &path).await;
+        let moves = moves["moves"].as_array().cloned().unwrap_or_default();
+        let found = moves
+            .into_iter()
+            .find(|m| m["to_state"]["status_id"] == json!(approved))
+            .expect("a move to Approved");
+        (found["allowed"].clone(), found["blocked_reason"].clone())
+    };
+    let (can, why) = allowed(ADMIN).await;
+    assert_eq!(can, json!(false));
+    assert!(why.as_str().unwrap().contains("whoever wrote"), "{why}");
+    assert_eq!(allowed(AUTHOR).await.0, json!(true));
+
+    let (status, _) = transition(&client, ADMIN, id, json!({ "to_status_id": approved })).await;
+    assert_eq!(status, Status::Forbidden);
+    assert_eq!(
+        approve(&client, ADMIN, id, "approved").await.0,
+        Status::Forbidden
+    );
+    let (status, body) = transition(&client, AUTHOR, id, json!({ "to_status_id": approved })).await;
+    assert_eq!(status, Status::Ok, "{body}");
+
+    // The mover of someone else's text does not become its author, and the
+    // writer stays known after the move even when the author field names another.
+    let (_, created) = create_requirement(&client, ADMIN, draft).await;
+    let id = created["id"].as_i64().unwrap();
+    name_author(&client, id, AUTHOR).await;
+    transition(&client, AUTHOR, id, json!({ "to_status_id": in_review })).await;
+    for user in [ADMIN, AUTHOR] {
+        let (status, body) =
+            transition(&client, user, id, json!({ "to_status_id": approved })).await;
+        assert_eq!(status, Status::Forbidden, "user {user}: {body}");
+    }
+}

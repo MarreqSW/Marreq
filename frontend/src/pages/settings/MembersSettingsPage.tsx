@@ -5,6 +5,7 @@ import {
   removeProjectMember,
   setProjectMemberRole,
 } from '@/api/client';
+import ApprovalPolicySettings from '@/components/ApprovalPolicySettings';
 import { useDashboard } from '@/context/DashboardContext';
 import { SettingsLoadState } from './ProjectSettingsLayout';
 import { useSettingsContext } from './settingsContext';
@@ -349,6 +350,12 @@ export default function MembersSettingsPage() {
           </p>
         )}
       </section>
+
+      <ApprovalPolicySettings
+        projectId={pid}
+        csrfToken={csrfToken}
+        canConfigure={perms?.manage_project_configuration ?? false}
+      />
     </div>
   );
 }

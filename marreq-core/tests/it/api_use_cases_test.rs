@@ -1339,3 +1339,49 @@ async fn a_comment_replays_with_an_idempotency_key() {
     let (_, list) = call(&client, AUTHOR, "GET", &comments, None).await;
     assert_eq!(list.as_array().unwrap().len(), 2);
 }
+
+#[rocket::async_test]
+async fn whoever_published_a_version_cannot_approve_it_when_the_project_says_so() {
+    let client = test_client(repo()).await;
+    let policy = "/api/projects/1/approval-policy";
+    let id = export_use_case(&client).await;
+    let (status, published) = call(
+        &client,
+        ADMIN,
+        "POST",
+        &format!("{BASE}/{id}/draft/publish"),
+        Some(json!({ "base_revision": 2, "change_note": "First cut" })),
+    )
+    .await;
+    assert_eq!(status, Status::Created, "{published}");
+    let version = &published["version"]["id"];
+    let approval = format!("{BASE}/{id}/versions/{version}/approval");
+
+    let steps = [
+        (policy, json!({ "author_cannot_approve": true }), Status::Ok),
+        (
+            approval.as_str(),
+            json!({ "state": "reviewed" }),
+            Status::Ok,
+        ),
+        (
+            approval.as_str(),
+            json!({ "state": "approved" }),
+            Status::Forbidden,
+        ),
+        (
+            policy,
+            json!({ "author_cannot_approve": false }),
+            Status::Ok,
+        ),
+        (
+            approval.as_str(),
+            json!({ "state": "approved" }),
+            Status::Ok,
+        ),
+    ];
+    for (path, body, expected) in steps {
+        let (status, answer) = call(&client, ADMIN, "PUT", path, Some(body.clone())).await;
+        assert_eq!(status, expected, "{body}: {answer}");
+    }
+}

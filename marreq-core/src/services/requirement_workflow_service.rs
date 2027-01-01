@@ -14,6 +14,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 
 use crate::app::{AppState, DieselCachedRepo};
+use crate::authorization::{AUTHOR_CANNOT_APPROVE, is_author_kept_from_approving};
 use crate::authorization::{
     AuthorizationError, require_project_permission, require_project_reviewer,
 };
@@ -22,9 +23,9 @@ use crate::models::{ActionType, EntityType, Requirement, User};
 use crate::permissions::Permission;
 use crate::repository::errors::RepoError;
 use crate::repository::{
-    LookupRepository, RequirementWorkflowRecord, RequirementWorkflowRepository,
-    RequirementWorkflowSave, RequirementsRepository, VersionApproval, WorkflowStatusUpsert,
-    WorkflowTransitionInsert,
+    ApprovalPolicyRepository, LookupRepository, RequirementWorkflowRecord,
+    RequirementWorkflowRepository, RequirementWorkflowSave, RequirementsRepository,
+    VersionApproval, WorkflowStatusUpsert, WorkflowTransitionInsert,
 };
 use crate::requirement_workflow::{
     self as model, EditResolveError, ExistingStatus, RequirementWorkflow, TransitionKind,
@@ -244,6 +245,19 @@ impl<'a> RequirementWorkflowService<'a> {
                 other => other.into(),
             }
         })
+    }
+
+    fn require_other_approver(
+        &self,
+        actor: &User,
+        project_id: i32,
+        authors: &[i32],
+    ) -> Result<(), WorkflowError> {
+        let repo = self.state.repo_read();
+        if is_author_kept_from_approving(&*repo, actor, project_id, authors)? {
+            return Err(WorkflowError::Forbidden(AUTHOR_CANNOT_APPROVE.into()));
+        }
+        Ok(())
     }
 
     /// The project's workflow, enabled or not, with every status as a state.
@@ -531,6 +545,16 @@ impl<'a> RequirementWorkflowService<'a> {
                 &format!("move a requirement to '{}'", to.title),
             )?;
         }
+        if next == ApprovalState::Approved
+            && next != current
+            && let Some(version_id) = requirement.current_version_id
+        {
+            let authors = self
+                .state
+                .repo_read()
+                .get_requirement_version_authors(version_id)?;
+            self.require_other_approver(actor, requirement.project_id, &authors)?;
+        }
         let reason = trimmed(reason);
         if transition.requires_reason && reason.is_none() {
             return Err(WorkflowError::Rule(format!(
@@ -645,6 +669,10 @@ impl<'a> RequirementWorkflowService<'a> {
                 requirement.project_id,
                 &format!("save this kind of change in '{target_title}'"),
             )?;
+        }
+        if next == ApprovalState::Approved {
+            // The new version would be approved by whoever is writing it.
+            self.require_other_approver(actor, requirement.project_id, &[actor.id])?;
         }
         let reason = trimmed(reason);
         if outcome.is_some_and(|t| t.requires_reason) && reason.is_none() {

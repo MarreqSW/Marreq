@@ -400,6 +400,12 @@ export interface EffectivePermissions {
   archived?: boolean;
 }
 
+/** GET/PUT `/api/projects/:id/approval-policy` */
+export interface ApprovalPolicy {
+  /** Whoever wrote a version, or is named as its author, cannot approve it. */
+  author_cannot_approve: boolean;
+}
+
 /** GET/PUT `/api/projects/:id/reviewers` */
 export interface ProjectReviewersResponse {
   user_ids: number[];

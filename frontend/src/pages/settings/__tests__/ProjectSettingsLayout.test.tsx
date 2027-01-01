@@ -75,6 +75,7 @@ beforeEach(() => {
   ]);
   vi.mocked(apiClient.listUsersOptional).mockResolvedValue(null);
   vi.mocked(apiClient.getProjectReviewers).mockResolvedValue({ user_ids: [2] });
+  vi.mocked(apiClient.getApprovalPolicy).mockResolvedValue({ author_cannot_approve: false });
   vi.mocked(apiClient.getNotificationPreferences).mockResolvedValue([
     { id: 1, user_id: 1, project_id: 5, notify_in_app: true, notify_email: false },
   ] as Awaited<ReturnType<typeof apiClient.getNotificationPreferences>>);
@@ -133,6 +134,43 @@ describe('ProjectSettingsLayout', () => {
     await user.click(reviewer);
     expect(save).toBeEnabled();
     expect(apiClient.putProjectReviewers).not.toHaveBeenCalled();
+  });
+
+  it('saves the approval rule and keeps the old value when saving fails', async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.saveApprovalPolicy).mockResolvedValueOnce({ author_cannot_approve: true });
+    renderAt('/space/settings/members');
+    const rule = await screen.findByLabelText('Authors cannot approve their own versions');
+    await waitFor(() => expect(rule).toBeEnabled());
+    expect(rule).not.toBeChecked();
+
+    await user.click(rule);
+    await waitFor(() => expect(rule).toBeChecked());
+    expect(apiClient.saveApprovalPolicy).toHaveBeenCalledWith(5, { author_cannot_approve: true }, 'csrf');
+
+    vi.mocked(apiClient.saveApprovalPolicy).mockRejectedValueOnce(new Error('Archived'));
+    await user.click(rule);
+    expect(await screen.findByText('Archived')).toBeInTheDocument();
+    expect(rule).toBeChecked();
+  });
+
+  it('does not offer the approval rule when it is unknown or not theirs to change', async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getApprovalPolicy).mockRejectedValueOnce(new Error('502'));
+    vi.mocked(apiClient.getMyPermissions).mockResolvedValue({
+      view_requirements: true,
+      manage_project_configuration: false,
+    } as Awaited<ReturnType<typeof apiClient.getMyPermissions>>);
+    vi.mocked(apiClient.getApprovalPolicy).mockResolvedValue({ author_cannot_approve: true });
+    renderAt('/space/settings/members');
+    expect(await screen.findByText(/approval rule could not be loaded/)).toBeInTheDocument();
+    const rule = screen.getByLabelText('Authors cannot approve their own versions');
+    expect(rule).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(rule).toBeChecked());
+    expect(rule).toBeDisabled();
+    expect(screen.getByText(/need “Manage project configuration”/)).toBeInTheDocument();
   });
 
   it('tells non-admin managers who can add people, without the old classic link', async () => {

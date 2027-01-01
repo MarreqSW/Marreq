@@ -85,6 +85,7 @@ erDiagram
         varchar approval_state
         int approved_by FK "nullable"
         timestamp approved_at "nullable"
+        int created_by FK "who wrote it, nullable"
     }
 
     requirement_version_verification_methods {
@@ -111,6 +112,15 @@ erDiagram
     projects ||--o| requirement_workflows : "configures"
     requirement_status ||--o| requirement_workflow_states : "is state"
     requirement_status ||--o{ requirement_workflow_transitions : "from / to"
+
+    projects ||--o| project_approval_policies : "configures"
+
+    project_approval_policies {
+        int project_id PK,FK
+        bool author_cannot_approve
+        timestamp updated_at
+        int updated_by FK
+    }
 
     requirement_workflows {
         int project_id PK,FK

@@ -97,6 +97,9 @@ pub struct DieselRepoMock {
     /// token_hash -> (user_id, project_scope)
     pub api_tokens: HashMap<String, (i32, Option<i32>)>,
     pub requirement_workflows: HashMap<i32, super::RequirementWorkflowRecord>,
+    pub approval_policies: HashMap<i32, super::ApprovalPolicy>,
+    /// `requirement_versions.created_by`, by version id.
+    pub version_writers: HashMap<i32, i32>,
     pub next_workflow_transition_id: i32,
 }
 
@@ -185,6 +188,8 @@ impl Default for DieselRepoMock {
             baseline_use_case_links: Vec::new(),
             next_use_case_id: 1,
             requirement_workflows: HashMap::new(),
+            approval_policies: HashMap::new(),
+            version_writers: HashMap::new(),
             next_workflow_transition_id: 1,
         }
     }
@@ -601,6 +606,8 @@ impl DieselRepoMock {
             idempotency: HashMap::new(),
             api_tokens: HashMap::new(),
             requirement_workflows: HashMap::new(),
+            approval_policies: HashMap::new(),
+            version_writers: HashMap::new(),
             next_workflow_transition_id: 1,
         }
     }
@@ -677,6 +684,8 @@ impl DieselRepoMock {
             idempotency: HashMap::new(),
             api_tokens: HashMap::new(),
             requirement_workflows: HashMap::new(),
+            approval_policies: HashMap::new(),
+            version_writers: HashMap::new(),
             next_workflow_transition_id: 1,
         }
     }
@@ -1779,6 +1788,7 @@ impl RequirementsRepository for DieselRepoMock {
         verification_method_ids: &[i32],
         custom_fields: Option<&[CustomFieldValueInput]>,
         parent_links: &[NewRequirementVersionLink],
+        actor_id: i32,
         _mcp_idempotency_identity: Option<&str>,
     ) -> Result<i32, RepoError> {
         let requirements = self.requirements.clone();
@@ -1809,6 +1819,7 @@ impl RequirementsRepository for DieselRepoMock {
                 .get(&id)
                 .and_then(|req| req.current_version_id)
                 .ok_or(RepoError::NotFound)?;
+            self.version_writers.insert(source_version_id, actor_id);
             for link in parent_links {
                 let mut new_link = link.clone();
                 new_link.source_version_id = source_version_id;
@@ -1921,6 +1932,17 @@ impl RequirementsRepository for DieselRepoMock {
             if let Some(guard) = guard {
                 guard.check(old_version_id, &current.approval_state)?;
             }
+            let same_content = custom_fields.is_none()
+                && old_version_id
+                    .and_then(|id| self.requirement_versions.get(&id))
+                    .is_some_and(|old| new.has_content_of(old))
+                && self.get_verification_method_ids_for_requirement(requirement_id)?
+                    == verification_method_ids;
+            let writer = if same_content {
+                old_version_id.and_then(|id| self.version_writers.get(&id).copied())
+            } else {
+                Some(actor_id)
+            };
             let updated = self.edit_requirement(new)?;
             if !updated {
                 return Err(RepoError::NotFound);
@@ -1943,6 +1965,9 @@ impl RequirementsRepository for DieselRepoMock {
                     req.approved_by = approval.approved_by;
                     req.approved_at = approval.approved_at;
                 }
+            }
+            if let (Some(version_id), Some(writer)) = (requirement.current_version_id, writer) {
+                self.version_writers.insert(version_id, writer);
             }
             if let Some(version_id) = requirement.current_version_id {
                 // Without custom fields in the update, keep the previous version's (issue #369).
@@ -4900,6 +4925,32 @@ impl UseCasesRepository for DieselRepoMock {
             .baseline_use_cases
             .iter()
             .any(|b| b.use_case_id == use_case_id))
+    }
+}
+
+impl super::ApprovalPolicyRepository for DieselRepoMock {
+    fn get_approval_policy(&self, project_id: i32) -> Result<super::ApprovalPolicy, RepoError> {
+        Ok(self
+            .approval_policies
+            .get(&project_id)
+            .copied()
+            .unwrap_or_default())
+    }
+
+    fn save_approval_policy(
+        &mut self,
+        project_id: i32,
+        policy: super::ApprovalPolicy,
+        _actor_id: i32,
+    ) -> Result<(), RepoError> {
+        self.approval_policies.insert(project_id, policy);
+        Ok(())
+    }
+
+    fn get_requirement_version_authors(&self, version_id: i32) -> Result<Vec<i32>, RepoError> {
+        let version = self.get_requirement_version_by_id(version_id)?;
+        let saved_by = self.version_writers.get(&version_id).copied();
+        Ok(std::iter::once(version.author_id).chain(saved_by).collect())
     }
 }
 

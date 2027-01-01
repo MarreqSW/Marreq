@@ -316,6 +316,79 @@
         application/json: {schema: {$ref: ../schemas/projects.yaml#/ProjectReviewersResponse}}
     x-marreq-authorization: personal-token-or-session;delegated-denied;project-membership;ManageProjectMembers;not-archived
     x-marreq-csrf: session-csrf
+/api/projects/{project_id}/approval-policy:
+  get:
+    operationId: approval_policy_get
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/projects.yaml#/ApprovalPolicy}}}
+      '400':
+        $ref: ../components/responses.yaml#/ApiError
+      '401':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '403':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    description: >-
+      The project's approval rule. With `author_cannot_approve`, whoever wrote a requirement or use case
+      version, or is named as its author, cannot approve it (403). Off by default.
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    x-marreq-bearer-scopes:
+      - projects:read
+    x-marreq-authorization: project-membership;ViewRequirements
+  put:
+    operationId: approval_policy_put
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: {type: integer}
+    responses:
+      '200':
+        description: Success
+        content: {application/json: {schema: {$ref: ../schemas/projects.yaml#/ApprovalPolicy}}}
+      '400':
+        $ref: ../components/responses.yaml#/ApiError
+      '401':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '403':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '404':
+        $ref: ../components/responses.yaml#/ApiError
+      '409':
+        $ref: ../components/responses.yaml#/ApiError
+      '422':
+        description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
+      '500':
+        $ref: ../components/responses.yaml#/ApiError
+    description: >-
+      Set the project's approval rule. It applies to everyone, administrators included, and each change is
+      recorded in the activity log.
+    security:
+      - cookieAuth: []
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json: {schema: {$ref: ../schemas/projects.yaml#/ApprovalPolicy}}
+    x-marreq-bearer-scopes: [configuration:write]
+    x-marreq-authorization: project-membership;ManageProjectConfiguration;not-archived
+    x-marreq-csrf: session-csrf
 /api/meta/deployment:
   get:
     operationId: meta_deployment_info

@@ -66,6 +66,16 @@ pub struct NewRequirementContainer {
 }
 
 impl NewRequirement {
+    /// Whether only the status or the reviewer differ from `version`.
+    pub(crate) fn has_content_of(&self, version: &super::entities::RequirementVersion) -> bool {
+        self.title == version.title
+            && self.description == version.description
+            && self.justification == version.justification
+            && self.author_id == version.author_id
+            && self.category_id == version.category_id
+            && self.applicability_id == version.applicability_id
+    }
+
     /// Build an insertable version row from this payload for the given logical requirement.
     pub fn to_new_version(&self, requirement_id: i32) -> NewRequirementVersion {
         NewRequirementVersion {

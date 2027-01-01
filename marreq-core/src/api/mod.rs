@@ -3,6 +3,7 @@
 
 pub mod activity;
 pub mod applicability;
+pub mod approval_policy;
 pub mod attachments;
 pub mod auth;
 pub mod backup;
@@ -131,6 +132,7 @@ pub fn routes_with_policies() -> Vec<(RoutePolicy, Route)> {
         requirements::get_by_project,
         requirements::list_transitions,
         requirement_workflow::get,
+        approval_policy::get,
         requirement_workflow::template,
         requirement_workflow::validate,
         activity::requirement_activity_by_project,
@@ -259,6 +261,7 @@ pub fn routes_with_policies() -> Vec<(RoutePolicy, Route)> {
         custom_fields::delete,
         status::create_requirement_status,
         requirement_workflow::put,
+        approval_policy::put,
         status::update_requirement_status,
         status::delete_requirement_status,
         verification_status::create_verification_status,

@@ -171,6 +171,8 @@ paths:
     $ref: ./paths/projects.yaml#/~1api~1projects~1{project_id}~1members
   /api/projects/{project_id}/members/{user_id}:
     $ref: ./paths/projects.yaml#/~1api~1projects~1{project_id}~1members~1{user_id}
+  /api/projects/{project_id}/approval-policy:
+    $ref: ./paths/projects.yaml#/~1api~1projects~1{project_id}~1approval-policy
   /api/projects/{project_id}/reviewers:
     $ref: ./paths/projects.yaml#/~1api~1projects~1{project_id}~1reviewers
   /api/meta/deployment:
@@ -485,6 +487,8 @@ components:
       $ref: ./schemas/projects.yaml#/NotificationPreference
     MemberResponse:
       $ref: ./schemas/projects.yaml#/MemberResponse
+    ApprovalPolicy:
+      $ref: ./schemas/projects.yaml#/ApprovalPolicy
     ProjectReviewersResponse:
       $ref: ./schemas/projects.yaml#/ProjectReviewersResponse
     EffectivePermissions:

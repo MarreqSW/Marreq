@@ -1,0 +1,7 @@
+{
+  "phase": "expand",
+  "compatibility_window": "Adds one new table and one nullable column to requirement_versions. Retained Server/Cloud binaries name their columns, so they never read or write either. They do not enforce the rule and leave created_by NULL on the versions they create.",
+  "lock_risk": "CREATE TABLE on an empty new table. The nullable column without default takes a brief ACCESS EXCLUSIVE metadata lock on requirement_versions and its foreign key is not validated by a scan. Brief SHARE ROW EXCLUSIVE locks on projects and users.",
+  "rollback_limit": "The down migration drops the approval rule of every project and who wrote each version. Versions, authors and approval states are untouched, so retained binaries continue to work after a rollback.",
+  "validation": "Apply on PostgreSQL with dev-init, save and read the rule, create, edit and move requirements and check who is recorded as writer, and run the down migration."
+}

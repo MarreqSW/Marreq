@@ -10,6 +10,7 @@ use crate::schema;
 use diesel::expression_methods::NullableExpressionMethods;
 use diesel::prelude::*;
 use diesel::{Connection, JoinOnDsl, OptionalExtension, SelectableHelper};
+use std::collections::BTreeSet;
 
 pub(crate) fn requirement_from_baseline_version(
     container: &RequirementContainer,
@@ -262,6 +263,7 @@ impl RequirementsRepository for DieselRepo {
         verification_method_ids: &[i32],
         custom_fields: Option<&[CustomFieldValueInput]>,
         parent_links: &[NewRequirementVersionLink],
+        actor_id: i32,
         mcp_idempotency_identity: Option<&str>,
     ) -> Result<i32, RepoError> {
         use schema::custom_field_values;
@@ -284,7 +286,7 @@ impl RequirementsRepository for DieselRepo {
             let version = new.to_new_version(req_id);
             let (version_id, version_created_at): (i32, chrono::NaiveDateTime) =
                 diesel::insert_into(requirement_versions::table)
-                    .values(&version)
+                    .values((&version, requirement_versions::created_by.eq(actor_id)))
                     .returning((requirement_versions::id, requirement_versions::created_at))
                     .get_result(conn)?;
             diesel::update(requirements::table.filter(requirements::id.eq(req_id)))
@@ -517,8 +519,20 @@ impl RequirementsRepository for DieselRepo {
                     guard.check(container.current_version_id, &old_version.approval_state)?;
                 }
                 let version = new.to_new_version(requirement_id);
+                let created_by = if custom_fields.is_none()
+                    && new.has_content_of(&old_version)
+                    && same_verification_methods(conn, old_version.id, verification_method_ids)?
+                {
+                    // Only the status changes: the content is still someone else's.
+                    requirement_versions::table
+                        .find(old_version.id)
+                        .select(requirement_versions::created_by)
+                        .first::<Option<i32>>(conn)?
+                } else {
+                    Some(actor_id)
+                };
                 let new_version_id: i32 = diesel::insert_into(requirement_versions::table)
-                    .values(&version)
+                    .values((&version, requirement_versions::created_by.eq(created_by)))
                     .returning(requirement_versions::id)
                     .get_result(conn)?;
                 if let Some(approval) = guard.and_then(|g| g.new_version_approval.as_ref()) {
@@ -790,4 +804,20 @@ impl RequirementsRepository for DieselRepo {
             Ok(updated)
         })
     }
+}
+
+fn same_verification_methods(
+    conn: &mut PgConnection,
+    version_id: i32,
+    method_ids: &[i32],
+) -> QueryResult<bool> {
+    use schema::requirement_version_verification_methods::dsl;
+    let current: BTreeSet<i32> = dsl::requirement_version_verification_methods
+        .filter(dsl::requirement_version_id.eq(version_id))
+        .select(dsl::verification_method_id)
+        .load(conn)?
+        .into_iter()
+        .collect();
+    let new: BTreeSet<i32> = method_ids.iter().copied().filter(|id| *id > 0).collect();
+    Ok(current == new)
 }

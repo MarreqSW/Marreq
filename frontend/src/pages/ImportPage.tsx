@@ -438,7 +438,7 @@ export default function ImportPage({ embedded = false }: { embedded?: boolean })
           File
           <input
             type="file"
-            accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             className={`${inp} mt-2`}
             data-testid="import-file"
             disabled={busy}

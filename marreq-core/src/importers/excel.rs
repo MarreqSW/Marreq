@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Marreq
 
+use super::spreadsheet;
 use crate::app::{AppState, DieselCachedRepo};
 use crate::authorization::{
     require_project_reviewer_unless_requirement_create_status_is_draft_like,
@@ -13,11 +14,8 @@ use crate::repository::{
 };
 use crate::services::{MatrixService, RequirementService, VerificationService};
 use anyhow::{Result, anyhow};
-use calamine::{Data, Reader, open_workbook_auto_from_rs};
-use csv::ReaderBuilder;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 use std::path::Path;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -106,116 +104,40 @@ impl ExcelImporter {
             .to_ascii_lowercase();
 
         match extension.as_str() {
-            "csv" | "txt" => Self::from_csv_bytes(bytes),
-            "xlsx" | "xls" | "xlsm" => Self::from_spreadsheet_bytes(bytes),
-            "" => {
-                if looks_like_zip(bytes) {
-                    Self::from_spreadsheet_bytes(bytes)
-                } else {
-                    Self::from_csv_bytes(bytes)
-                }
-            }
+            "csv" | "txt" => Self::from_rows(spreadsheet::read_csv(bytes)?),
+            "xlsx" | "xlsm" => Self::from_rows(spreadsheet::read_xlsx(bytes)?),
+            "" if looks_like_zip(bytes) => Self::from_rows(spreadsheet::read_xlsx(bytes)?),
+            "" => Self::from_rows(spreadsheet::read_csv(bytes)?),
+            // The reader for the old binary format cannot be given limits.
+            "xls" => Err(anyhow!(
+                "the old .xls format is not supported; save the file as .xlsx or .csv"
+            )),
             other => Err(anyhow!(
                 "unsupported file type '.{other}'; use .xlsx or .csv"
             )),
         }
     }
 
-    fn from_spreadsheet_bytes(bytes: &[u8]) -> Result<Self> {
-        let cursor = Cursor::new(bytes.to_vec());
-        let mut workbook = open_workbook_auto_from_rs(cursor)
-            .map_err(|e| anyhow!("failed to read spreadsheet: {e}"))?;
-        let sheet_name = workbook
-            .sheet_names()
-            .first()
-            .cloned()
-            .ok_or_else(|| anyhow!("spreadsheet has no sheets"))?;
-        let range = workbook
-            .worksheet_range(&sheet_name)
-            .map_err(|e| anyhow!("Failed to read sheet `{sheet_name}`: {e}"))?;
-
-        let mut columns = Vec::new();
-        let mut data = Vec::new();
-        let mut is_first_row = true;
-
-        for row in range.rows() {
-            if is_first_row {
-                for (i, cell) in row.iter().enumerate() {
-                    columns.push(ExcelColumn {
-                        index: i,
-                        name: cell_text(cell),
-                        sample_value: String::new(),
-                    });
-                }
-                is_first_row = false;
-                continue;
-            }
-
-            if row.iter().all(|cell| cell_text(cell).trim().is_empty()) {
-                continue;
-            }
-
-            if data.is_empty() {
-                for (i, cell) in row.iter().enumerate() {
-                    if i < columns.len() {
-                        columns[i].sample_value = cell_text(cell);
-                    }
-                }
-            }
-
-            data.push(row.iter().map(cell_text).collect());
+    /// The first row holds the column names.
+    fn from_rows(mut rows: impl Iterator<Item = Vec<String>>) -> Result<Self> {
+        let names = rows.next().unwrap_or_default();
+        if names.is_empty() {
+            return Err(anyhow!("the file has no header row"));
         }
-
-        if columns.is_empty() {
-            return Err(anyhow!("spreadsheet has no header row"));
-        }
-
-        Ok(ExcelImporter {
-            import_type: guess_import_type(&columns),
-            columns,
-            data,
-        })
-    }
-
-    fn from_csv_bytes(bytes: &[u8]) -> Result<Self> {
-        let mut reader = ReaderBuilder::new()
-            .flexible(true)
-            .from_reader(Cursor::new(bytes));
-        let headers = reader.headers()?.clone();
-
-        let mut columns = headers
-            .iter()
+        let data: Vec<Vec<String>> = rows.collect();
+        let samples = data.first();
+        let columns: Vec<ExcelColumn> = names
+            .into_iter()
             .enumerate()
             .map(|(index, name)| ExcelColumn {
                 index,
-                name: name.to_string(),
-                sample_value: String::new(),
+                name,
+                sample_value: samples
+                    .and_then(|row| row.get(index))
+                    .cloned()
+                    .unwrap_or_default(),
             })
-            .collect::<Vec<_>>();
-
-        if columns.is_empty() {
-            return Err(anyhow!("CSV has no header row"));
-        }
-
-        let mut data = Vec::new();
-
-        for result in reader.records() {
-            let record = result?;
-            if record.iter().all(|cell| cell.trim().is_empty()) {
-                continue;
-            }
-
-            if data.is_empty() {
-                for (i, cell) in record.iter().enumerate() {
-                    if i < columns.len() {
-                        columns[i].sample_value = cell.to_string();
-                    }
-                }
-            }
-
-            data.push(record.iter().map(|cell| cell.to_string()).collect());
-        }
-
+            .collect();
         Ok(ExcelImporter {
             import_type: guess_import_type(&columns),
             columns,
@@ -973,8 +895,4 @@ fn names_match(left: &str, right: &str) -> bool {
 
 fn looks_like_zip(bytes: &[u8]) -> bool {
     bytes.len() >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4b
-}
-
-fn cell_text(cell: &Data) -> String {
-    cell.to_string()
 }

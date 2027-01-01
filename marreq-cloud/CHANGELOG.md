@@ -7,6 +7,8 @@
 - Limit registration and password reset requests per client address (20 per hour, then 429) and reset emails per account (3 per hour). Registration now answers 201 also for an email that already has an account, and emails are sent in the background.
 
 ### Changed
+- Limit the contents of an imported spreadsheet (50,000 rows, 256 columns, 1,000,000 cells, 64 MiB decompressed), read at most two at a time, and stop accepting the old `.xls` format.
+- Keep simultaneous spreadsheet imports from using the same temporary file, which made them fail or read each other's file.
 - Wait out the login delay after failed attempts without blocking other requests, check passwords outside the repository lock, and count parallel login attempts against the same lockout.
 - Reserve `settings` as a system route, so new users, groups and projects cannot use it as their URL name. Existing ones keep it, and a user whose username is reserved can still update their profile (#461).
 

@@ -794,7 +794,7 @@ When a later version of Marreq adds a section, your saved templates show it swit
 
 1. Open a project and go to **Project settings › Import**, **Create → Import**, or `/{project-slug}/settings/import`.
 2. You need **Edit requirements** permission.
-3. Upload a **`.xlsx`**, **`.xls`** or **`.csv`** file (first sheet only).
+3. Upload a **`.xlsx`** or **`.csv`** file (first sheet only) of up to 20 MiB, 50,000 rows, 256 columns and 1,000,000 cells. Save an old **`.xls`** file as `.xlsx` first.
 4. Click **Upload and map columns**.
 5. Choose **Requirements**, **Verifications**, or **Matrix links**, map each column to a Marreq field (or skip it), then **Import**.
 6. Review the count and any per-row errors, then open the requirements or verifications list. After a matrix import, open **Traceability** (Matrix tab) to see coverage.

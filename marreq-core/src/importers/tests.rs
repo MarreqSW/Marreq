@@ -2637,4 +2637,10 @@ mod data_structure_combination_tests {
         let err = ExcelImporter::from_bytes("empty.csv", b"").unwrap_err();
         assert!(err.to_string().contains("empty"));
     }
+
+    #[test]
+    fn the_old_xls_format_is_refused() {
+        let err = ExcelImporter::from_bytes("old.xls", b"\xD0\xCF\x11\xE0").unwrap_err();
+        assert!(err.to_string().contains(".xlsx or .csv"), "{err}");
+    }
 }

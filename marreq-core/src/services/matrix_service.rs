@@ -97,9 +97,22 @@ impl<'a> MatrixService<'a> {
         Ok(csv)
     }
 
-    /// Helper to escape CSV fields containing special characters.
+    /// Escape a CSV cell, and mark one that a spreadsheet could run as a formula as
+    /// text with a leading `'`. Same rule as `escapeSpreadsheetCsv` in the frontend.
     fn csv_escape(s: &str) -> String {
-        if s.contains(',') || s.contains('"') || s.contains('\n') {
+        // Spreadsheets can ignore spaces, control and invisible characters before a formula.
+        let text = s.trim_start_matches(|c: char| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '\u{ad}' | '\u{feff}' | '\u{200b}'..='\u{200f}'
+                    | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
+        });
+        let skipped = &s[..s.len() - text.len()];
+        if skipped.contains(['\t', '\r', '\n'])
+            || text.starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
+        {
+            format!("\"'{}\"", s.replace('"', "\"\""))
+        } else if s.contains([',', '"', '\r', '\n']) {
             format!("\"{}\"", s.replace('"', "\"\""))
         } else {
             s.to_string()
@@ -1729,6 +1742,24 @@ mod tests {
     #[test]
     fn csv_escape_handles_newlines() {
         assert_eq!(MatrixService::csv_escape("Test\nValue"), "\"Test\nValue\"");
+    }
+
+    #[test]
+    fn csv_escape_marks_formulas_as_text() {
+        for cell in [
+            "=1+1",
+            "+1",
+            "-1",
+            "@SUM(A1)",
+            " =1",
+            "\u{feff}=1",
+            "＝1",
+            "\tx",
+        ] {
+            assert_eq!(MatrixService::csv_escape(cell), format!("\"'{cell}\""));
+        }
+        assert_eq!(MatrixService::csv_escape("=A(\"x\")"), "\"'=A(\"\"x\"\")\"");
+        assert_eq!(MatrixService::csv_escape("REQ-1 = a"), "REQ-1 = a");
     }
 
     #[test]

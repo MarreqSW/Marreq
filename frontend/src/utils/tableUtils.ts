@@ -31,9 +31,9 @@ export function triggerDownload(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-/** Builds a CSV string from headers + rows and triggers a browser download. */
+/** Builds a CSV from plain headers and rows, escaping every cell, and triggers a browser download. */
 export function downloadCsv(filename: string, headers: string[], rows: string[][]): void {
-  const lines = [headers.join(','), ...rows.map((r) => r.join(','))];
+  const lines = [headers, ...rows].map((row) => row.map(escapeSpreadsheetCsv).join(','));
   const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
   triggerDownload(blob, filename);
 }

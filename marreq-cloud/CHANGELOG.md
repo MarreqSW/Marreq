@@ -13,6 +13,7 @@
 - Import ReqIF requirements in the draft status, with a warning, when the file asks for another status and the user is not a project reviewer.
 - Reserve `settings` as a system route, so new users, groups and projects cannot use it as their URL name. Existing ones keep it, and a user whose username is reserved can still update their profile (#461).
 - Refuse API tokens limited to a project (403) on group routes, project creation and project bundle import.
+- Mark cells that a spreadsheet could run as a formula as text in the traceability matrix CSV.
 
 ### Fixed
 - Make an existing account with the address in `MARREQ_SITE_ADMIN_EMAIL` site administrator only if it verified that address, or with the bootstrap password in place of its own, and refuse to register that address.

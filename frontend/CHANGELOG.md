@@ -8,6 +8,7 @@
 
 ### Changed
 - Use the official Marreq logo in the sidebar, start screen and Administration, and remove version numbers from the sidebar and Help (#461).
+- Mark formula-like cells as text in the verifications CSV export too.
 
 ### Fixed
 - Include complete Description and Rationale in requirements CSV exports and neutralize formula-like cells (#479).

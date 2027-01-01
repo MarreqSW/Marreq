@@ -87,7 +87,13 @@ function enumValues(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
+/** One form per project: the project menu keeps this page open when it switches project. */
 export default function CreateRequirementPage() {
+  const { projectId } = useOutletContext<ProjectOutletContext>();
+  return <NewRequirementForm key={projectId} />;
+}
+
+function NewRequirementForm() {
   const { basePath, projectId: pid } = useOutletContext<ProjectOutletContext>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();

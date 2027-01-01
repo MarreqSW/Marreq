@@ -10,6 +10,7 @@
 - Send a Content-Security-Policy, `Strict-Transport-Security` and `X-Content-Type-Options: nosniff` with the web UI. Scripts can only come from its own origin.
 - Use the official Marreq logo in the sidebar, start screen and Administration, and remove version numbers from the sidebar and Help (#461).
 - Mark formula-like cells as text in the verifications CSV export too.
+- Disable the **Owner** field in Project settings for users who cannot change it.
 
 ### Fixed
 - Keep the page open when the server cannot be reached for a moment, instead of signing the user out or showing a blank page after saving.

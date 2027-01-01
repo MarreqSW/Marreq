@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as apiClient from '@/api/client';
@@ -36,13 +36,14 @@ const members: ProjectMember[] = [
 
 const userLabel = (id: number) => ({ 2: 'Dr Smith', 3: 'Eng Jones' })[id] ?? `User #${id}`;
 
-function renderSettings(canEdit = true, onSaved = vi.fn()) {
+function renderSettings(canEdit = true, onSaved = vi.fn(), me = { id: 2, is_admin: false }) {
   render(
     <ProjectGeneralSettings
       projectId={5}
       members={members}
       userLabel={userLabel}
       canEdit={canEdit}
+      me={me}
       csrfToken="csrf-test"
       onSaved={onSaved}
     />,
@@ -104,6 +105,15 @@ describe('ProjectGeneralSettings', () => {
       { description: null, owner_id: 3, group_id: null },
       'csrf-test',
     );
+  });
+
+  it('lets only the owner or an instance administrator change the owner', async () => {
+    renderSettings(true, vi.fn(), { id: 3, is_admin: false });
+    expect(await screen.findByLabelText('Name')).toBeEnabled();
+    expect(screen.getByLabelText('Owner')).toBeDisabled();
+    cleanup();
+    renderSettings(true, vi.fn(), { id: 3, is_admin: true });
+    expect(await screen.findByLabelText('Owner')).toBeEnabled();
   });
 
   it('shows the current group even when the user cannot move projects into it', async () => {

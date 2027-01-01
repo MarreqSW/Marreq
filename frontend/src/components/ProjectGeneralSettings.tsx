@@ -53,6 +53,8 @@ type Props = {
   userLabel: (userId: number) => string;
   /** `manage_project_configuration` (project Admin or instance admin). */
   canEdit: boolean;
+  /** The signed-in user: only the owner or an instance admin may change the owner. */
+  me: { id: number; is_admin: boolean } | null;
   csrfToken: string;
   /** Called after a successful save, e.g. to refresh the dashboard (header, sidebar, project list). */
   onSaved: () => Promise<void> | void;
@@ -67,6 +69,7 @@ export default function ProjectGeneralSettings({
   members,
   userLabel,
   canEdit,
+  me,
   csrfToken,
   onSaved,
 }: Props) {
@@ -120,6 +123,10 @@ export default function ProjectGeneralSettings({
         : (draft?.description.trim().length ?? 0) > DESCRIPTION_MAX
           ? `Description must be at most ${DESCRIPTION_MAX} characters.`
           : null;
+
+  // Otherwise any project Admin could take the project over and delete it.
+  const canChangeOwner =
+    me != null && (me.is_admin || (project?.owner_id != null && project.owner_id === me.id));
 
   const set = (patch: Partial<Draft>) => {
     setSaved(false);
@@ -207,7 +214,8 @@ export default function ProjectGeneralSettings({
             <select
               className={inputCls}
               value={draft.ownerId ?? ''}
-              disabled={!canEdit}
+              disabled={!canEdit || !canChangeOwner}
+              title={canChangeOwner ? undefined : 'Only the project owner or an instance administrator can change the owner.'}
               onChange={(e) => set({ ownerId: e.target.value ? Number(e.target.value) : null })}
             >
               {draft.ownerId == null ? <option value="">—</option> : null}

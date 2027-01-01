@@ -239,8 +239,11 @@ impl<'a> ProjectService<'a> {
 
         // Handle owner_id logic before validation
         if payload.owner_id.is_none() {
-            // If no owner provided in payload, use existing owner or assign actor
-            payload.owner_id = before.owner_id.or(Some(actor.id));
+            // Without an owner in the payload the project keeps the one it has.
+            payload.owner_id = before.owner_id;
+        }
+        if payload.owner_id != before.owner_id && !Self::can_transfer(actor, &before) {
+            return Err(RepoError::Unauthorized);
         }
 
         self.prepare_update_payload(&mut payload)?;
@@ -263,6 +266,12 @@ impl<'a> ProjectService<'a> {
     /// administrator (issue #349). Other project Admins may not.
     pub fn can_delete(actor: &User, project: &Project) -> bool {
         actor.is_admin || project.owner_id == Some(actor.id)
+    }
+
+    /// Whether `actor` may give the project another owner. Same rule as deletion:
+    /// otherwise any project Admin could take the project over and delete it.
+    pub fn can_transfer(actor: &User, project: &Project) -> bool {
+        Self::can_delete(actor, project)
     }
 
     /// Archive the project (issue #381): it becomes read-only for everyone and
@@ -394,7 +403,9 @@ impl<'a> ProjectService<'a> {
             name: payload.name.clone(),
             description: payload.description.clone(),
             status: payload.status.unwrap_or_default(),
-            owner_id: payload.owner_id,
+            // The owner is required only on creation: a project whose owner's account
+            // was removed can still be edited.
+            owner_id: payload.owner_id.or(Some(0)),
             group_id: payload.group_id,
         };
         self.prepare_new_payload(&mut clone)
@@ -619,6 +630,8 @@ mod tests {
         let state = state_with_repo(repo);
         let service = ProjectService::new(&state);
 
+        let mut owner = actor();
+        owner.id = 1;
         let payload = UpdateProject {
             name: "  Modernized  ".into(),
             description: Some("  Updated description  ".into()),
@@ -628,7 +641,7 @@ mod tests {
             group_id: None,
         };
 
-        let updated = service.update(&actor(), 1, payload).unwrap();
+        let updated = service.update(&owner, 1, payload).unwrap();
         assert_eq!(updated.name, "Modernized");
         assert_eq!(updated.description.as_deref(), Some("Updated description"));
         assert_eq!(updated.status, ProjectStatus::OnHold);
@@ -697,7 +710,7 @@ mod tests {
     }
 
     #[test]
-    fn update_assigns_actor_when_owner_missing_from_existing_record() {
+    fn update_leaves_a_project_without_owner_unowned() {
         let mut repo = DieselRepoMock::default();
         let mut orphaned = project(2, "Orphaned");
         orphaned.owner_id = None;
@@ -718,7 +731,7 @@ mod tests {
         };
 
         let updated = service.update(&editor, 2, payload).unwrap();
-        assert_eq!(updated.owner_id, Some(314));
+        assert_eq!(updated.owner_id, None);
     }
 
     #[test]

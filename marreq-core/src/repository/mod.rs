@@ -77,6 +77,13 @@ pub trait WorkspacesRepository {
 
 /// Single-use email tokens for verification + password reset (Cloud-only).
 pub trait EmailTokensRepository {
+    /// Number of the user's tokens for `purpose`, used or not, that expire after `now`.
+    fn count_unexpired_email_tokens(
+        &self,
+        user_id: i32,
+        purpose: &str,
+        now: chrono::NaiveDateTime,
+    ) -> Result<i64, RepoError>;
     fn insert_email_token(&mut self, new: &NewEmailToken) -> Result<i32, RepoError>;
     fn find_email_token_by_hash(&self, token_hash: &str) -> Result<Option<EmailToken>, RepoError>;
     fn mark_email_token_used(&mut self, id: i32) -> Result<(), RepoError>;

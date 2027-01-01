@@ -354,11 +354,15 @@
         content: {application/json: {schema: {type: object, properties: {status: {type: string, const: ok}}, required: [status], additionalProperties: true}}}
       '400':
         $ref: ../components/responses.yaml#/ApiError
+      '429':
+        $ref: ../components/responses.yaml#/ApiError
       '500':
         $ref: ../components/responses.yaml#/ApiError
     description: >-
-      Cloud-only public account flow. Registration returns 201 for creation or 200 for an existing email,
-      preventing enumeration. Forgot-password always reports success. CSRF fairing rules still apply.
+      Cloud-only public account flow. Registration returns 201 for a new and for an existing email alike,
+      and forgot-password always reports success, preventing enumeration. Earlier versions returned 200 from
+      registration for an existing email. Except for verify-email, a client address may send 20 requests per
+      hour to each; further ones get 429. CSRF fairing rules still apply.
     security: []
     requestBody:
       required: true
@@ -444,8 +448,10 @@
       '500':
         $ref: ../components/responses.yaml#/ApiError
     description: >-
-      Cloud-only public account flow. Registration returns 201 for creation or 200 for an existing email,
-      preventing enumeration. Forgot-password always reports success. CSRF fairing rules still apply.
+      Cloud-only public account flow. Registration returns 201 for a new and for an existing email alike,
+      and forgot-password always reports success, preventing enumeration. Earlier versions returned 200 from
+      registration for an existing email. Except for verify-email, a client address may send 20 requests per
+      hour to each; further ones get 429. CSRF fairing rules still apply.
     security: []
 /api/auth/logout:
   post:
@@ -481,11 +487,15 @@
         content: {application/json: {schema: {type: object, properties: {status: {type: string, const: ok}}, required: [status], additionalProperties: true}}}
       '400':
         $ref: ../components/responses.yaml#/ApiError
+      '429':
+        $ref: ../components/responses.yaml#/ApiError
       '500':
         $ref: ../components/responses.yaml#/ApiError
     description: >-
-      Cloud-only public account flow. Registration returns 201 for creation or 200 for an existing email,
-      preventing enumeration. Forgot-password always reports success. CSRF fairing rules still apply.
+      Cloud-only public account flow. Registration returns 201 for a new and for an existing email alike,
+      and forgot-password always reports success, preventing enumeration. Earlier versions returned 200 from
+      registration for an existing email. Except for verify-email, a client address may send 20 requests per
+      hour to each; further ones get 429. CSRF fairing rules still apply.
     security: []
     requestBody:
       required: true
@@ -573,11 +583,15 @@
         content: {application/json: {schema: {type: object, properties: {status: {type: string, const: ok}}, required: [status], additionalProperties: true}}}
       '400':
         $ref: ../components/responses.yaml#/ApiError
+      '429':
+        $ref: ../components/responses.yaml#/ApiError
       '500':
         $ref: ../components/responses.yaml#/ApiError
     description: >-
-      Cloud-only public account flow. Registration returns 201 for creation or 200 for an existing email,
-      preventing enumeration. Forgot-password always reports success. CSRF fairing rules still apply.
+      Cloud-only public account flow. Registration returns 201 for a new and for an existing email alike,
+      and forgot-password always reports success, preventing enumeration. Earlier versions returned 200 from
+      registration for an existing email. Except for verify-email, a client address may send 20 requests per
+      hour to each; further ones get 429. CSRF fairing rules still apply.
     security: []
     requestBody:
       required: true

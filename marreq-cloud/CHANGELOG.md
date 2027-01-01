@@ -4,6 +4,7 @@
 
 ### Added
 - Report the optional UTC `build_date` in `GET /api/meta/build` (#461).
+- Limit registration and password reset requests per client address (20 per hour, then 429) and reset emails per account (3 per hour). Registration now answers 201 also for an email that already has an account, and emails are sent in the background.
 
 ### Changed
 - Wait out the login delay after failed attempts without blocking other requests, check passwords outside the repository lock, and count parallel login attempts against the same lockout.

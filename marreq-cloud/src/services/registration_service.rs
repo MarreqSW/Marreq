@@ -12,6 +12,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{Duration, Utc};
 use rand::Rng;
+use rocket::tokio::{runtime::Handle, sync::Semaphore, task::spawn_blocking};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
@@ -28,6 +29,10 @@ use marreq_core::validation::{sanitize_string, validate_user};
 
 const VERIFY_TOKEN_TTL_HOURS: i64 = 24;
 const RESET_TOKEN_TTL_HOURS: i64 = 1;
+/// Reset emails one account can be sent per hour, whoever asks for them.
+const MAX_RESET_EMAILS_PER_HOUR: i64 = 3;
+/// Emails sent at once; the rest wait.
+static EMAILS: Semaphore = Semaphore::const_new(4);
 
 #[derive(Debug, Error)]
 pub enum RegistrationError {
@@ -143,8 +148,9 @@ impl<'a> RegistrationService<'a> {
             })?;
         }
 
-        // Best-effort email; we do not surface SMTP errors to the client.
-        let _ = send_verification_email(&new_user.email, &plain_token);
+        send_in_background("verification", move || {
+            send_verification_email(&new_user.email, &plain_token)
+        });
         Ok(user_id)
     }
 
@@ -162,7 +168,8 @@ impl<'a> RegistrationService<'a> {
     }
 
     /// Issue a password-reset token for the given email. Always reports success
-    /// to the caller to avoid leaking which email addresses are registered.
+    /// to the caller to avoid leaking which email addresses are registered, also
+    /// when the account already got [`MAX_RESET_EMAILS_PER_HOUR`].
     pub fn request_password_reset(&self, email: &str) -> Result<(), RegistrationError> {
         let normalized = email.trim().to_lowercase();
         let user_opt = {
@@ -178,6 +185,16 @@ impl<'a> RegistrationService<'a> {
         let expires_at = (Utc::now() + Duration::hours(RESET_TOKEN_TTL_HOURS)).naive_utc();
         {
             let mut repo = self.state.repo_write();
+            // Tokens live as long as the window, so the unexpired ones are
+            // those requested within it.
+            let recent = repo.count_unexpired_email_tokens(
+                user.id,
+                EmailToken::PURPOSE_RESET_PASSWORD,
+                Utc::now().naive_utc(),
+            )?;
+            if recent >= MAX_RESET_EMAILS_PER_HOUR {
+                return Ok(());
+            }
             repo.insert_email_token(&NewEmailToken {
                 user_id: user.id,
                 token_hash,
@@ -185,7 +202,9 @@ impl<'a> RegistrationService<'a> {
                 expires_at,
             })?;
         }
-        let _ = send_password_reset_email(&user.email, &plain_token);
+        send_in_background("password reset", move || {
+            send_password_reset_email(&user.email, &plain_token)
+        });
         Ok(())
     }
 
@@ -295,6 +314,29 @@ fn sha256_hex(input: &str) -> String {
         let _ = write!(s, "{b:02x}");
     }
     s
+}
+
+/// Send an email without making the request wait: the mail server may be slow,
+/// and the wait would tell the client that an email was sent. A failure is only
+/// logged. Outside a Tokio runtime (unit tests) it sends at once.
+fn send_in_background<E: std::fmt::Display + Send + 'static>(
+    what: &'static str,
+    send: impl FnOnce() -> Result<(), E> + Send + 'static,
+) {
+    let send = move || {
+        if let Err(e) = send() {
+            rocket::error!("could not send a {what} email: {e}");
+        }
+    };
+    match Handle::try_current() {
+        Ok(runtime) => {
+            runtime.spawn(async move {
+                let _permit = EMAILS.acquire().await;
+                let _ = spawn_blocking(send).await;
+            });
+        }
+        Err(_) => send(),
+    }
 }
 
 fn public_base_url() -> String {
@@ -585,5 +627,58 @@ mod tests {
         service
             .request_password_reset("missing@example.com")
             .unwrap();
+    }
+
+    #[test]
+    fn an_account_gets_a_limited_number_of_reset_emails() {
+        let state = state_with_repo(DieselRepoMock::default());
+        let service = RegistrationService::new(&state);
+        for name in ["alice", "bob"] {
+            service
+                .register(registration_request(name, &format!("{name}@example.com")))
+                .unwrap();
+        }
+        let resets = || {
+            let repo = state.repo_read();
+            let tokens = &repo.inner_repo().email_tokens;
+            tokens
+                .iter()
+                .filter(|t| t.purpose == EmailToken::PURPOSE_RESET_PASSWORD)
+                .count() as i64
+        };
+        for _ in 0..MAX_RESET_EMAILS_PER_HOUR + 2 {
+            service.request_password_reset("alice@example.com").unwrap();
+        }
+        assert_eq!(resets(), MAX_RESET_EMAILS_PER_HOUR);
+
+        service.request_password_reset("bob@example.com").unwrap();
+        assert_eq!(resets(), MAX_RESET_EMAILS_PER_HOUR + 1);
+
+        // An hour later none of them counts any more.
+        let repo = state.repo_read();
+        let alice = repo.get_user_by_email("alice@example.com").unwrap();
+        let later = (Utc::now() + Duration::hours(1)).naive_utc();
+        let counted = repo
+            .count_unexpired_email_tokens(
+                alice.unwrap().id,
+                EmailToken::PURPOSE_RESET_PASSWORD,
+                later,
+            )
+            .unwrap();
+        assert_eq!(counted, 0);
+    }
+
+    #[rocket::async_test]
+    async fn a_slow_mail_server_does_not_hold_up_the_caller() {
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let (done, finished) = rocket::tokio::sync::oneshot::channel();
+        send_in_background("test", move || {
+            let result = wait.recv();
+            let _ = done.send(());
+            result
+        });
+        // Only reached because the send above did not block.
+        release.send(()).unwrap();
+        finished.await.unwrap();
     }
 }

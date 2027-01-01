@@ -1037,6 +1037,19 @@ impl WorkspacesRepository for DieselRepoMock {
 }
 
 impl EmailTokensRepository for DieselRepoMock {
+    fn count_unexpired_email_tokens(
+        &self,
+        user_id: i32,
+        purpose: &str,
+        now: chrono::NaiveDateTime,
+    ) -> Result<i64, RepoError> {
+        let matching = self
+            .email_tokens
+            .iter()
+            .filter(|t| t.user_id == user_id && t.purpose == purpose && t.expires_at > now);
+        Ok(matching.count() as i64)
+    }
+
     fn insert_email_token(&mut self, new: &NewEmailToken) -> Result<i32, RepoError> {
         let id = self.next_email_token_id;
         self.next_email_token_id += 1;

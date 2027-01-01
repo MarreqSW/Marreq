@@ -3,10 +3,12 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { getCsrfToken, getDashboard, logoutJson } from '@/api/client';
+import { ApiError } from '@/api/transport';
 import type { DashboardPayload, DashboardProject } from '@/api/types';
 import { parseUser } from '@/utils/parseUser';
 import { allowUserDrafts, clearUserDrafts } from '@/utils/requirementDraft';
@@ -15,6 +17,14 @@ type DashboardContextValue = {
   dashboard: DashboardPayload | null;
   loading: boolean;
   error: string | null;
+  /** The last refresh found no valid session. */
+  sessionEnded: boolean;
+  /**
+   * Reload the dashboard. If that fails for another reason than the session (a
+   * gateway error, no connection), the data already loaded is kept and the
+   * promise resolves, with the reason in `error`. It rejects when the session
+   * has ended or nothing was loaded before.
+   */
   refresh: () => Promise<void>;
   setSelectedProjectId: (id: number) => void;
   logout: () => Promise<void>;
@@ -27,7 +37,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sessionEnded, setSessionEnded] = useState(false);
   const [csrfToken, setCsrfToken] = useState<string | null>(null);
+  const loaded = useRef(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -36,12 +48,18 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       const d = await getDashboard();
       const user = parseUser(d.user);
       if (user) allowUserDrafts(user.id);
+      loaded.current = true;
+      setSessionEnded(false);
       setDashboard(d);
       setCsrfToken(d.csrf_token);
     } catch (e) {
+      const ended = e instanceof ApiError && (e.status === 401 || e.status === 403);
+      setError(e instanceof Error ? e.message : 'Failed to load dashboard');
+      setSessionEnded(ended);
+      if (loaded.current && !ended) return;
+      loaded.current = false;
       setDashboard(null);
       setCsrfToken(null);
-      setError(e instanceof Error ? e.message : 'Failed to load dashboard');
       throw e;
     } finally {
       setLoading(false);
@@ -61,6 +79,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     // Signing out on a shared browser must not leave unsaved requirement text behind (issue #255).
     const user = parseUser(dashboard?.user);
     if (user) clearUserDrafts(user.id);
+    loaded.current = false;
     setDashboard(null);
     setCsrfToken(null);
   }, [csrfToken, dashboard?.user]);
@@ -70,12 +89,13 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       dashboard,
       loading,
       error,
+      sessionEnded,
       refresh,
       setSelectedProjectId,
       logout,
       csrfToken,
     }),
-    [dashboard, loading, error, refresh, setSelectedProjectId, logout, csrfToken],
+    [dashboard, loading, error, sessionEnded, refresh, setSelectedProjectId, logout, csrfToken],
   );
 
   return (

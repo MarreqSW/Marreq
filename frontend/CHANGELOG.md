@@ -10,6 +10,7 @@
 - Use the official Marreq logo in the sidebar, start screen and Administration, and remove version numbers from the sidebar and Help (#461).
 
 ### Fixed
+- Keep the page open when the server cannot be reached for a moment, instead of signing the user out or showing a blank page after saving.
 - Include complete Description and Rationale in requirements CSV exports and neutralize formula-like cells (#479).
 - Preserve the Requirements page across browser reloads and fall back to the last available page when results shrink (#477).
 

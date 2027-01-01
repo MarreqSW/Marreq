@@ -4,7 +4,7 @@ This folder contains the end-user documentation for **Marreq** (Requirement Mana
 
 ## Contents
 
-- **[user-manual.md](user-manual.md)** — Full user manual: sign-in, dashboard and navigation, projects and groups, requirements, verifications, traceability (matrix, hierarchy, DSM), baselines, catalog, reports and exports, import, members and reviewers, account, and administration.
+- **[user-manual.md](user-manual.md)** — Full user manual: sign-in, dashboard and navigation, projects and groups, requirements, verifications, traceability (matrix, hierarchy, DSM), baselines, use cases, requirement workflow, catalog, reports and exports, import, members and reviewers, account, and administration.
 - **[workflow.md](workflow.md)** — Typical workflow with Marreq: project setup → requirements → verifications → traceability → approval → baselines → export.
 - **[doors-to-marreq-migration.md](doors-to-marreq-migration.md)** — For IBM DOORS users: concept mapping, workflow comparison, and migration path to Marreq (ReqIF/Excel).
 

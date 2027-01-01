@@ -1,15 +1,21 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<html xmlns="http://www.w3.org/1999/xhtml">
 <head>
   <meta charset="utf-8" />
-  <meta name="generator" content="pandoc" />
+  <meta name="generator" content="pandoc 3.11" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <title>Typical Workflow with Marreq</title>
   <style>
-    code{white-space: pre-wrap;}
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
     span.smallcaps{font-variant: small-caps;}
-    div.columns{display: flex; gap: min(4vw, 1.5em);}
-    div.column{flex: auto; overflow-x: auto;}
+    div.columns{display: flex; gap: 1.5em;}
+    div.column{flex: auto;}
+    @media screen {
+    div.columns{gap: min(4vw, 1.5em);}
+    div.column{overflow-x: auto;}
+    }
     div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
     /* The extra [class] is a hack that increases specificity enough to
        override a similar rule in reveal.js */
@@ -20,7 +26,6 @@
       margin: 0 0.8em 0.2em -1.6em;
       vertical-align: middle;
     }
-    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
   </style>
   <link rel="stylesheet" href="../styles.css" />
 </head>
@@ -118,8 +123,11 @@ product lines or scope.</li>
 <li><strong>Verification methods</strong> (e.g. Test, Analysis, Review,
 Inspection), how each requirement will be verified. At least one is
 needed to create requirements.</li>
-<li><strong>Requirement statuses</strong> (e.g. Draft, Accepted,
-Rejected), the requirement lifecycle.</li>
+<li><strong>Workflow</strong>: the requirement states (Draft, In review,
+Approved, Verified, Rejected, Obsolete by default) and the moves and
+edit rules between them. See <a
+href="user-manual.html#81-requirement-workflow">Requirement
+workflow</a>.</li>
 <li><strong>Verification statuses</strong> (e.g. Passed, Failed, Not
 run, Blocked), each with an <strong>outcome</strong> that drives
 requirement close-out.</li>
@@ -185,8 +193,8 @@ verifications with the status of each link, and lists <strong>coverage
 gaps</strong>: requirements without verifications and verifications
 without requirements. The <strong>Dashboard</strong> (Gaps, Orphans) and
 <strong>Reports &amp; exports</strong> (Coverage &amp; gaps) show the
-same, and each requirement page lists its verifications under
-<strong>Downstream (verifications)</strong>.</li>
+same, and each requirement page lists its verifications in its
+<strong>Verification</strong> tab.</li>
 </ul>
 <h3 id="33-track-test-execution-verification-status">3.3 Track Test
 Execution (Verification Status)</h3>
@@ -215,14 +223,23 @@ current version through <strong>draft → reviewed → approved</strong>.
 While the reviewer list is empty, site administrators can; once it has
 members, administrators must be on it too. Others with edit rights can
 still edit text and most metadata.</li>
-<li><strong>Mark as Reviewed</strong>, then <strong>Approve
-Requirement</strong> (each with a confirmation) on the requirement page.
-An approved requirement shows the approver and date; comments on it are
-locked, and editing it creates a new <strong>Draft</strong>
-version.</li>
-<li><strong>Filter by approval</strong>: on the Requirements list, set
-<strong>Approval</strong> to Draft, Reviewed or Approved to focus on
-what still needs review.</li>
+<li><strong>Move through the workflow</strong>: with the project's
+requirement workflow enabled (the default for new projects), use
+<strong>Move to…</strong> on the requirement page: <em>Submit</em> to
+review, then a reviewer <em>Approves</em>, <em>Requests changes</em> or
+<em>Rejects</em> with a reason. Editing an approved requirement creates
+a new version and sends it back to review, or asks for the kind of
+change when the workflow offers several. See <a
+href="user-manual.html#81-requirement-workflow">Requirement
+workflow</a>.</li>
+<li><strong>Projects without the workflow</strong>: <strong>Mark as
+Reviewed</strong>, then <strong>Approve Requirement</strong> (each with
+a confirmation) on the requirement page. An approved requirement shows
+the approver and date; comments on it are locked, and editing it creates
+a new <strong>Draft</strong> version.</li>
+<li><strong>Filter by approval</strong>: on the Requirements list,
+select <strong>+ Filter → Approval</strong> and choose Draft, Reviewed
+or Approved to focus on what still needs review.</li>
 </ul>
 <hr />
 <h2 id="5-create-baselines">5. Create Baselines</h2>
@@ -251,8 +268,9 @@ Documentation</h2>
 <p>All of these are on <strong>Reports &amp; exports</strong>:</p>
 <ul>
 <li><strong>Requirements (.xlsx)</strong> (with a Comments sheet) and
-<strong>Verifications (.xlsx)</strong>; the list pages also export their
-visible rows as CSV.</li>
+<strong>Verifications (.xlsx)</strong>; the list pages also export CSV:
+every requirement that matches the filters, or the verifications
+shown.</li>
 <li><strong>Matrix (.xlsx)</strong> (coverage grid) and <strong>Matrix
 links (.xlsx)</strong> (for re-import); the Matrix tab has its own
 <strong>Export Excel</strong>.</li>

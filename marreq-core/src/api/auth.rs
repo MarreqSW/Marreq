@@ -9,15 +9,16 @@ use rocket::form::FromForm;
 use rocket::http::{CookieJar, Status};
 use rocket::response::Redirect;
 use rocket::serde::json::{Json, json};
+use rocket::tokio::sync::Semaphore;
 
 use crate::api::guards::OptionalSessionUser;
 use crate::api::prelude::*;
 use crate::auth::AuthError;
 use crate::auth::csrf::clear_csrf_cookie;
-use crate::auth::login::login_user;
+use crate::auth::login::{complete_password_login, find_login_user, verify_login_password};
 use crate::auth::logout::logout_user;
 use crate::auth::password::change_user_password;
-use crate::auth::rate_limiter::LoginRateLimiter;
+use crate::auth::rate_limiter::{LoginRateLimiter, RateLimitOutcome};
 use crate::auth::session::clear_session_cookie;
 use crate::models::forms::{ChangePasswordForm, LoginForm, ProfileUpdate};
 use crate::repository::errors::RepoError;
@@ -200,9 +201,27 @@ pub fn auth_csrf(cookies: &CookieJar<'_>) -> Json<serde_json::Value> {
     Json(json!({ "csrf_token": token }))
 }
 
+/// Run blocking login work (database, Argon2) off Rocket's async workers.
+async fn login_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> ApiResult<T> {
+    rocket::tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| ApiError::Internal("login failed".into()))
+}
+
+/// Password checks allowed to run at once. Each keeps a core busy and takes
+/// 19 MiB, and anonymous clients can ask for as many as they like.
+static PASSWORD_CHECKS: std::sync::LazyLock<Semaphore> = std::sync::LazyLock::new(|| {
+    Semaphore::new(std::thread::available_parallelism().map_or(1, |cores| cores.get().div_ceil(2)))
+});
+
 /// JSON login: sets session + CSRF cookies on success (same as HTML form login).
+///
+/// Nothing here may block the async worker for long: anyone can call it, and a
+/// few blocked workers stop the whole server.
 #[post("/auth/login", data = "<body>", format = "json")]
-pub fn auth_login(
+pub async fn auth_login(
     body: Json<LoginForm>,
     cookies: &CookieJar<'_>,
     state: &State<AppState>,
@@ -216,25 +235,52 @@ pub fn auth_login(
     let form = body.into_inner();
     let ip = client_ip;
     let canonical_username = crate::auth::canonicalize_username(&form.username);
+    let too_many_attempts =
+        || ApiError::BadRequest("Too many failed attempts. Please try again later.".into());
 
-    match limiter.check_and_delay(&canonical_username, ip) {
-        crate::auth::rate_limiter::RateLimitOutcome::Locked(_) => {
-            return Err(ApiError::BadRequest(
-                "Too many failed attempts. Please try again later.".into(),
-            ));
-        }
-        crate::auth::rate_limiter::RateLimitOutcome::Allowed => {}
+    let (gate, username) = (limiter.inner().clone(), canonical_username.clone());
+    match login_blocking(move || gate.check(&username, ip)).await? {
+        RateLimitOutcome::Locked(_) => return Err(too_many_attempts()),
+        RateLimitOutcome::Allowed(delay) => rocket::tokio::time::sleep(delay).await,
     }
 
-    let mut repo = state.repo_write();
+    let verified = {
+        let _permit = PASSWORD_CHECKS
+            .acquire()
+            .await
+            .map_err(|_| ApiError::Internal("login failed".into()))?;
+        let (gate, username) = (limiter.inner().clone(), canonical_username.clone());
+        let app = state.inner().clone();
+        login_blocking(move || {
+            gate.begin_attempt(&username, ip).map_err(|_| None)?;
+            // The lock is released before the password is checked.
+            let user = app
+                .try_repo_read()
+                .map_err(AuthError::from)
+                .and_then(|repo| find_login_user(&*repo, &username));
+            user.and_then(|user| verify_login_password(user, &form.password))
+                .map_err(Some)
+        })
+        .await?
+    };
 
     // Capture the client IP for the session row; User-Agent extraction would
     // require an extra request guard and is left as a follow-up.
     let ip_str: Option<String> = ip.map(|i| i.to_string());
 
-    match login_user(&mut *repo, &form, cookies, None, ip_str) {
+    let result = match verified {
+        Err(None) => return Err(too_many_attempts()),
+        Err(Some(err)) => Err(err),
+        Ok(user) => state
+            .try_repo_write()
+            .map_err(AuthError::from)
+            .and_then(|mut repo| complete_password_login(&mut *repo, &user, cookies, None, ip_str)),
+    };
+
+    match result {
         Ok(user) => {
-            limiter.record_success(&canonical_username, ip);
+            let gate = limiter.inner().clone();
+            login_blocking(move || gate.record_success(&canonical_username, ip)).await?;
             Ok((
                 Status::Ok,
                 Json(json!({
@@ -244,7 +290,6 @@ pub fn auth_login(
             ))
         }
         Err(err) => {
-            limiter.record_failure(&canonical_username, ip);
             let msg = match err {
                 AuthError::InvalidCredentials => "Invalid username or password",
                 AuthError::Verify(_) => "Password verification failed",

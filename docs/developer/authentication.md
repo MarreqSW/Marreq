@@ -244,6 +244,13 @@ and by client IP: a progressive delay from the 3rd consecutive failure (2 s ×
 (failures − 2), at most 30 s), a 15-minute lockout after 10 failures for a username or
 20 for an IP, and a reset of both on a successful login.
 
+The login handler waits out the delay with an async sleep, and runs the store
+and the Argon2 check on the blocking pool without holding the repository lock:
+anonymous requests must not be able to occupy Rocket's async workers. At most
+half as many password checks run at once as there are cores. Each attempt is
+counted before its password is checked and cleared if it succeeds, so parallel
+attempts cannot exceed the lockout thresholds.
+
 The policy keeps its counters in a `RateLimitStore`, chosen at startup with
 `MARREQ_RATE_LIMIT_STORE` (issue #286):
 

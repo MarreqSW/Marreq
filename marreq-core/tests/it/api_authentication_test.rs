@@ -293,6 +293,82 @@ async fn auth_login_returns_authenticated_user_and_sets_cookies() {
     assert_eq!(me.status(), Status::Ok);
 }
 
+async fn login(client: &Client, username: &str, password: &str) -> Status {
+    client
+        .post("/api/auth/login")
+        .header(ContentType::JSON)
+        .body(json!({ "username": username, "password": password }).to_string())
+        .dispatch()
+        .await
+        .status()
+}
+
+fn random_password() -> String {
+    marreq_core::auth::csrf::generate_csrf_token()
+}
+
+/// The progressive delay must not hold an async worker: a few of them, held by
+/// anonymous logins, would stop the whole server.
+#[rocket::async_test]
+async fn a_delayed_login_does_not_block_other_requests() {
+    use std::time::{Duration, Instant};
+
+    let (password, wrong) = (random_password(), random_password());
+    let mut repo = base_repo();
+    repo.users.get_mut(&1).unwrap().password_hash = Some(hash_password(&password).unwrap());
+    let client = test_client(repo).await;
+    for _ in 0..3 {
+        assert_eq!(login(&client, "admin", &wrong).await, Status::BadRequest);
+    }
+
+    // Keep sending another request on this same task while the login waits. A
+    // blocking wait in the login shows up as one long gap between responses.
+    let started = Instant::now();
+    let delayed = login(&client, "admin", &password);
+    rocket::tokio::pin!(delayed);
+    let mut last = Instant::now();
+    let mut longest_gap = Duration::ZERO;
+    let status = loop {
+        rocket::tokio::select! {
+            status = &mut delayed => {
+                longest_gap = longest_gap.max(last.elapsed());
+                break status;
+            }
+            () = rocket::tokio::time::sleep(Duration::from_millis(20)) => {
+                let other = client.get("/api/auth/csrf").dispatch().await;
+                assert_eq!(other.status(), Status::Ok);
+                longest_gap = longest_gap.max(last.elapsed());
+                last = Instant::now();
+            }
+        }
+    };
+    assert_eq!(status, Status::Ok);
+    assert!(started.elapsed() >= Duration::from_secs(2));
+    assert!(
+        longest_gap < Duration::from_secs(1),
+        "the server did not respond for {longest_gap:?}"
+    );
+}
+
+#[rocket::async_test]
+async fn parallel_logins_share_one_lockout() {
+    let client = test_client(base_repo()).await;
+    let wrong = random_password();
+    // All of them pass the first check before any has failed.
+    let attempts = (0..14).map(|_| login(&client, "nobody", &wrong));
+    rocket::futures::future::join_all(attempts).await;
+
+    let response = client
+        .post("/api/auth/login")
+        .header(ContentType::JSON)
+        .body(json!({ "username": "nobody", "password": wrong }).to_string())
+        .dispatch()
+        .await;
+    assert_eq!(response.status(), Status::BadRequest);
+    let body = response.into_string().await.unwrap();
+    assert!(body.contains("Too many failed attempts"), "{body}");
+}
+
 // ============================================================================
 // Requirements API - Authentication Tests
 // ============================================================================

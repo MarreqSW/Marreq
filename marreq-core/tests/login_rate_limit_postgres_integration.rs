@@ -76,7 +76,7 @@ fn row(conn: &mut PgConnection, kind: &str, key: &str) -> Option<(i32, bool)> {
 fn locked(outcome: RateLimitOutcome) -> Option<Duration> {
     match outcome {
         RateLimitOutcome::Locked(remaining) => Some(remaining),
-        RateLimitOutcome::Allowed => None,
+        RateLimitOutcome::Allowed(_) => None,
     }
 }
 
@@ -96,17 +96,17 @@ fn replicas_share_login_rate_limits() {
     // Failures split across replicas lock the username on both.
     for i in 0..USERNAME_LOCKOUT {
         let r = if i % 2 == 0 { &a } else { &b };
-        r.limiter.record_failure("ana", None);
+        let _ = r.limiter.begin_attempt("ana", None);
     }
     assert_eq!(row(&mut conn, "username", "ana"), Some((10, true)));
     for r in [&a, &b] {
-        let remaining = locked(r.limiter.check_and_delay("ana", None)).expect("locked");
+        let remaining = locked(r.limiter.check("ana", None)).expect("locked");
         assert!(remaining > Duration::from_secs(890) && remaining <= Duration::from_secs(900));
     }
 
     // A success on one replica clears the record for all.
-    a.limiter.record_failure("ben", None);
-    a.limiter.record_failure("ben", None);
+    let _ = a.limiter.begin_attempt("ben", None);
+    let _ = a.limiter.begin_attempt("ben", None);
     assert_eq!(row(&mut conn, "username", "ben"), Some((2, false)));
     b.limiter.record_success("ben", None);
     assert_eq!(row(&mut conn, "username", "ben"), None);
@@ -115,10 +115,10 @@ fn replicas_share_login_rate_limits() {
     let ip: IpAddr = "10.0.0.9".parse().unwrap();
     for i in 0..IP_LOCKOUT {
         let r = if i % 2 == 0 { &a } else { &b };
-        r.limiter.record_failure(&format!("user{i}"), Some(ip));
+        let _ = r.limiter.begin_attempt(&format!("user{i}"), Some(ip));
     }
-    assert!(locked(b.limiter.check_and_delay("someone-else", Some(ip))).is_some());
-    assert!(locked(a.limiter.check_and_delay("someone-else", Some(ip))).is_some());
+    assert!(locked(b.limiter.check("someone-else", Some(ip))).is_some());
+    assert!(locked(a.limiter.check("someone-else", Some(ip))).is_some());
 
     // Concurrent updates from both replicas are not lost.
     let replicas = Arc::new((a, b));
@@ -129,7 +129,7 @@ fn replicas_share_login_rate_limits() {
                 std::thread::spawn(move || {
                     for _ in 0..per_thread {
                         let r = if t % 2 == 0 { &replicas.0 } else { &replicas.1 };
-                        r.limiter.record_failure("cara", None);
+                        let _ = r.limiter.begin_attempt("cara", None);
                     }
                 })
             })
@@ -150,6 +150,10 @@ fn replicas_share_login_rate_limits() {
         Some((10, true)),
         "counting stops at the lockout"
     );
+    assert!(
+        replicas.0.limiter.begin_attempt("cara", None).is_err(),
+        "an attempt that passed the check before the lockout is refused"
+    );
     let (a, b) = match Arc::try_unwrap(replicas) {
         Ok(pair) => pair,
         Err(_) => panic!("threads still hold the replicas"),
@@ -161,7 +165,7 @@ fn replicas_share_login_rate_limits() {
          WHERE scope_kind = 'username' AND scope_key = 'ana'",
     )
     .unwrap();
-    assert!(locked(b.limiter.check_and_delay("ana", None)).is_none());
+    assert!(locked(b.limiter.check("ana", None)).is_none());
     assert_eq!(row(&mut conn, "username", "ana"), None);
 
     // The sweep removes idle records, but never a running lock or a recent one.
@@ -184,7 +188,7 @@ fn replicas_share_login_rate_limits() {
     assert_eq!(row(&mut conn, "ip", "10.0.0.1"), Some((1, false)));
 
     // A check on a clean subject leaves no row behind.
-    assert!(locked(a.limiter.check_and_delay("dora", Some(ip_of("10.0.0.2")))).is_none());
+    assert!(locked(a.limiter.check("dora", Some(ip_of("10.0.0.2")))).is_none());
     assert_eq!(row(&mut conn, "username", "dora"), None);
     assert_eq!(row(&mut conn, "ip", "10.0.0.2"), None);
 
@@ -198,8 +202,8 @@ fn replicas_share_login_rate_limits() {
         ));
     let offline =
         LoginRateLimiter::with_store(Arc::new(PostgresRateLimitStore::new(Arc::new(unreachable))));
-    offline.record_failure("erin", None);
-    assert!(locked(offline.check_and_delay("erin", None)).is_none());
+    let _ = offline.begin_attempt("erin", None);
+    assert!(locked(offline.check("erin", None)).is_none());
 
     conn.batch_execute("TRUNCATE login_rate_limits").unwrap();
 }

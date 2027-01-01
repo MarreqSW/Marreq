@@ -807,7 +807,7 @@ Excel/CSV requirement and verification import does not create matrix links. Afte
 
 1. Open a project and go to **Project settings › Import** (`/{project-slug}/settings/import`). You need **Edit requirements** permission.
 2. In the **ReqIF 1.2** section, choose a **`.reqif`** or **`.xml`** file, or a **`.reqifz`** archive.
-3. Click **Import ReqIF**. Marreq uses the first project status, category, applicability, and verification method, and the current user as author and reviewer.
+3. Click **Import ReqIF**. Marreq uses the first project status, category, applicability, and verification method, and the current user as author and reviewer. A status in the file is used if the project has one with that title and you are a project reviewer. Otherwise every requirement starts in the draft status, with a warning if the file asked for another.
 4. Review the imported count, created links, and any warnings or errors, then open the requirements list.
 
 Import creates new requirements; it does not update existing ones. Custom attributes and original ReqIF identifiers are not persisted. Empty catalogs (especially verification methods) cause the import to fail until they exist.

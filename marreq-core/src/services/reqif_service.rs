@@ -4,6 +4,9 @@
 //! Service for ReqIF 1.2 export and import.
 
 use crate::app::{AppState, DieselCachedRepo};
+use crate::authorization::{
+    AuthorizationError, author_default_requirement_status_id, require_project_reviewer,
+};
 use crate::models::{NewRequirement, User};
 use crate::repository::errors::RepoError;
 use crate::repository::{AttachmentsRepository, RequirementCommentsRepository, UserRepository};
@@ -386,6 +389,17 @@ impl<'a> ReqIFService<'a> {
                 .unwrap_or(config.default_status_id)
         };
 
+        // As in the other ways to create a requirement, only a reviewer may
+        // start one in a status other than the draft-like one.
+        let draft_status_id =
+            author_default_requirement_status_id(&statuses).unwrap_or(default_status_id);
+        let may_choose_status =
+            match require_project_reviewer(&*self.state.repo_read(), actor, config.project_id) {
+                Ok(()) => true,
+                Err(AuthorizationError::Forbidden) => false,
+                Err(e) => return Err(e.to_string()),
+            };
+
         let mut hierarchy_pairs = std::collections::BTreeSet::new();
         for edge in &doc.hierarchy_edges {
             if edge.child_id != edge.parent_id {
@@ -500,14 +514,22 @@ impl<'a> ReqIFService<'a> {
                     obj.id
                 ));
             }
-            let status_id = status_opt
-                .and_then(|s| {
-                    statuses
-                        .iter()
-                        .find(|st| st.title.eq_ignore_ascii_case(s.trim()))
-                        .map(|st| st.id)
-                })
-                .unwrap_or(default_status_id);
+            let file_status = status_opt.and_then(|s| {
+                statuses
+                    .iter()
+                    .find(|st| st.title.eq_ignore_ascii_case(s.trim()))
+            });
+            let status_id = if may_choose_status {
+                file_status.map_or(default_status_id, |st| st.id)
+            } else {
+                if let Some(st) = file_status.filter(|st| st.id != draft_status_id) {
+                    warnings.push(format!(
+                        "{}: only project reviewers can import requirements as '{}'; the initial status was used",
+                        obj.id, st.title
+                    ));
+                }
+                draft_status_id
+            };
             let justification = justification_opt.filter(|s| !s.is_empty());
 
             let payload = NewRequirement {

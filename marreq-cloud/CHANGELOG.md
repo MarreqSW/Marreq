@@ -25,6 +25,7 @@
 - Reject a category, status, applicability, verification method or parent verification of another project when creating or updating requirements and verifications.
 - Let the OAuth consent page return to the application: browsers that apply `form-action` to redirects, such as Chrome, blocked it after **Allow** or **Deny**.
 - Sign the user out everywhere and invalidate their other reset links when they reset their password by email, and change a password and end its sessions in one transaction.
+- Keep the first reviewer or approver of a requirement version when two people decide at the same time, and record the decision and its suspect links together.
 - Record every MCP operation in the audit log: accept any tool, including the use case ones, and shorten long parameters instead of refusing the entry.
 
 ## [0.1.4] - 2026-12-02

@@ -36,29 +36,14 @@ impl MatrixRepository for DieselRepo {
         triggering_version_id: Option<i32>,
         triggering_user_id: Option<i32>,
     ) -> Result<Vec<i32>, RepoError> {
-        use schema::matrix::dsl;
-        let now = chrono::Utc::now().naive_utc();
         let mut conn = self.get_conn()?;
-        let updated: Vec<i32> = diesel::update(dsl::matrix.filter(dsl::req_id.eq(requirement_id)))
-            .set((
-                dsl::suspect.eq(true),
-                dsl::suspect_at.eq(now),
-                dsl::suspect_reason.eq(reason),
-                dsl::cleared_by.eq(Option::<i32>::None),
-                dsl::cleared_at.eq(Option::<chrono::NaiveDateTime>::None),
-                dsl::triggering_version_id.eq(triggering_version_id),
-                dsl::triggering_user_id.eq(triggering_user_id),
-            ))
-            .returning(dsl::project_id)
-            .get_results(conn.as_mut())?;
-        super::use_cases::mark_use_case_links_suspect(
+        mark_links_suspect(
             conn.as_mut(),
             requirement_id,
             reason,
             triggering_version_id,
             triggering_user_id,
-        )?;
-        Ok(updated.into_iter().collect())
+        )
     }
 
     fn clear_suspect(
@@ -87,4 +72,37 @@ impl MatrixRepository for DieselRepo {
         .optional()?;
         Ok((project_id.is_some(), project_id))
     }
+}
+
+/// Mark the verification and use case links of a requirement as suspect.
+/// Returns the project ids of the verification links.
+pub(super) fn mark_links_suspect(
+    conn: &mut PgConnection,
+    requirement_id: i32,
+    reason: &str,
+    triggering_version_id: Option<i32>,
+    triggering_user_id: Option<i32>,
+) -> Result<Vec<i32>, RepoError> {
+    use schema::matrix::dsl;
+    let now = chrono::Utc::now().naive_utc();
+    let updated: Vec<i32> = diesel::update(dsl::matrix.filter(dsl::req_id.eq(requirement_id)))
+        .set((
+            dsl::suspect.eq(true),
+            dsl::suspect_at.eq(now),
+            dsl::suspect_reason.eq(reason),
+            dsl::cleared_by.eq(Option::<i32>::None),
+            dsl::cleared_at.eq(Option::<chrono::NaiveDateTime>::None),
+            dsl::triggering_version_id.eq(triggering_version_id),
+            dsl::triggering_user_id.eq(triggering_user_id),
+        ))
+        .returning(dsl::project_id)
+        .get_results(conn)?;
+    super::use_cases::mark_use_case_links_suspect(
+        conn,
+        requirement_id,
+        reason,
+        triggering_version_id,
+        triggering_user_id,
+    )?;
+    Ok(updated)
 }

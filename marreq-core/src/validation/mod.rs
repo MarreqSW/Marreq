@@ -12,6 +12,7 @@ pub use error::ValidationError;
 
 use crate::models::*;
 use crate::namespaces::validate_namespace_segment;
+use crate::repository::errors::RepoError;
 use regex::Regex;
 
 /// Validate a requirement before creation or update
@@ -539,6 +540,22 @@ pub fn validate_verification_status(status: &VerificationStatus) -> Result<(), V
     }
 
     Ok(())
+}
+
+/// Reject a reference to a row of another project, given the project that row
+/// belongs to. An unknown id passes: the database's foreign keys refuse it.
+pub(crate) fn require_same_project(
+    found: Result<i32, RepoError>,
+    project_id: i32,
+    field: &str,
+) -> Result<(), RepoError> {
+    match found {
+        Ok(found) if found != project_id => Err(RepoError::CrossProjectViolation(format!(
+            "{field} belongs to another project"
+        ))),
+        Ok(_) | Err(RepoError::NotFound | RepoError::Db(diesel::result::Error::NotFound)) => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Validate ID parameter

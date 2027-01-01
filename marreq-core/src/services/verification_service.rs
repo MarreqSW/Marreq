@@ -13,6 +13,7 @@ use crate::repository::LookupRepository;
 use crate::repository::VerificationsRepository;
 use crate::repository::errors::RepoError;
 use crate::services::AuditLog;
+use crate::validation::require_same_project;
 
 /// Service wrapper that provides verification operations backed by the shared AppState.
 pub struct VerificationService<'a> {
@@ -87,6 +88,38 @@ impl<'a> VerificationService<'a> {
         Ok(())
     }
 
+    /// Reject a status, parent or method of another project. On update only the
+    /// values that change are checked, so older rows can still be edited. An
+    /// unknown id is left to the database's foreign keys.
+    fn require_references_in_project(
+        &self,
+        new: &NewVerification,
+        before: Option<&Verification>,
+    ) -> Result<(), RepoError> {
+        let repo = self.state.repo_read();
+        if before.is_none_or(|b| b.status_id != new.status_id) {
+            let found = repo.get_verification_status_by_id(new.status_id);
+            require_same_project(found.map(|s| s.project_id), new.project_id, "status_id")?;
+        }
+        if let Some(id) = new.parent_id
+            && before.is_none_or(|b| b.parent_id != new.parent_id)
+        {
+            let found = repo.get_verification_by_id(id);
+            require_same_project(found.map(|v| v.project_id), new.project_id, "parent_id")?;
+        }
+        if let Some(id) = new.verification_method_id
+            && before.is_none_or(|b| b.verification_method_id != new.verification_method_id)
+        {
+            let found = repo.get_verification_method_by_id(id);
+            require_same_project(
+                found.map(|m| m.project_id),
+                new.project_id,
+                "verification_method_id",
+            )?;
+        }
+        Ok(())
+    }
+
     /// Get verifications by status.
     pub fn get_by_status(&self, status_id: i32) -> Result<Vec<Verification>, RepoError> {
         Ok(self
@@ -126,6 +159,7 @@ impl<'a> VerificationService<'a> {
         mcp_idempotency_identity: Option<&str>,
     ) -> Result<i32, RepoError> {
         self.require_write_access(user, new_verification.project_id)?;
+        self.require_references_in_project(&new_verification, None)?;
         let id = {
             let mut repo = self.state.repo_write();
             repo.insert_verification_idempotent(&new_verification, mcp_idempotency_identity)?
@@ -150,6 +184,7 @@ impl<'a> VerificationService<'a> {
             ));
         }
 
+        self.require_references_in_project(&updated_verification, Some(&before))?;
         updated_verification.id = Some(id);
         {
             let mut repo = self.state.repo_write();
@@ -521,5 +556,56 @@ mod tests {
 
         let items = service.list_all().unwrap();
         assert_eq!(items.len(), 0);
+    }
+
+    #[test]
+    fn create_and_update_reject_references_of_another_project() {
+        use crate::models::VerificationStatus;
+        let changes: [fn(&mut NewVerification); 3] = [
+            |p| p.status_id = 2,
+            |p| p.parent_id = Some(2),
+            |p| p.verification_method_id = Some(2),
+        ];
+        for change in changes {
+            let mut repo = DieselRepoMock::default();
+            repo.verifications.insert(1, verification(1, 10, "VER-1"));
+            repo.verifications.insert(2, verification(2, 20, "VER-2"));
+            repo.verification_statuses.insert(
+                2,
+                VerificationStatus {
+                    id: 2,
+                    title: "Passed".into(),
+                    description: String::new(),
+                    tag: "P".into(),
+                    project_id: 20,
+                    is_system: false,
+                    tag_color: None,
+                    outcome: "passed".into(),
+                },
+            );
+            repo.verification_methods.insert(
+                2,
+                VerificationMethod {
+                    id: 2,
+                    title: "Test".into(),
+                    description: String::new(),
+                    tag: "T".into(),
+                    project_id: 20,
+                },
+            );
+            let state = state_with_repo(repo);
+            let service = VerificationService::new(&state);
+            let mut payload = new_payload(10);
+            change(&mut payload);
+            assert!(matches!(
+                service.create(&actor(), payload.clone()),
+                Err(RepoError::CrossProjectViolation(_))
+            ));
+            assert!(matches!(
+                service.update(&actor(), 1, payload),
+                Err(RepoError::CrossProjectViolation(_))
+            ));
+            assert!(service.update(&actor(), 1, new_payload(10)).is_ok());
+        }
     }
 }

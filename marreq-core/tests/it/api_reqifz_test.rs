@@ -592,6 +592,19 @@ async fn imports_every_document_and_skips_files_that_fail_checks() {
     assert_eq!(tmp_files(&h), 0, "skipped files leave nothing behind");
 }
 
+/// The title is cut at 255 bytes, which here falls inside the `ó`.
+#[rocket::async_test]
+async fn imports_a_long_accented_title() {
+    let h = harness().await;
+    let title = format!("{}ó", "a".repeat(254));
+    let doc = reqif_with_objects("obj-1", &title, &[]);
+    let res = import(&h, LEAD, "doc.reqif", doc.as_bytes()).await;
+    let status = res.status();
+    let body: Value = res.into_json().await.unwrap();
+    assert_eq!(status, Status::Ok, "{body}");
+    assert_eq!(body["imported_count"], 1, "{body}");
+}
+
 #[rocket::async_test]
 async fn rejects_unsafe_oversized_and_unauthorised_archives() {
     let h = harness().await;

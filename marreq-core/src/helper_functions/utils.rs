@@ -35,6 +35,12 @@ where
     ))
 }
 
+/// The longest prefix of `text` of at most `max_bytes` bytes that does not split
+/// a character. Slicing at a fixed byte panics inside `à`, `ç`, `é` or `—`.
+pub fn truncate_at_char(text: &str, max_bytes: usize) -> &str {
+    &text[..text.floor_char_boundary(max_bytes)]
+}
+
 pub fn slugify_project_name(name: &str) -> String {
     let mut slug = String::new();
     let mut last_was_dash = false;
@@ -178,5 +184,18 @@ mod tests {
         let slug =
             generate_unique_project_slug("Flight Control", ["flight-control", "flight-control-2"]);
         assert_eq!(slug, "flight-control-3");
+    }
+
+    #[test]
+    fn truncate_at_char_never_splits_a_character() {
+        assert_eq!(truncate_at_char("short", 120), "short");
+        // Every width of UTF-8 character, cut at every byte.
+        let text = "aà—😀z";
+        for max in 0..=text.len() + 1 {
+            let cut = truncate_at_char(text, max);
+            assert!(text.starts_with(cut) && cut.len() <= max);
+        }
+        assert_eq!(truncate_at_char(text, 2), "a");
+        assert_eq!(truncate_at_char(text, 3), "aà");
     }
 }

@@ -17,6 +17,7 @@
 
 ### Fixed
 - Make an existing account with the address in `MARREQ_SITE_ADMIN_EMAIL` site administrator only if it verified that address, or with the bootstrap password in place of its own, and refuse to register that address.
+- Shorten long text without cutting an accented character in half, which made requirement activity, ReqIF import and semantic search fail.
 - Send and show project notifications only to users who can read the project, require that access to subscribe to them, and end the subscription when a member is removed.
 - Sign the user out everywhere and invalidate their other reset links when they reset their password by email, and change a password and end its sessions in one transaction.
 - Record every MCP operation in the audit log: accept any tool, including the use case ones, and shorten long parameters instead of refusing the entry.

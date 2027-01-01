@@ -15,6 +15,7 @@ use super::llm_provider::{
     extract_citations,
 };
 use crate::app::{AppState, DieselCachedRepo};
+use crate::helper_functions::truncate_at_char;
 use crate::models::{RagAnswerResponse, SemanticSearchResult};
 use crate::repository::errors::RepoError;
 use crate::schema::{requirement_version_verification_methods, requirement_versions, requirements};
@@ -527,7 +528,7 @@ fn truncate_snippet(text: &str, max_len: usize) -> String {
     }
 
     // Find a good breaking point
-    let truncated = &text[..max_len];
+    let truncated = truncate_at_char(text, max_len);
     if let Some(last_space) = truncated.rfind(|c: char| c.is_whitespace()) {
         format!("{}...", &text[..last_space])
     } else {
@@ -1028,5 +1029,10 @@ mod tests {
         let service = SemanticSearchService::with_config(&state, config);
         assert!(service.is_enabled());
         assert!(service.is_rag_enabled());
+    }
+
+    #[test]
+    fn truncate_snippet_accented_text() {
+        assert_eq!(truncate_snippet("verificació", 11), "verificaci...");
     }
 }

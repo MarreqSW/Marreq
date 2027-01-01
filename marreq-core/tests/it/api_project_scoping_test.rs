@@ -14,7 +14,7 @@
 
 use marreq_core::models::*;
 use marreq_core::status_enums::ProjectStatus;
-use rocket::http::{ContentType, Cookie, Status};
+use rocket::http::{ContentType, Cookie, Header, Method, Status};
 use rocket::local::asynchronous::Client;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -386,6 +386,72 @@ async fn scoped_api_token_is_denied_after_membership_removal() {
         .dispatch()
         .await;
     assert_eq!(denied.status(), Status::Forbidden);
+}
+
+/// A token limited to one project works there, and nowhere that is not that project.
+#[rocket::async_test]
+async fn scoped_api_token_is_refused_outside_projects() {
+    let hash = |token: &str| {
+        Sha256::digest(token.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let repo = base_repo()
+        .with_api_token(&hash("limited"), 1, Some(1))
+        .with_api_token(&hash("unlimited"), 1, None);
+    let client = test_client(repo).await;
+    let bundle = ContentType::new("multipart", "form-data").with_params(("boundary", "b"));
+    let status = async |token: &str, method: Method, path: &str, body: &str| {
+        let content_type = if path.ends_with("bundle") {
+            bundle.clone()
+        } else {
+            ContentType::JSON
+        };
+        client
+            .req(method, path)
+            .header(content_type)
+            .header(Header::new("Authorization", format!("Bearer {token}")))
+            .body(body)
+            .dispatch()
+            .await
+            .status()
+    };
+
+    let member = r#"{"role":1}"#;
+    let group = r#"{"name":"Group","slug":"group"}"#;
+    for (method, path, body) in [
+        (Method::Get, "/api/groups", ""),
+        (Method::Get, "/api/groups/creatable", ""),
+        (Method::Get, "/api/groups/1", ""),
+        (Method::Post, "/api/groups", group),
+        (Method::Patch, "/api/groups/1", group),
+        (Method::Delete, "/api/groups/1", ""),
+        (Method::Get, "/api/groups/1/projects", ""),
+        (Method::Get, "/api/groups/1/members", ""),
+        (Method::Put, "/api/groups/1/members/2", member),
+        (Method::Delete, "/api/groups/1/members/2", ""),
+        (Method::Post, "/api/projects", r#"{"name":"New project"}"#),
+        (Method::Post, "/api/projects/imports/bundle", "--b--\r\n"),
+    ] {
+        assert_eq!(
+            status("limited", method, path, body).await,
+            Status::Forbidden,
+            "{method} {path}"
+        );
+        assert_ne!(
+            status("unlimited", method, path, body).await,
+            Status::Forbidden,
+            "{method} {path}"
+        );
+    }
+    let own = "/api/projects/1/requirements";
+    assert_eq!(status("limited", Method::Get, own, "").await, Status::Ok);
+    let other = "/api/projects/2/requirements";
+    assert_eq!(
+        status("limited", Method::Get, other, "").await,
+        Status::Forbidden
+    );
 }
 
 #[rocket::async_test]

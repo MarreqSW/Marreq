@@ -41,7 +41,13 @@ import StatementEditor from '@/components/StatementEditor';
 const selectClass =
   'w-full text-sm font-medium bg-stitch-elevated border border-stitch-border rounded-md px-2 py-2 text-stitch-fg focus:border-stitch-accent focus:ring-1 focus:ring-stitch-accent/40 outline-hidden transition-colors';
 
+/** One editor per verification: saving or deleting must act on the verification shown. */
 export default function EditVerificationPage() {
+  const { verificationId } = useParams();
+  return <VerificationEditor key={verificationId} />;
+}
+
+function VerificationEditor() {
   const { basePath, projectId: pid } = useOutletContext<ProjectOutletContext>();
   const { verificationId: verificationIdParam } = useParams();
   const vid = Number(verificationIdParam);

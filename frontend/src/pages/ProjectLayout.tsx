@@ -70,13 +70,13 @@ export default function ProjectLayout() {
   const createMenuRef = useRef<HTMLDivElement | null>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
-  const [resolvedPid, setResolvedPid] = useState<number | null>(null);
+  const [resolved, setResolved] = useState<{ slug: string; id: number } | null>(null);
 
   const projects = dashboard?.projects ?? [];
   const basePath = projectSlug ? `/${projectSlug}` : '';
 
   const currentProject = projects.find((p) => p.slug === projectSlug);
-  const pid = currentProject?.id ?? resolvedPid;
+  const pid = currentProject?.id ?? (resolved?.slug === projectSlug ? resolved?.id : null) ?? null;
   /** Archived projects are read-only for everyone (issue #381). */
   const archived = currentProject?.archived === true;
   const activeProjects = projects.filter((p) => !p.archived);
@@ -85,14 +85,20 @@ export default function ProjectLayout() {
 
   useEffect(() => {
     if (currentProject || !projectSlug) return;
+    let cancelled = false;
     getProjectFromPath(projectSlug)
-      .then((p) => setResolvedPid(p.id))
+      .then((p) => {
+        if (!cancelled) setResolved({ slug: projectSlug, id: p.id });
+      })
       .catch(() => {
-        if (projects.length > 0) {
+        if (!cancelled && projects.length > 0) {
           const fallback = projects[0]!;
           navigate(`${fallback.project_base_path}/dashboard`, { replace: true });
         }
       });
+    return () => {
+      cancelled = true;
+    };
   }, [projectSlug, currentProject, projects, navigate]);
 
   const onVerificationsSection = /\/verifications(\/|$)/.test(location.pathname);
@@ -684,7 +690,9 @@ export default function ProjectLayout() {
               ) : null}
             </div>
           ) : null}
-          <Outlet context={outletContext} />
+          {/* A new page per project: the project menu keeps the same route, and a page
+              kept open would show or save the previous project's data. */}
+          <Outlet key={pid} context={outletContext} />
         </main>
 
         <footer className="shrink-0 border-t border-stitch-border bg-stitch-surface px-4 py-2 flex flex-wrap justify-between items-center gap-2 font-mono text-[10px] tracking-tight text-stitch-muted">

@@ -86,7 +86,13 @@ function formatVerificationActivityValue(
   return raw;
 }
 
+/** One page per verification, so a late answer for the previous one is discarded. */
 export default function ViewVerificationPage() {
+  const { verificationId } = useParams();
+  return <VerificationDetail key={verificationId} />;
+}
+
+function VerificationDetail() {
   const { basePath, projectId: pid } = useOutletContext<ProjectOutletContext>();
   const { verificationId: verificationIdParam } = useParams();
   const vid = Number(verificationIdParam);

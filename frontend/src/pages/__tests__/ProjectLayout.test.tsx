@@ -1,8 +1,9 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation, useOutletContext } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as apiClient from '@/api/client';
+import type { ProjectOutletContext } from '@/types/projectOutlet';
 import { readRecentPages } from '@/utils/recentPages';
 import ProjectLayout from '../ProjectLayout';
 
@@ -60,6 +61,57 @@ function renderAt(path = '/space-project/dashboard') {
 beforeEach(() => {
   localStorage.clear();
   dashboard.value.user.is_admin = true;
+});
+
+describe('ProjectLayout project switch', () => {
+  function Form() {
+    const { projectId } = useOutletContext<ProjectOutletContext>();
+    return (
+      <>
+        <output data-testid="pid">{projectId}</output>
+        <input aria-label="Draft" />
+      </>
+    );
+  }
+
+  function renderForm(path: string) {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Link to="/other-b/import">open B</Link>
+        <Routes>
+          <Route path="/:projectSlug" element={<ProjectLayout />}>
+            <Route path="import" element={<Form />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it('does not carry the state of a page to the next project', async () => {
+    const user = userEvent.setup();
+    renderForm('/space-project/import');
+    await user.type(screen.getByLabelText('Draft'), 'for Space Project');
+    await user.click(screen.getByRole('button', { name: 'Switch project' }));
+    await user.click(screen.getByRole('menuitemradio', { name: /rover/i }));
+    expect(screen.getByTestId('pid')).toHaveTextContent('6');
+    expect(screen.getByLabelText('Draft')).toHaveValue('');
+  });
+
+  it('never pairs the address of a project with the id of the previous one', async () => {
+    const user = userEvent.setup();
+    let answerB: (p: { id: number }) => void = () => {};
+    vi.mocked(apiClient.getProjectFromPath).mockImplementation((slug) =>
+      slug === 'other-a'
+        ? (Promise.resolve({ id: 20 }) as never)
+        : (new Promise((resolve) => { answerB = resolve; }) as never),
+    );
+    renderForm('/other-a/import');
+    expect(await screen.findByTestId('pid')).toHaveTextContent('20');
+    await user.click(screen.getByRole('link', { name: 'open B' }));
+    expect(screen.queryByTestId('pid')).not.toBeInTheDocument();
+    await act(async () => answerB({ id: 21 }));
+    expect(screen.getByTestId('pid')).toHaveTextContent('21');
+  });
 });
 
 describe('ProjectLayout navigation', () => {

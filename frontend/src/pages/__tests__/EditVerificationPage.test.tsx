@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useOutletContext } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useOutletContext } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as apiClient from '@/api/client';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
@@ -122,6 +122,24 @@ describe('EditVerificationPage method', () => {
       ),
     );
     expect(apiClient.putVerificationMatrix).not.toHaveBeenCalled();
+  });
+
+  // The route element is the same for both verifications, so React would reuse the page.
+  it('hides the previous verification while the next one loads', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/space-project/verifications/42/edit']}>
+        <Link to="/space-project/verifications/43/edit">next</Link>
+        <Routes>
+          <Route path="/space-project/verifications/:verificationId/edit" element={<EditVerificationPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByDisplayValue('VER-010')).toBeInTheDocument();
+    vi.mocked(apiClient.getVerification).mockReturnValue(new Promise(() => {}));
+    await user.click(screen.getByRole('link', { name: 'next' }));
+    expect(screen.queryByDisplayValue('VER-010')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save changes/i })).not.toBeInTheDocument();
   });
 
   it('formats the description with the toolbar and saves the Markdown', async () => {

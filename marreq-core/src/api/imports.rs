@@ -502,8 +502,13 @@ pub async fn import_project_bundle(
         }
         let bytes = std::fs::read(&upload.0).map_err(|e| ApiError::Internal(e.to_string()))?;
         let bundle = project_bundle::parse_bundle(&bytes).map_err(ApiError::BadRequest)?;
-        let result = project_bundle::import_bundle(state.inner(), user, bundle, form.group_id)
-            .map_err(ApiError::from)?;
+        let (app_state, actor, group_id) = (state.inner().clone(), user.clone(), form.group_id);
+        let result = rocket::tokio::task::spawn_blocking(move || {
+            project_bundle::import_bundle(&app_state, &actor, bundle, group_id)
+        })
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(ApiError::from)?;
         return Ok(Json(result));
     }
 

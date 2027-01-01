@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Importing a project bundle makes you the author of everything in it. Comments by other people say who wrote them originally, and the audit log keeps the original authors of requirements and verifications. Members are added only if you can already see their accounts.
+
+### Fixed
+- A project bundle that cannot be imported completely no longer leaves an incomplete project behind.
+
 ## [0.2.5] - 2027-01-01
 
 **Before updating:** this release has four database migrations. Make a recovery backup and apply them first; see [database migrations](docs/developer/database-migrations.md). Behind an outer HTTPS proxy, set `MARREQ_TRUSTED_PROXIES` on the frontend. The backend does not start while an account has the published demo password, unless `MARREQ_ALLOW_DEMO_CREDENTIALS` is `true`.

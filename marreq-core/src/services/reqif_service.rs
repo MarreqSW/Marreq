@@ -7,6 +7,7 @@ use crate::app::{AppState, DieselCachedRepo};
 use crate::authorization::{
     AuthorizationError, author_default_requirement_status_id, require_project_reviewer,
 };
+use crate::helper_functions::truncate_at_char;
 use crate::models::{NewRequirement, User};
 use crate::repository::errors::RepoError;
 use crate::repository::{AttachmentsRepository, RequirementCommentsRepository, UserRepository};
@@ -491,9 +492,7 @@ impl<'a> ReqIFService<'a> {
                     title = "Imported Requirement".into();
                 }
             }
-            if title.len() > 255 {
-                title.truncate(255);
-            }
+            title.truncate(truncate_at_char(&title, 255).len());
             let reference_code = planned_references
                 .get(&obj.id)
                 .cloned()
@@ -503,12 +502,7 @@ impl<'a> ReqIFService<'a> {
                 description = title.clone();
             }
             if description.len() > 2000 {
-                // The limit is in bytes; cut on a char boundary (a mid-char cut panics).
-                let mut cut = 2000;
-                while !description.is_char_boundary(cut) {
-                    cut -= 1;
-                }
-                description.truncate(cut);
+                description.truncate(truncate_at_char(&description, 2000).len());
                 warnings.push(format!(
                     "{}: description truncated to 2000 characters",
                     obj.id

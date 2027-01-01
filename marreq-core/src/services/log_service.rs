@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use crate::app::{AppState, DieselCachedRepo};
+use crate::helper_functions::truncate_at_char;
 use crate::logger::LoggerError;
 use crate::models::Log;
 use crate::repository::errors::RepoError;
@@ -132,7 +133,7 @@ fn value_to_display(v: Option<&JsonValue>) -> String {
     if s.len() <= CHANGE_VALUE_MAX_LEN {
         s.to_string()
     } else {
-        format!("{}…", &s[..CHANGE_VALUE_MAX_LEN])
+        format!("{}…", truncate_at_char(s, CHANGE_VALUE_MAX_LEN))
     }
 }
 
@@ -1084,5 +1085,17 @@ mod tests {
         assert_eq!(detail.field, "Title");
         assert_eq!(detail.old_value, "Old");
         assert_eq!(detail.new_value, "New");
+    }
+
+    #[test]
+    fn log_change_details_shortens_accented_text() {
+        // Byte 120 falls inside the first `ó`.
+        let value = format!("{}óó", "a".repeat(119));
+        let log = Log {
+            new_values: Some(serde_json::json!({ "description": value }).to_string()),
+            ..sample_log(1, 1)
+        };
+        let details = log_change_details(&log);
+        assert_eq!(details[0].new_value, format!("{}…", "a".repeat(119)));
     }
 }

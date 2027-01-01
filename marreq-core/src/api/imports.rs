@@ -4,6 +4,7 @@
 use rocket::form::Form;
 use rocket::fs::TempFile;
 use rocket::serde::{Deserialize, Serialize};
+use rocket::tokio::sync::Semaphore;
 use std::collections::{HashMap, HashSet};
 
 use crate::api::prelude::*;
@@ -73,21 +74,22 @@ pub async fn preview_excel(
         project_id,
         Permission::EditRequirements,
     )?;
-    let (filename, bytes) = read_upload(&mut form.file).await?;
-    let importer = ExcelImporter::from_bytes(&filename, &bytes)
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    Ok(Json(ExcelPreviewResponse {
-        import_type: importer.import_type.clone(),
-        columns: importer.columns.clone(),
-        sample_rows: importer.sample_rows(5),
-        row_count: importer.data.len(),
-        available_fields: ExcelAvailableFields {
-            requirements: ExcelImporter::fields_for("requirements"),
-            tests: ExcelImporter::fields_for("tests"),
-            matrix: ExcelImporter::fields_for("matrix"),
-        },
-        unique_values: importer.unique_values_by_column(),
-    }))
+    let (filename, upload) = store_spreadsheet(&mut form.file).await?;
+    with_spreadsheet(filename, upload, |importer| {
+        Ok(Json(ExcelPreviewResponse {
+            import_type: importer.import_type.clone(),
+            columns: importer.columns.clone(),
+            sample_rows: importer.sample_rows(5),
+            row_count: importer.data.len(),
+            available_fields: ExcelAvailableFields {
+                requirements: ExcelImporter::fields_for("requirements"),
+                tests: ExcelImporter::fields_for("tests"),
+                matrix: ExcelImporter::fields_for("matrix"),
+            },
+            unique_values: importer.unique_values_by_column(),
+        }))
+    })
+    .await
 }
 
 #[post("/projects/<project_id>/imports/excel", data = "<form>")]
@@ -155,18 +157,20 @@ pub async fn commit_excel(
         }
     }
 
-    let (filename, bytes) = read_upload(&mut form.file).await?;
-    let importer = ExcelImporter::from_bytes(&filename, &bytes)
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let (filename, upload) = store_spreadsheet(&mut form.file).await?;
     let config = ImportConfig {
         import_type,
         column_mappings,
         value_mappings,
         project_id,
     };
-    let result = importer
-        .import_data(state.inner(), access.user(), &config)
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let (app, user) = (state.inner().clone(), access.user().clone());
+    let result = with_spreadsheet(filename, upload, move |importer| {
+        importer
+            .import_data(&app, &user, &config)
+            .map_err(|e| ApiError::BadRequest(e.to_string()))
+    })
+    .await?;
 
     Ok(json!({
         "success": result.success,
@@ -424,7 +428,10 @@ fn validate_value_mappings(
     Ok(())
 }
 
-async fn read_upload(file: &mut TempFile<'_>) -> ApiResult<(String, Vec<u8>)> {
+/// Spreadsheets held in memory at once; further imports wait for their turn.
+static SPREADSHEETS: Semaphore = Semaphore::const_new(2);
+
+async fn store_spreadsheet(file: &mut TempFile<'_>) -> ApiResult<(String, TempUpload)> {
     if file.len() == 0 {
         return Err(ApiError::BadRequest("empty file".into()));
     }
@@ -432,20 +439,31 @@ async fn read_upload(file: &mut TempFile<'_>) -> ApiResult<(String, Vec<u8>)> {
         return Err(ApiError::BadRequest("file is larger than 20 MiB".into()));
     }
     let filename = file.name().unwrap_or("upload.csv").to_string();
-    let path = std::env::temp_dir().join(format!(
-        "marreq-import-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    file.persist_to(&path)
+    Ok((filename, persist_upload(file).await?))
+}
+
+/// Read a stored spreadsheet and work on it, off the async workers.
+async fn with_spreadsheet<T: Send + 'static>(
+    filename: String,
+    upload: TempUpload,
+    work: impl FnOnce(ExcelImporter) -> ApiResult<T> + Send + 'static,
+) -> ApiResult<T> {
+    let permit = SPREADSHEETS
+        .acquire()
         .await
-        .map_err(|e| ApiError::BadRequest(format!("could not store upload: {e}")))?;
-    let bytes = std::fs::read(&path).map_err(|e| ApiError::Internal(e.to_string()))?;
-    let _ = std::fs::remove_file(&path);
-    Ok((filename, bytes))
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    rocket::tokio::task::spawn_blocking(move || {
+        // Kept until the work ends, also if the client goes away before.
+        let _permit = permit;
+        let bytes = std::fs::read(&upload.0).map_err(|e| ApiError::Internal(e.to_string()))?;
+        drop(upload);
+        let importer = ExcelImporter::from_bytes(&filename, &bytes)
+            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        drop(bytes);
+        work(importer)
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))?
 }
 
 /// POST /api/projects/imports/bundle — create a new project from a bundle:

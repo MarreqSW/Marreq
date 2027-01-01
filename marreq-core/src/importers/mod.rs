@@ -3,6 +3,7 @@
 
 pub mod excel;
 pub mod project_bundle;
+mod spreadsheet;
 
 pub use excel::*;
 

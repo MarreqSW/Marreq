@@ -6,6 +6,8 @@
 - Report the optional UTC `build_date` in `GET /api/meta/build` (#461).
 
 ### Changed
+- Limit the contents of an imported spreadsheet (50,000 rows, 256 columns, 1,000,000 cells, 64 MiB decompressed), read at most two at a time, and stop accepting the old `.xls` format.
+- Keep simultaneous spreadsheet imports from using the same temporary file, which made them fail or read each other's file.
 - Wait out the login delay after failed attempts without blocking other requests, check passwords outside the repository lock, and count parallel login attempts against the same lockout.
 - Reserve `settings` as a system route, so new users, groups and projects cannot use it as their URL name. Existing ones keep it, and a user whose username is reserved can still update their profile (#461).
 

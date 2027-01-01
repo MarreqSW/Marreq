@@ -152,8 +152,8 @@ no runtime flags or Cargo features need to be toggled:
 | Variable | Purpose |
 |---|---|
 | `MARREQ_PUBLIC_BASE_URL` | Public SPA origin for email links. Default for direct local runs: `http://localhost:8000`; Docker cloud compose defaults it to `http://localhost:8082`. |
-| `MARREQ_SITE_ADMIN_EMAIL` | Email of the Cloud site admin. Existing users are promoted and verified. |
-| `MARREQ_SITE_ADMIN_BOOTSTRAP_PASSWORD` | Initial password used only when the Cloud admin does not yet exist. |
+| `MARREQ_SITE_ADMIN_EMAIL` | Email of the Cloud site admin. Nobody can register this address. An existing account is promoted if its address is verified; an unverified one only becomes admin with the bootstrap password below, which replaces its own. |
+| `MARREQ_SITE_ADMIN_BOOTSTRAP_PASSWORD` | Initial password, used when the Cloud admin does not exist yet or has an unverified address. Without it, no admin is set up in those cases. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_ADDRESS` | SMTP settings for Cloud auth emails and notifications. |
 
 The SPA reads `GET /api/meta/deployment` to decide whether to show the

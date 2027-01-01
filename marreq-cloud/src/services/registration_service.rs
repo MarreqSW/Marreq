@@ -15,6 +15,7 @@ use rand::Rng;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::fairings::cloud_admin_bootstrap::site_admin_email;
 use marreq_core::app::{AppState, DieselCachedRepo};
 use marreq_core::auth::password::hash_password;
 use marreq_core::auth::password_policy::{PasswordContext, validate_password};
@@ -70,7 +71,18 @@ impl<'a> RegistrationService<'a> {
     /// 2. Insert the user with `email_verified = false` and `is_admin = false`.
     /// 3. Create their personal workspace (slug = username).
     /// 4. Mint a verification token and send the email (best-effort).
+    ///
+    /// The site administrator's address counts as taken: its account is made by
+    /// the bootstrap, not by whoever registers the address first.
     pub fn register(&self, request: RegistrationRequest) -> Result<i32, RegistrationError> {
+        self.register_except(request, site_admin_email().as_deref())
+    }
+
+    fn register_except(
+        &self,
+        request: RegistrationRequest,
+        reserved_email: Option<&str>,
+    ) -> Result<i32, RegistrationError> {
         validate_password(
             &request.password,
             PasswordContext {
@@ -103,6 +115,14 @@ impl<'a> RegistrationService<'a> {
 
         let user_id = {
             let mut repo = self.state.repo_write();
+            // A taken username is reported before a taken address. In the other
+            // order, a username known to be taken would reveal the address.
+            if repo.get_user_by_username(&new_user.username)?.is_some() {
+                return Err(RegistrationError::UsernameTaken);
+            }
+            if reserved_email == Some(new_user.email.as_str()) {
+                return Err(RegistrationError::EmailTaken);
+            }
             UserProvisioningService::create_user_with_personal_workspace(
                 &mut *repo, &new_user, true,
             )
@@ -359,6 +379,37 @@ mod tests {
             .unwrap();
         assert_eq!(workspace.slug, "alice");
         assert_eq!(workspace.kind, "personal");
+    }
+
+    #[test]
+    fn register_refuses_the_site_admin_address() {
+        let state = state_with_repo(DieselRepoMock::default());
+        let service = RegistrationService::new(&state);
+
+        assert!(matches!(
+            service.register_except(
+                registration_request("mallory", " Admin@Example.com "),
+                Some("admin@example.com"),
+            ),
+            Err(RegistrationError::EmailTaken)
+        ));
+        assert!(state.repo_read().get_users_all().unwrap().is_empty());
+
+        service
+            .register_except(registration_request("bob", "bob@example.com"), None)
+            .unwrap();
+        for email in ["admin@example.com", "bob@example.com", "new@example.com"] {
+            assert!(
+                matches!(
+                    service.register_except(
+                        registration_request("bob", email),
+                        Some("admin@example.com"),
+                    ),
+                    Err(RegistrationError::UsernameTaken)
+                ),
+                "{email}"
+            );
+        }
     }
 
     #[test]

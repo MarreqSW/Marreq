@@ -12,6 +12,7 @@
 ### Fixed
 - Include complete Description and Rationale in requirements CSV exports and neutralize formula-like cells (#479).
 - Preserve the Requirements page across browser reloads and fall back to the last available page when results shrink (#477).
+- Do not let the project reviewer list be replaced when it could not be loaded.
 
 ## [0.2.6] - 2026-12-02
 

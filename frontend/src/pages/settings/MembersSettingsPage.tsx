@@ -29,21 +29,31 @@ export default function MembersSettingsPage() {
   const [reviewerDraft, setReviewerDraft] = useState<Set<number>>(() => new Set());
   const [reviewerErr, setReviewerErr] = useState<string | null>(null);
   const [reviewerBusy, setReviewerBusy] = useState(false);
+  /** Saving replaces the whole list, so it stays locked until the current one is known. */
+  const [reviewerLoad, setReviewerLoad] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [reviewerLoadAttempt, setReviewerLoadAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve(getProjectReviewers(pid))
-      .catch(() => ({ user_ids: [] as number[] }))
-      .then((rev) => {
+    setReviewerLoad('loading');
+    setReviewerErr(null);
+    setReviewerIds([]);
+    setReviewerDraft(new Set());
+    getProjectReviewers(pid).then(
+      ({ user_ids }) => {
         if (cancelled) return;
-        const ids = rev?.user_ids ?? [];
-        setReviewerIds(ids);
-        setReviewerDraft(new Set(ids));
-      });
+        setReviewerIds(user_ids);
+        setReviewerDraft(new Set(user_ids));
+        setReviewerLoad('ready');
+      },
+      () => {
+        if (!cancelled) setReviewerLoad('failed');
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [pid]);
+  }, [pid, reviewerLoadAttempt]);
 
   const memberIds = useMemo(() => new Set(members.map((m) => m.user_id)), [members]);
 
@@ -62,7 +72,7 @@ export default function MembersSettingsPage() {
 
   async function saveReviewers() {
     const token = csrfToken ?? '';
-    if (!token || !canManage) return;
+    if (!token || !canManage || reviewerLoad !== 'ready') return;
     setReviewerErr(null);
     setReviewerBusy(true);
     try {
@@ -268,6 +278,18 @@ export default function MembersSettingsPage() {
           administrator does not bypass it—you must check yourself if you need those powers.
         </p>
         {reviewerErr && <p className="text-sm text-red-300 mb-3">{reviewerErr}</p>}
+        {reviewerLoad === 'failed' && (
+          <p role="alert" className="text-sm text-red-300 mb-3">
+            The reviewer list could not be loaded, so it cannot be changed now.{' '}
+            <button
+              type="button"
+              className="font-bold underline"
+              onClick={() => setReviewerLoadAttempt((n) => n + 1)}
+            >
+              Try again
+            </button>
+          </p>
+        )}
         <div className="bg-stitch-surface rounded-xl border border-stitch-border overflow-hidden shadow-stitch mb-4">
           <ul className="divide-y divide-stitch-border text-sm max-h-64 overflow-y-auto">
             {members.length === 0 ? (
@@ -285,12 +307,12 @@ export default function MembersSettingsPage() {
                       type="checkbox"
                       className="rounded-sm border-stitch-border cursor-pointer"
                       checked={reviewerDraft.has(m.user_id)}
-                      disabled={!canManage || reviewerBusy}
+                      disabled={!canManage || reviewerBusy || reviewerLoad !== 'ready'}
                       onChange={(e) => toggleReviewerDraft(m.user_id, e.target.checked)}
                     />
                     <label
                       htmlFor={`project-reviewer-${m.user_id}`}
-                      className={`cursor-pointer select-none ${!canManage || reviewerBusy ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      className={`cursor-pointer select-none ${!canManage || reviewerBusy || reviewerLoad !== 'ready' ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
                       Reviewer
                     </label>
@@ -304,7 +326,7 @@ export default function MembersSettingsPage() {
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={reviewerBusy || !reviewersDirty}
+              disabled={reviewerBusy || reviewerLoad !== 'ready' || !reviewersDirty}
               onClick={() => void saveReviewers()}
               className="bg-stitch-accent text-stitch-canvas text-xs font-bold uppercase px-4 py-2 rounded-md disabled:opacity-50"
             >

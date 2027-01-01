@@ -117,6 +117,24 @@ describe('ProjectSettingsLayout', () => {
     expect(apiClient.listProjectMembers).toHaveBeenCalledTimes(1);
   });
 
+  it('does not let the reviewer list be replaced when it could not be loaded', async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getProjectReviewers).mockRejectedValueOnce(new Error('502'));
+    renderAt('/space/settings/members');
+    expect(await screen.findByText(/reviewer list could not be loaded/)).toBeInTheDocument();
+    const reviewer = screen.getByLabelText('Reviewer');
+    const save = screen.getByRole('button', { name: 'Save reviewer list' });
+    expect(reviewer).toBeDisabled();
+    expect(save).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(reviewer).toBeChecked());
+    expect(screen.queryByText(/reviewer list could not be loaded/)).not.toBeInTheDocument();
+    await user.click(reviewer);
+    expect(save).toBeEnabled();
+    expect(apiClient.putProjectReviewers).not.toHaveBeenCalled();
+  });
+
   it('tells non-admin managers who can add people, without the old classic link', async () => {
     renderAt('/space/settings/members');
     expect(await screen.findByText(/visible to instance administrators only/i)).toBeInTheDocument();

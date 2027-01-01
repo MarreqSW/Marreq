@@ -145,7 +145,13 @@ async function loadTransitions(pid: number, rid: number): Promise<RequirementTra
   }
 }
 
+/** One page per requirement: comments and approvals must act on the requirement shown. */
 export default function ViewRequirementPage() {
+  const { requirementId } = useParams();
+  return <RequirementDetail key={requirementId} />;
+}
+
+function RequirementDetail() {
   const { basePath, projectId: pid } = useOutletContext<ProjectOutletContext>();
   const { csrfToken } = useDashboard();
   const archived = useProjectArchived(pid);

@@ -17,6 +17,7 @@
 - Keep the unsaved draft of each requirement when following a link from one editor to another, or switching project on the new requirement page.
 - Preserve the Requirements page across browser reloads and fall back to the last available page when results shrink (#477).
 - Do not let the project reviewer list be replaced when it could not be loaded.
+- Open each page afresh when switching project, and each requirement or verification when following a link, so a page never shows or saves the previous one's data.
 
 ## [0.2.6] - 2026-12-02
 

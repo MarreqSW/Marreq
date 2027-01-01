@@ -210,6 +210,46 @@ fn authorization_return_path(query: &AuthorizeQuery) -> String {
     format!("{}?{}", url.path(), url.query().unwrap_or_default())
 }
 
+/// Where the browser goes after consent, for the user to judge: the host and any
+/// port. `url` has already dropped tricks such as `https://bank.example@evil.example`
+/// and writes non-ASCII hosts in punycode.
+fn redirect_destination(redirect_uri: &str) -> String {
+    let Some((url, host)) = url::Url::parse(redirect_uri)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned).map(|host| (url, host)))
+    else {
+        return "an unknown address".into();
+    };
+    let address = match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host,
+    };
+    if url.scheme() == "http" {
+        // Registration accepts plain HTTP only for loopback addresses.
+        format!("{address} (an application on this computer)")
+    } else {
+        address
+    }
+}
+
+/// Page for a request with a registered redirect URI that is otherwise invalid.
+/// Anyone can register a client, so Marreq must not send the browser to its
+/// address on its own: the user follows the link, which carries the OAuth error.
+fn invalid_request_page(mut redirect: url::Url, code: &str, state: &str) -> String {
+    let destination = redirect_destination(redirect.as_str());
+    redirect
+        .query_pairs_mut()
+        .append_pair("error", code)
+        .append_pair("state", state)
+        .append_pair("iss", &issuer());
+    format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><title>Invalid authorization request</title></head><body><main><h1>Invalid authorization request</h1><p>The application sent a request that Marreq cannot accept (<code>{code}</code>). No access was given.</p><p><a href="{href}" rel="noreferrer">Return to {destination}</a></p></main></body></html>"#,
+        code = escape(code),
+        href = escape(redirect.as_str()),
+        destination = escape(&destination),
+    )
+}
+
 #[get("/oauth/authorize?<query..>")]
 pub fn authorize_page(
     query: AuthorizeQuery,
@@ -235,19 +275,15 @@ pub fn authorize_page(
             if !trusted_redirect {
                 return Err(error);
             }
-            let mut url = url::Url::parse(&query.redirect_uri)
+            let url = url::Url::parse(&query.redirect_uri)
                 .map_err(|_| ApiError::BadRequest("invalid redirect_uri".into()))?;
             let code = match error.message() {
                 "invalid_scope" => "invalid_scope",
                 _ => "invalid_request",
             };
-            url.query_pairs_mut()
-                .append_pair("error", code)
-                .append_pair("state", &query.state)
-                .append_pair("iss", &issuer());
-            return Ok(AuthorizePageResponse::Login(Box::new(Redirect::to(
-                url.to_string(),
-            ))));
+            return Ok(AuthorizePageResponse::Invalid(RawHtml(
+                invalid_request_page(url, code, &query.state),
+            )));
         }
     };
     let return_to = authorization_return_path(&query);
@@ -297,8 +333,9 @@ pub fn authorize_page(
         })
         .collect::<String>();
     Ok(AuthorizePageResponse::Consent(RawHtml(format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><title>Authorize {name}</title></head><body><main><h1>Authorize {name}</h1><p>This name is registered metadata; the application's identity has not been independently verified.</p><p>Signed in as <strong>{user}</strong></p><p>This application requests:</p><ul>{capabilities}</ul><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{csrf}"><button name="decision" value="allow">Allow</button><button name="decision" value="deny">Deny</button></form></main></body></html>"#,
+        r#"<!doctype html><html><head><meta charset="utf-8"><title>Authorize {name}</title></head><body><main><h1>Authorize {name}</h1><p>This name is registered metadata; the application's identity has not been independently verified.</p><p>If you allow it, access is sent to <strong>{destination}</strong>. Continue only if you recognise that address.</p><p>Signed in as <strong>{user}</strong></p><p>This application requests:</p><ul>{capabilities}</ul><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{csrf}"><button name="decision" value="allow">Allow</button><button name="decision" value="deny">Deny</button></form></main></body></html>"#,
         name = escape(&client.name),
+        destination = escape(&redirect_destination(&query.redirect_uri)),
         user = escape(&user.username),
         capabilities = capabilities,
         hidden = hidden,
@@ -309,6 +346,8 @@ pub fn authorize_page(
 #[derive(rocket::response::Responder)]
 pub enum AuthorizePageResponse {
     Consent(RawHtml<String>),
+    #[response(status = 400)]
+    Invalid(RawHtml<String>),
     Login(Box<Redirect>),
 }
 
@@ -552,5 +591,89 @@ mod tests {
             Some("https://marreq.example/mcp")
         );
         assert_eq!(values.get("code_challenge").map(|v| v.len()), Some(43));
+    }
+
+    #[test]
+    fn destination_is_the_real_host() {
+        for (uri, expected) in [
+            ("https://client.example/callback?x=1", "client.example"),
+            ("https://client.example:8443/cb", "client.example:8443"),
+            ("https://bank.example@evil.example/cb", "evil.example"),
+            ("https://bаnk.example/cb", "xn--bnk-6cd.example"),
+            (
+                "http://localhost:3118/callback",
+                "localhost:3118 (an application on this computer)",
+            ),
+            ("not a url", "an unknown address"),
+        ] {
+            assert_eq!(redirect_destination(uri), expected, "{uri}");
+        }
+    }
+
+    async fn authorize(scope: &str) -> (Status, Option<String>, String) {
+        use crate::app::DieselCachedRepo;
+        use crate::repository::diesel_repo_mock::DieselRepoMock;
+        use std::sync::{Arc, RwLock};
+
+        crate::config::install_for_tests();
+        let mut repo = DieselRepoMock::default();
+        repo.users
+            .insert(1, DieselRepoMock::make_user(1, "alice", ""));
+        repo.insert_oauth_client(&crate::models::NewOAuthClient {
+            client_id: "client".into(),
+            name: "Helpful <b>assistant</b>".into(),
+            redirect_uris: json!(["https://client.example/callback"]),
+        })
+        .unwrap();
+        let app: AppState = AppState {
+            repo: Arc::new(RwLock::new(DieselCachedRepo::new(repo, 0))),
+        };
+        let client = rocket::local::asynchronous::Client::tracked(
+            rocket::build()
+                .manage(app)
+                .mount("/", rocket::routes![authorize_page]),
+        )
+        .await
+        .unwrap();
+        let cookie = crate::auth::session::test_session_cookie_for(
+            client.rocket().state::<AppState>().unwrap(),
+            1,
+        );
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("response_type", "code")
+            .append_pair("client_id", "client")
+            .append_pair("redirect_uri", "https://client.example/callback")
+            .append_pair("scope", scope)
+            .append_pair("state", "\"><script>")
+            .append_pair("code_challenge", &"a".repeat(43))
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("resource", &resource())
+            .finish();
+        let response = client
+            .get(format!("/oauth/authorize?{query}"))
+            .private_cookie(cookie)
+            .dispatch()
+            .await;
+        let status = response.status();
+        let location = response.headers().get_one("Location").map(str::to_owned);
+        (status, location, response.into_string().await.unwrap())
+    }
+
+    #[rocket::async_test]
+    async fn consent_page_names_the_destination() {
+        let (status, _, body) = authorize("projects:read").await;
+        assert_eq!(status, Status::Ok, "{body}");
+        assert!(body.contains("access is sent to <strong>client.example</strong>"));
+        assert!(!body.contains("<b>") && !body.contains("<script>"));
+    }
+
+    #[rocket::async_test]
+    async fn an_invalid_request_is_explained_instead_of_redirected() {
+        let (status, location, body) = authorize("no:such:scope").await;
+        assert_eq!(status, Status::BadRequest);
+        assert_eq!(location, None);
+        assert!(body.contains("Return to client.example"));
+        assert!(body.contains("https://client.example/callback?error=invalid_scope&amp;state="));
+        assert!(!body.contains("<script>"));
     }
 }

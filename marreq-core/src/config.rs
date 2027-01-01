@@ -173,6 +173,30 @@ impl AppConfig {
     }
 }
 
+#[cfg(test)]
+pub(crate) const TEST_MCP_AUDIT_SECRET: &str = "test-only-mcp-audit-secret-32-bytes-long";
+
+/// Install one configuration for the unit tests that need it. It is global to the
+/// test binary, so every such test must install the same one.
+#[cfg(test)]
+pub(crate) fn install_for_tests() {
+    // SAFETY: not strictly guaranteed. Other tests in this binary may run concurrently;
+    // std's env functions are synchronised with each other, so the remaining risk is a
+    // concurrent libc `getenv` from C code (e.g. libpq/OpenSSL), which these mock-repo
+    // tests do not use. Acceptable for test-only configuration.
+    unsafe {
+        std::env::set_var("MARREQ_MCP_AUDIT_SECRET", TEST_MCP_AUDIT_SECRET);
+        std::env::set_var(
+            "DATABASE_URL",
+            std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://unused".into()),
+        );
+        std::env::set_var("MARREQ_MCP_PUBLIC_URL", "http://localhost:8080/mcp");
+    }
+    if let Ok(cfg) = AppConfig::from_env() {
+        AppConfig::install(cfg);
+    }
+}
+
 fn parse_bool_env(name: &str, default: bool) -> bool {
     std::env::var(name)
         .ok()

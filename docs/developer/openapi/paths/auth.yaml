@@ -223,7 +223,10 @@
         description: 303 redirect to login or the validated OAuth redirect_uri.
         headers: {Location: {required: true, schema: {type: string}}}
       '400':
-        $ref: ../components/responses.yaml#/ApiError
+        description: HTML page for an invalid request of a registered client; otherwise an API error.
+        content:
+          text/html: {schema: {type: string}}
+          application/json: {schema: {$ref: ../schemas/common.yaml#/ApiError}}
       '401':
         description: Authentication, authorization, CSRF or Rocket input failure; body may be empty or framework-generated.
       '403':
@@ -237,8 +240,8 @@
       '500':
         $ref: ../components/responses.yaml#/ApiError
     description: >-
-      Audited api/oauth.rs authorize_page/checked_request. Trusted redirect errors and anonymous login return
-      303; consent returns HTML. Unknown clients and invalid untrusted requests return API errors. Same in
+      Audited api/oauth.rs authorize_page/checked_request. Anonymous login returns 303; consent returns
+      HTML. Errors of a registered client return 400 with an HTML page that links back to it. Unknown clients and invalid untrusted requests return API errors. Same in
       both variants.
     security: []
     x-marreq-authorization: validated-client-redirect-resource-pkce-scopes;optional-session-consent

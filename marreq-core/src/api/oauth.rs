@@ -1,5 +1,5 @@
 use rocket::form::{Form, FromForm};
-use rocket::http::Status;
+use rocket::http::{Header, Status};
 use rocket::response::Redirect;
 use rocket::response::content::RawHtml;
 use rocket::serde::json::{Json, json};
@@ -332,20 +332,45 @@ pub fn authorize_page(
             _ => format!("<li>{}</li>", escape(scope)),
         })
         .collect::<String>();
-    Ok(AuthorizePageResponse::Consent(RawHtml(format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><title>Authorize {name}</title></head><body><main><h1>Authorize {name}</h1><p>This name is registered metadata; the application's identity has not been independently verified.</p><p>If you allow it, access is sent to <strong>{destination}</strong>. Continue only if you recognise that address.</p><p>Signed in as <strong>{user}</strong></p><p>This application requests:</p><ul>{capabilities}</ul><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{csrf}"><button name="decision" value="allow">Allow</button><button name="decision" value="deny">Deny</button></form></main></body></html>"#,
-        name = escape(&client.name),
-        destination = escape(&redirect_destination(&query.redirect_uri)),
-        user = escape(&user.username),
-        capabilities = capabilities,
-        hidden = hidden,
-        csrf = escape(&csrf)
-    ))))
+    let csp = consent_csp(&query.redirect_uri);
+    Ok(AuthorizePageResponse::Consent(
+        RawHtml(format!(
+            r#"<!doctype html><html><head><meta charset="utf-8"><title>Authorize {name}</title></head><body><main><h1>Authorize {name}</h1><p>This name is registered metadata; the application's identity has not been independently verified.</p><p>If you allow it, access is sent to <strong>{destination}</strong>. Continue only if you recognise that address.</p><p>Signed in as <strong>{user}</strong></p><p>This application requests:</p><ul>{capabilities}</ul><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{csrf}"><button name="decision" value="allow">Allow</button><button name="decision" value="deny">Deny</button></form></main></body></html>"#,
+            name = escape(&client.name),
+            destination = escape(&redirect_destination(&query.redirect_uri)),
+            user = escape(&user.username),
+            capabilities = capabilities,
+            hidden = hidden,
+            csrf = escape(&csrf)
+        )),
+        csp,
+    ))
+}
+
+/// The global CSP with the client's callback origin added to `form-action`.
+/// Browsers apply `form-action` to the redirect that follows the consent POST,
+/// so `'self'` alone silently drops the 303 to a registered `redirect_uri`.
+fn consent_csp(redirect_uri: &str) -> Header<'static> {
+    let origin = url::Url::parse(redirect_uri)
+        .map(|url| url.origin())
+        .ok()
+        .filter(url::Origin::is_tuple)
+        .map(|origin| origin.ascii_serialization())
+        // Legal in a host name, but separators in a policy.
+        .filter(|origin| !origin.contains([';', ',']));
+    let value = match origin {
+        Some(origin) => crate::fairings::security_headers::CSP_VALUE.replace(
+            "form-action 'self'",
+            &format!("form-action 'self' {origin}"),
+        ),
+        None => crate::fairings::security_headers::CSP_VALUE.to_string(),
+    };
+    Header::new("Content-Security-Policy", value)
 }
 
 #[derive(rocket::response::Responder)]
 pub enum AuthorizePageResponse {
-    Consent(RawHtml<String>),
+    Consent(RawHtml<String>, Header<'static>),
     #[response(status = 400)]
     Invalid(RawHtml<String>),
     Login(Box<Redirect>),
@@ -610,7 +635,7 @@ mod tests {
         }
     }
 
-    async fn authorize(scope: &str) -> (Status, Option<String>, String) {
+    async fn authorize(scope: &str) -> (Status, Option<String>, Option<String>, String) {
         use crate::app::DieselCachedRepo;
         use crate::repository::diesel_repo_mock::DieselRepoMock;
         use std::sync::{Arc, RwLock};
@@ -656,24 +681,43 @@ mod tests {
             .await;
         let status = response.status();
         let location = response.headers().get_one("Location").map(str::to_owned);
-        (status, location, response.into_string().await.unwrap())
+        let csp = response.headers().get_one("Content-Security-Policy");
+        let csp = csp.map(str::to_owned);
+        (status, location, csp, response.into_string().await.unwrap())
     }
 
     #[rocket::async_test]
     async fn consent_page_names_the_destination() {
-        let (status, _, body) = authorize("projects:read").await;
+        let (status, _, csp, body) = authorize("projects:read").await;
         assert_eq!(status, Status::Ok, "{body}");
+        assert!(
+            csp.unwrap()
+                .contains("form-action 'self' https://client.example;")
+        );
         assert!(body.contains("access is sent to <strong>client.example</strong>"));
         assert!(!body.contains("<b>") && !body.contains("<script>"));
     }
 
     #[rocket::async_test]
     async fn an_invalid_request_is_explained_instead_of_redirected() {
-        let (status, location, body) = authorize("no:such:scope").await;
+        let (status, location, _, body) = authorize("no:such:scope").await;
         assert_eq!(status, Status::BadRequest);
         assert_eq!(location, None);
         assert!(body.contains("Return to client.example"));
         assert!(body.contains("https://client.example/callback?error=invalid_scope&amp;state="));
         assert!(!body.contains("<script>"));
+    }
+
+    #[test]
+    fn consent_csp_allows_the_callback_origin_as_a_form_action() {
+        let csp = consent_csp("http://localhost:3118/callback?x=1");
+        assert!(
+            csp.value()
+                .contains("form-action 'self' http://localhost:3118;")
+        );
+        for uri in ["not a url", "https://a;b.example/", "https://a,b.example/"] {
+            let csp = consent_csp(uri);
+            assert!(csp.value().contains("form-action 'self';"), "{uri}");
+        }
     }
 }

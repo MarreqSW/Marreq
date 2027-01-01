@@ -742,7 +742,7 @@ You see:
 - **Reports & exports → Requirements (.xlsx)**, or **More actions → Download Excel** on the Requirements list.
 - The workbook (`.xlsx`) contains every requirement in the project with all configured fields, and a **Comments** sheet when there are comments.
 - **More actions → Download CSV** exports all requirements that match the active filters and Global Search, across all pages in the current sort order. It includes the full **Description** and **Rationale** from the listed requirement version, regardless of which table columns are visible. Rationale is stored as `justification` in the API and exports as an empty cell when unset. Markdown is exported as source text.
-- The requirements CSV prefixes formula-like cells with an apostrophe so spreadsheet importers can treat them as text. CSV parsers read the apostrophe as part of the cell value. Spreadsheet behavior can vary, especially after saving the file again.
+- Every CSV export prefixes formula-like cells with an apostrophe so spreadsheet importers can treat them as text. CSV parsers read the apostrophe as part of the cell value. Spreadsheet behavior can vary, especially after saving the file again.
 
 ### 9.3 Exporting Verifications to Excel
 
@@ -755,7 +755,8 @@ You see:
 - **Current project**: open **Reports** and download **Requirements (.reqif)** for the live requirement set (comments are included as Remarks when present).
 - Attachment file names are listed in an **Attachments** attribute; the files themselves are not included in a `.reqif` file.
 - **With the files**: download **Requirements with files (.reqifz)** instead. A ReqIFZ archive is a ZIP file holding the `.reqif` document and each requirement's attachments under `files/<attachment id>/<file name>`. The statements link to the files the standard ReqIF way (XHTML objects), so DOORS, Polarion, Codebeamer and Marreq itself can pick them up.
-- **From a baseline**: open the baseline and use **Export ReqIF** for an immutable ReqIF 1.2 snapshot, or **Export ReqIFZ (with files)** to include the files the baseline recorded, including ones deleted since.
+- **From a baseline**: open the baseline and use **Export ReqIF** for the requirements as the baseline recorded them, in ReqIF 1.2, or **Export ReqIFZ (with files)** to include the files the baseline recorded, including ones deleted since. Comments are not part of a baseline: the Remarks are the comments at the time of the export.
+- **Check the files**: if the server has lost a stored file, the archive is made without it and shows no error. Each name in the **Attachments** attribute should have its file under `files/`.
 
 ### 9.5 Exporting a project bundle
 
@@ -917,7 +918,7 @@ Available only to **instance administrators** (`is_admin`). Open **Administratio
 
 The **User directory** lists every account (username, name, email, admin flag). Row actions:
 
-- **New user** (header): username, full name, email, password (entered twice), and optionally **Site administrator**. Password-policy problems (too short, too common, contains your username or email, …) are shown in the form.
+- **New user** (header): username (letters, digits, `_` and `-`, not starting or ending with `-`), full name, email, password (entered twice), and optionally **Site administrator**. Password-policy problems (too short, too common, contains your username or email, …) are shown in the form.
 - **Edit**: change username, name, email, and the **Site administrator** flag. You cannot remove your own administrator rights, and at least one administrator must remain.
 - **Set password**: choose a new password for the user without knowing the old one. The user is signed out of their other sessions.
 - **Delete**: asks for confirmation. You cannot delete your own account. A user who still owns or authored records (groups, baselines, saved views, requirements, …) cannot be deleted until those are reassigned.
@@ -1003,6 +1004,8 @@ Click **Edit** (or **Continue editing** when a draft exists). Changes go to a **
 Deleting a step that a branch starts from or returns to asks what should happen to that branch: **attach it to another step**, or **delete it too**.
 
 If someone else changed the draft since you opened it, Marreq does not overwrite their work: a message asks you to **Reload the draft** and make your change again.
+
+**View draft** shows the saved draft read-only, and **View published** goes back to the current version. A use case that was never published opens on its draft. Comments cannot be added or edited while you view a draft.
 
 **Done** leaves the editor; the draft stays. **Discard draft** throws it away and keeps the published version.
 

@@ -61,7 +61,7 @@ Rules (a violation is **422** `invalid_document`, with every broken rule in `err
 | `POST` | `/use-cases/{id}/draft/publish` | `use_cases:write` | `{base_revision, change_note?}`. Checks the publish rules, creates the next version in approval state `draft`, makes it current and removes the draft. Links to elements the new version no longer has are deleted. **201** with `{version, removed_links}`. `Idempotency-Key` supported. |
 | `GET` | `/use-cases/{id}/versions` | `use_cases:read` | Version summaries (no document), newest first. |
 | `GET` | `/use-cases/{id}/versions/{version_id}` | `use_cases:read` | One version with `document` and `labels`. |
-| `PUT` | `/use-cases/{id}/versions/{version_id}/approval` | `use_cases:approve` | `{state: "reviewed" \| "approved"}`. Project reviewers only; `draft → reviewed → approved`, one step at a time (**400** otherwise; the same state again is a no-op). Returns the version. |
+| `PUT` | `/use-cases/{id}/versions/{version_id}/approval` | `use_cases:approve` | `{state: "reviewed" \| "approved"}`. Project reviewers only; `draft → reviewed → approved`, one step at a time (**400** otherwise; the same state again is a no-op). **403** when the project keeps authors from approving their own versions and the caller is its author. Returns the version. |
 
 Create, delete, publish, approval changes and link changes are audited with entity type `USE_CASE`. Draft edits are not audited one by one.
 

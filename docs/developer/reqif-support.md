@@ -69,8 +69,10 @@ files they reference.
 - **Export** writes `<name>.reqif` at the root and each requirement attachment
   at `files/<attachment id>/<file name>`. The statement XHTML gains one
   `<xhtml:object class="marreq-attachment" data="files/…" type="…">name</xhtml:object>`
-  per file (images first, paths percent-encoded). A file missing from the blob
-  store is left out. Baseline archives use the files the baseline recorded.
+  per file (images first, paths percent-encoded). Baseline archives use the files the baseline recorded.
+  A file missing from the blob store is left out without an error: its name
+  stays in the `Attachments` attribute, the statement has no link to it, and
+  the server log names it. Issue #515 tracks making baseline exports fail instead.
 - **Import** detects the ZIP signature on the normal ReqIF import route and:
   - opens the archive with strict checks (`reqif/archive.rs`): no absolute
     or `..` paths, symlinks, encrypted or duplicate entries; at most 10,000
@@ -104,7 +106,7 @@ ReqIF does not always contain every Marreq-specific catalog value. Import requir
 ## Validation checklist
 
 1. Export a project and confirm the XML contains `REQ-IF` and requirement objects.
-2. Export a baseline and confirm it uses the baseline snapshot.
+2. Export a baseline and confirm it uses the baseline snapshot. Only the comments (`Remarks`) come from the live project.
 3. Import a ReqIF file with a parent-child relation and confirm a requirement version link is created.
 4. Import a status with different casing and confirm it resolves to the existing project status.
 5. Export a requirement with comments and confirm the comments appear in `Remarks`.

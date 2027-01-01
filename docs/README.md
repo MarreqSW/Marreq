@@ -18,8 +18,15 @@ This repo’s documentation is organized by audience:
 - [Releases & dual artifact versioning](releases.md)
 - [Continuous deployment](developer/continuous-deployment.md)
 - [Workspace layout & deployment modes](developer/workspace-layout.md)
+- [Authentication](developer/authentication.md) — passwords, external sign-in, OAuth, rate limits
 - [HTTP API contract (SPA / interchangeable clients)](developer/http-api-contract.md) — auth, CSRF, cookies; modular [OpenAPI](developer/openapi/root.yaml)
+- [Use cases API](developer/use-cases-api.md)
+- [Discussion comments](developer/discussion-comments.md)
+- [Reports](developer/reports.md)
+- [ReqIF support](developer/reqif-support.md) and [import compatibility report](developer/reqif-import-compatibility-report.md)
 - [Database setup](developer/database-setup.md)
+- [Database migrations](developer/database-migrations.md)
+- [Security scanning](developer/security-scanning.md)
 - [MCP setup](developer/mcp-setup.md)
 - [Semantic search](developer/semantic-search.md)
 - [Ollama setup](developer/ollama-setup.md)
@@ -33,7 +40,7 @@ This repo’s documentation is organized by audience:
 
 - [Database schema (ER diagram)](architecture/database-schema.md)
 - [Database models](architecture/database-models.md)
-- [Status enums](architecture/status-enums.md)
+- [Statuses](architecture/status-enums.md)
 - [Baselines UI suggestion](architecture/ui/baselines-ui-suggestion.md)
 - [Requirements DAG view proposal](architecture/ui/requirements-dag-view.md)
 

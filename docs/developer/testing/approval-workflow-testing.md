@@ -9,11 +9,14 @@ This guide explains how to test the **approval workflow** for requirement versio
 - **Who can transition approval / change requirement status**: users listed in **`project_reviewers`** for that project (see `GET/PUT /api/projects/<project_id>/reviewers`). Once that list is **non-empty**, explicit membership is required: being a site admin does **not** bypass it. The old rule “Owner or Manager role only” is replaced by this reviewer list (roles still control other permissions such as **Edit requirements**). If the reviewer list is **empty**, only site admins can perform those transitions until someone with **Manage members** adds reviewers.
 - **Baselines**: when you create a baseline, **all** requirements in the project are included (current version snapshot). Approval state is tracked for workflow/reporting but does not filter baseline contents.
 
+- **Requirement workflow**: new projects have one enabled. Approval then follows the state: the approval call becomes the one move from the current state to a state with that approval, and answers **422** when there is none or several. The default workflow has no *reviewed* state, so steps 2 and 3 below need a project without the workflow. To test the workflow itself, use `GET .../requirements/{id}/transitions` and `POST .../transition`; see the [HTTP API contract](../http-api-contract.md).
+- **Authors and approval**: a project can keep authors from approving their own versions (`PUT /api/projects/<id>/approval-policy`, body `{"author_cannot_approve": true}`). The author and whoever wrote the version then get **403** when they approve it, site administrators included.
+
 ## Prerequisites
 
 1. **App and DB running**  
   - Database set up (e.g. `./marreq-core/scripts/db_setup.sh --seed`)
-   - App: `cargo run --bin marreq` (or your usual run)
+   - App: `MARREQ_ALLOW_DEMO_CREDENTIALS=true cargo run -p marreq-server` (or your usual run)
 
 2. **Logged-in session**  
    - Open http://localhost:8000 (or your base URL) and log in (e.g. **alice** / **ChangeMe123!**).  
@@ -98,7 +101,8 @@ Response should show `"approval_state": "approved"` and `approved_by` / `approve
 
 - Log in as a **Contributor** or **Viewer** (e.g. **eng_jones** or **qa_wilson** for project 1).  
 - Call the same `PUT .../approval` with `"state":"reviewed"`.  
-- You should get **403 Forbidden** with a message that only project owners or managers can approve.
+- You should get **403 Forbidden**, unless the user is on the project reviewer list.
+- Turn on `author_cannot_approve`, then approve as the author of a reviewed version: **403**. Another reviewer can approve it.
 
 ## Step 6: Test invalid transitions (optional)
 
@@ -122,13 +126,13 @@ Response should show `"approval_state": "approved"` and `approved_by` / `approve
 | Endpoint | `PUT /api/requirements/<req_id>/versions/<version_id>/approval` |
 | Body | `{"state": "reviewed"}` or `{"state": "approved"}` |
 | Auth | Session cookie (log in via web UI first) |
-| Allowed roles | Project Owner (1), Manager (2), or admin |
+| Who | Project reviewers; site administrators only while the list is empty |
+| Approval rule | With `author_cannot_approve`, not the author or writer of the version |
 | Transitions | draft → reviewed → approved only |
 | Baselines | Include all project requirements (current version snapshot) |
 
-## Seeing approval state in the UI
+## In the UI
 
-- **Requirement list/detail**: If the UI loads requirement data from the API (e.g. `/api/requirements/<id>`), the response already includes `approval_state`, `approved_by`, and `approved_at` for the current version. You can show them in the template or in browser DevTools when inspecting the API response.
-- **Version history**: `GET /api/requirements/<id>/versions` returns each version with its `approval_state`, `approved_by`, and `approved_at`.
-
-To **change** approval state from the UI you still need to call the API (e.g. from a custom “Approve” / “Mark reviewed” button that sends the PUT request above).
+- The requirement page shows the approval of the current version, with **Move to…** when the project has a workflow, or **Mark as Reviewed** and **Approve Requirement** when it does not.
+- The approval rule and the reviewer list are on **Project settings › Members & reviewers**; the workflow is on **Project settings › Catalog › Workflow**.
+- `GET /api/requirements/<id>/versions` returns each version with its `approval_state`, `approved_by` and `approved_at`.

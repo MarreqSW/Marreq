@@ -123,12 +123,15 @@ mod tests {
 
     #[test]
     fn a_password_changed_during_the_check_gets_no_session() {
-        let old = hash_password("secret").unwrap();
+        // Any random value does as a password here.
+        let password = generate_csrf_token();
+        let old = hash_password(&password).unwrap();
         let mut repo = DieselRepoMock::with_users([DieselRepoMock::make_user(1, "alice", &old)]);
-        let verified = authenticate_user(&repo, "alice", "secret").unwrap();
+        let verified = authenticate_user(&repo, "alice", &password).unwrap();
         assert!(unchanged_login_user(&repo, &verified).is_ok());
 
-        repo.users.get_mut(&1).unwrap().password_hash = Some(hash_password("other").unwrap());
+        repo.users.get_mut(&1).unwrap().password_hash =
+            Some(hash_password(&generate_csrf_token()).unwrap());
         assert!(matches!(
             unchanged_login_user(&repo, &verified),
             Err(AuthError::InvalidCredentials)

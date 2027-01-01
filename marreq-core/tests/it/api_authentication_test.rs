@@ -303,24 +303,28 @@ async fn login(client: &Client, username: &str, password: &str) -> Status {
         .status()
 }
 
+fn random_password() -> String {
+    marreq_core::auth::csrf::generate_csrf_token()
+}
+
 /// The progressive delay must not hold an async worker: a few of them, held by
 /// anonymous logins, would stop the whole server.
 #[rocket::async_test]
 async fn a_delayed_login_does_not_block_other_requests() {
     use std::time::{Duration, Instant};
 
+    let (password, wrong) = (random_password(), random_password());
     let mut repo = base_repo();
-    repo.users.get_mut(&1).unwrap().password_hash =
-        Some(hash_password("Voyager!Marble_2026").unwrap());
+    repo.users.get_mut(&1).unwrap().password_hash = Some(hash_password(&password).unwrap());
     let client = test_client(repo).await;
     for _ in 0..3 {
-        assert_eq!(login(&client, "admin", "wrong").await, Status::BadRequest);
+        assert_eq!(login(&client, "admin", &wrong).await, Status::BadRequest);
     }
 
     // Keep sending another request on this same task while the login waits. A
     // blocking wait in the login shows up as one long gap between responses.
     let started = Instant::now();
-    let delayed = login(&client, "admin", "Voyager!Marble_2026");
+    let delayed = login(&client, "admin", &password);
     rocket::tokio::pin!(delayed);
     let mut last = Instant::now();
     let mut longest_gap = Duration::ZERO;
@@ -349,14 +353,15 @@ async fn a_delayed_login_does_not_block_other_requests() {
 #[rocket::async_test]
 async fn parallel_logins_share_one_lockout() {
     let client = test_client(base_repo()).await;
+    let wrong = random_password();
     // All of them pass the first check before any has failed.
-    let attempts = (0..14).map(|_| login(&client, "nobody", "wrong"));
+    let attempts = (0..14).map(|_| login(&client, "nobody", &wrong));
     rocket::futures::future::join_all(attempts).await;
 
     let response = client
         .post("/api/auth/login")
         .header(ContentType::JSON)
-        .body(json!({ "username": "nobody", "password": "wrong" }).to_string())
+        .body(json!({ "username": "nobody", "password": wrong }).to_string())
         .dispatch()
         .await;
     assert_eq!(response.status(), Status::BadRequest);

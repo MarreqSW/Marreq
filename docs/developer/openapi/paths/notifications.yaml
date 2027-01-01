@@ -153,6 +153,7 @@
     description: >-
       Audited api/notifications.rs, NotificationService and notification models. Session-only, scoped to the
       current user in both variants.
+      Requires ViewRequirements on the project (403 otherwise).
     security:
       - cookieAuth: []
     requestBody:

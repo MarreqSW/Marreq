@@ -59,6 +59,8 @@ pub struct PreferencePayload {
     pub notify_email: Option<bool>,
 }
 
+/// Subscribe the signed-in user to a project's notifications. They carry
+/// requirement codes and titles, so the user must be able to read the project.
 #[put("/notifications/preferences/<project_id>", data = "<payload>")]
 pub fn set_preference(
     user: ApiUser,
@@ -66,6 +68,7 @@ pub fn set_preference(
     project_id: i32,
     payload: Json<PreferencePayload>,
 ) -> ApiResult<Value> {
+    require_project_permission(state, user.user(), project_id, Permission::ViewRequirements)?;
     let service = NotificationService::new(state.inner());
     service.set_preference(&NewNotificationPreference {
         user_id: user.user().id,

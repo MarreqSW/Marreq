@@ -8,6 +8,9 @@
 ### Changed
 - Reserve `settings` as a system route, so new users, groups and projects cannot use it as their URL name. Existing ones keep it, and a user whose username is reserved can still update their profile (#461).
 
+### Fixed
+- Send and show project notifications only to users who can read the project, require that access to subscribe to them, and end the subscription when a member is removed.
+
 ## [0.2.5] - 2026-12-02
 
 ### Changed

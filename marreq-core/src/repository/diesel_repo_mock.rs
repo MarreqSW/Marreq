@@ -3304,6 +3304,8 @@ impl ProjectMembersRepository for DieselRepoMock {
             if let Some(ids) = self.project_reviewers.get_mut(&project_id) {
                 ids.retain(|&uid| uid != id);
             }
+            self.notification_preferences
+                .retain(|p| !(p.project_id == project_id && p.user_id == id));
             Ok(())
         }
     }

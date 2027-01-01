@@ -9,13 +9,15 @@ use crate::repository::errors::RepoError;
 use crate::schema;
 use diesel::prelude::*;
 
+/// The user's notifications, without those of projects they may not (or no
+/// longer) read: every project notification quotes project content.
 fn visible_notifications(
     user_id: i32,
 ) -> schema::notifications::BoxedQuery<'static, diesel::pg::Pg> {
     use crate::permissions::{
         Permission, ROLE_ADMIN, ROLE_AUTHOR, ROLE_REVIEWER, ROLE_VIEWER, project_role_allows,
     };
-    use diesel::dsl::{exists, not};
+    use diesel::dsl::exists;
     use schema::{
         notifications::dsl as notice, project_members::dsl as member, users::dsl as user,
     };
@@ -38,7 +40,8 @@ fn visible_notifications(
     notice::notifications
         .filter(notice::user_id.eq(user_id))
         .filter(
-            not(notice::notification_type.eq_any(["comment_added", "mentioned"]))
+            notice::project_id
+                .is_null()
                 .or(administrator.or(membership)),
         )
         .into_boxed()

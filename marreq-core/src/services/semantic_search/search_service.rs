@@ -17,6 +17,7 @@ use super::llm_provider::{
 use crate::app::{AppState, DieselCachedRepo};
 use crate::helper_functions::truncate_at_char;
 use crate::models::{RagAnswerResponse, SemanticSearchResult};
+use crate::repository::diesel_repo::PooledConnectionWrapper;
 use crate::repository::errors::RepoError;
 use crate::schema::{requirement_version_verification_methods, requirement_versions, requirements};
 use crate::services::DecoratedRequirementService;
@@ -104,6 +105,17 @@ impl<'a> SemanticSearchService<'a> {
         self.enrich_results(fused)
     }
 
+    /// A database connection, without keeping the repository lock. Holding that
+    /// lock while another service asks for it again blocks the whole server as
+    /// soon as a writer waits in between.
+    fn connection(&self) -> Result<PooledConnectionWrapper, SearchError> {
+        self.state
+            .repo_read()
+            .inner_repo()
+            .get_conn()
+            .map_err(SearchError::Repo)
+    }
+
     /// Check for exact reference code match.
     fn exact_reference_match(
         &self,
@@ -120,8 +132,7 @@ impl<'a> SemanticSearchService<'a> {
             return Ok(None);
         }
 
-        let repo = self.state.repo_read();
-        let mut conn = repo.inner_repo().get_conn().map_err(SearchError::Repo)?;
+        let mut conn = self.connection()?;
 
         // Build query: join requirements with current version; optional verification via subquery
         let mut query_builder = requirements::table
@@ -163,6 +174,7 @@ impl<'a> SemanticSearchService<'a> {
             .first(conn.as_mut())
             .optional()
             .map_err(|e| SearchError::Repo(RepoError::Db(e)))?;
+        drop(conn);
 
         if let Some((id, reference_code, title, description)) = result {
             // Get decorated version for full metadata
@@ -198,8 +210,7 @@ impl<'a> SemanticSearchService<'a> {
         filters: &SearchFilters,
         limit: usize,
     ) -> Result<Vec<(i32, f32)>, SearchError> {
-        let repo = self.state.repo_read();
-        let mut conn = repo.inner_repo().get_conn().map_err(SearchError::Repo)?;
+        let mut conn = self.connection()?;
 
         if query.trim().is_empty() {
             return Ok(vec![]);
@@ -256,6 +267,7 @@ impl<'a> SemanticSearchService<'a> {
         .into_iter()
         .map(|r| (r.id, r.rank))
         .collect();
+        drop(conn);
 
         // Apply filters in Rust since the dynamic SQL binding is complex
         if filters.status_id.is_some()
@@ -282,8 +294,7 @@ impl<'a> SemanticSearchService<'a> {
         let ids: Vec<i32> = results.iter().map(|(id, _)| *id).collect();
         let scores: HashMap<i32, f32> = results.into_iter().collect();
 
-        let repo = self.state.repo_read();
-        let mut conn = repo.inner_repo().get_conn().map_err(SearchError::Repo)?;
+        let mut conn = self.connection()?;
 
         let mut query = requirements::table
             .inner_join(
@@ -338,8 +349,7 @@ impl<'a> SemanticSearchService<'a> {
             .await
             .map_err(SearchError::Embedding)?;
 
-        let repo = self.state.repo_read();
-        let mut conn = repo.inner_repo().get_conn().map_err(SearchError::Repo)?;
+        let mut conn = self.connection()?;
 
         // Convert to pgvector format for query
         let embedding_str = format!(
@@ -373,6 +383,7 @@ impl<'a> SemanticSearchService<'a> {
         .into_iter()
         .map(|r| (r.id, r.similarity as f32))
         .collect();
+        drop(conn);
 
         // Apply filters
         if filters.status_id.is_some()

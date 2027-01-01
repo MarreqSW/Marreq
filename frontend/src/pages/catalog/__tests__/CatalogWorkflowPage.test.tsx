@@ -77,7 +77,8 @@ describe('CatalogWorkflowPage', () => {
     expect(await screen.findByText('manage project configuration')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Requirement workflow' })).toBeInTheDocument();
     expect(screen.getByText('Active')).toBeInTheDocument();
-    expect(screen.getAllByText('Verified').length).toBeGreaterThan(0);
+    // The canvas draws its states after the rest of the page.
+    expect((await screen.findAllByText('Verified')).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /publish workflow/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /reset to default/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'State' })).toBeDisabled();

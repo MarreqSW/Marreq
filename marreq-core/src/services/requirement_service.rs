@@ -24,7 +24,9 @@ use crate::repository::{
 };
 use crate::services::AuditLog;
 use crate::services::semantic_search::{IndexingService, SemanticSearchConfig};
-use crate::validation::{sanitize_optional_string, sanitize_string, validate_requirement};
+use crate::validation::{
+    require_same_project, sanitize_optional_string, sanitize_string, validate_requirement,
+};
 use serde::Serialize;
 
 /// Wrapper used when logging requirement updates so that verification method IDs
@@ -557,6 +559,7 @@ impl<'a> RequirementService<'a> {
     ) -> Result<i32, RepoError> {
         self.require_write_access(actor, payload.project_id)?;
         self.prepare_payload(&mut payload)?;
+        self.require_references_in_project(&payload, None)?;
 
         let project_id = payload.project_id;
         let parent_link_rows =
@@ -638,6 +641,7 @@ impl<'a> RequirementService<'a> {
         self.enrich_parent_id_from_version_links(&mut before);
         self.attach_custom_fields(&mut before)?;
         self.prepare_payload(&mut payload)?;
+        self.require_references_in_project(&payload, Some(&before))?;
         payload.id = Some(id);
         let before_verification_ids = self.get_verification_method_ids(id)?;
 
@@ -772,6 +776,33 @@ impl<'a> RequirementService<'a> {
         } else {
             Some(values)
         };
+        Ok(())
+    }
+
+    /// Reject a category, status or applicability of another project. On update
+    /// only the values that change are checked, so older rows can still be edited.
+    fn require_references_in_project(
+        &self,
+        new: &NewRequirement,
+        before: Option<&Requirement>,
+    ) -> Result<(), RepoError> {
+        let repo = self.repo_read();
+        if before.is_none_or(|b| b.category_id != new.category_id) {
+            let found = repo.get_category_by_id(new.category_id);
+            require_same_project(found.map(|c| c.project_id), new.project_id, "category_id")?;
+        }
+        if before.is_none_or(|b| b.status_id != new.status_id) {
+            let found = repo.get_requirement_status_by_id(new.status_id);
+            require_same_project(found.map(|s| s.project_id), new.project_id, "status_id")?;
+        }
+        if before.is_none_or(|b| b.applicability_id != new.applicability_id) {
+            let found = repo.get_applicability_by_id(new.applicability_id);
+            require_same_project(
+                found.map(|a| a.project_id),
+                new.project_id,
+                "applicability_id",
+            )?;
+        }
         Ok(())
     }
 
@@ -2068,6 +2099,96 @@ mod tests {
             matches!(err, RepoError::CrossProjectViolation(_)),
             "expected CrossProjectViolation, got {:?}",
             err
+        );
+    }
+
+    /// Project 7 owns category, status and applicability 1; project 8 owns 2.
+    fn two_catalogs() -> DieselRepoMock {
+        use crate::models::{Applicability, Category, RequirementStatus};
+        let mut repo = DieselRepoMock::default();
+        for (id, project_id) in [(1, 7), (2, 8)] {
+            let (title, tag) = (format!("Entry {id}"), format!("E{id}"));
+            repo.categories.insert(
+                id,
+                Category {
+                    id,
+                    title: title.clone(),
+                    description: String::new(),
+                    tag: tag.clone(),
+                    project_id,
+                },
+            );
+            repo.requirement_statuses.insert(
+                id,
+                RequirementStatus {
+                    id,
+                    title: title.clone(),
+                    description: String::new(),
+                    tag: tag.clone(),
+                    project_id,
+                    is_system: false,
+                    tag_color: None,
+                },
+            );
+            repo.applicability.insert(
+                id,
+                Applicability {
+                    id,
+                    title,
+                    description: String::new(),
+                    tag,
+                    project_id,
+                },
+            );
+        }
+        repo
+    }
+
+    #[test]
+    fn create_and_update_reject_catalog_entries_of_another_project() {
+        let changes: [fn(&mut NewRequirement); 3] = [
+            |p| p.category_id = 2,
+            |p| p.status_id = 2,
+            |p| p.applicability_id = 2,
+        ];
+        for change in changes {
+            let mut repo = two_catalogs();
+            repo.requirements.insert(1, requirement(1, 7, "REQ-1"));
+            let state = state_with_repo(repo);
+            let service = RequirementService::new(&state);
+            let mut payload = new_payload();
+            change(&mut payload);
+            assert!(matches!(
+                service.create(&actor(), payload.clone(), &[], None, None),
+                Err(RepoError::CrossProjectViolation(_))
+            ));
+            assert!(matches!(
+                service.update(&actor(), 1, payload, &[], None, None),
+                Err(RepoError::CrossProjectViolation(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn update_keeps_an_older_foreign_reference_editable() {
+        let mut repo = two_catalogs();
+        let mut old = requirement(1, 7, "REQ-1");
+        old.applicability_id = 2;
+        repo.requirements.insert(1, old);
+        let state = state_with_repo(repo);
+        let service = RequirementService::new(&state);
+        let mut payload = new_payload();
+        payload.applicability_id = 2;
+        assert!(
+            service
+                .update(&actor(), 1, payload.clone(), &[], None, None)
+                .is_ok()
+        );
+        payload.applicability_id = 1;
+        assert!(
+            service
+                .update(&actor(), 1, payload, &[], None, None)
+                .is_ok()
         );
     }
 }

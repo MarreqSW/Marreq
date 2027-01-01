@@ -1,8 +1,8 @@
 [marreq]
-version = "0.2.4"
+version = "0.2.5"
 
 [components]
-server = "0.2.5"
-cloud = "0.1.4"
-frontend = "0.2.6"
-mcp = "0.2.4"
+server = "0.2.6"
+cloud = "0.1.5"
+frontend = "0.2.7"
+mcp = "0.2.5"

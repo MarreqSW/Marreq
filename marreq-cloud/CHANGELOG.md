@@ -2,7 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.5] - 2027-01-01
+
 ### Added
+- Add a configurable requirement workflow per project: states, moves, edit outcomes and approval. New projects use it; existing ones keep the previous rules until they adopt it. Needs a database migration (#509).
+- Edit and delete discussion comments, with restricted history. Needs a database migration (#483).
+- Generate requirement and use case reports separately. Needs a database migration (#484).
 - Report the optional UTC `build_date` in `GET /api/meta/build` (#461).
 - Add a project setting, off by default, that keeps authors from approving their own requirement and use case versions. Needs a database migration.
 - Limit registration and password reset requests per client address (20 per hour, then 429) and reset emails per account (3 per hour). Registration now answers 201 also for an email that already has an account, and emails are sent in the background.
@@ -19,6 +24,7 @@
 - Mark cells that a spreadsheet could run as a formula as text in the traceability matrix CSV.
 
 ### Fixed
+- Include verification descriptions in PDF verification reports (#488).
 - Make an existing account with the address in `MARREQ_SITE_ADMIN_EMAIL` site administrator only if it verified that address, or with the bootstrap password in place of its own, and refuse to register that address.
 - Keep semantic search from blocking the whole server when something is saved at the same time.
 - Shorten long text without cutting an accented character in half, which made requirement activity, ReqIF import and semantic search fail.

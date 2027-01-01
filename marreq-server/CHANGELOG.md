@@ -2,7 +2,12 @@
 
 ## [Unreleased]
 
+## [0.2.6] - 2027-01-01
+
 ### Added
+- Add a configurable requirement workflow per project: states, moves, edit outcomes and approval. New projects use it; existing ones keep the previous rules until they adopt it. Needs a database migration (#509).
+- Edit and delete discussion comments, with restricted history. Needs a database migration (#483).
+- Generate requirement and use case reports separately. Needs a database migration (#484).
 - Report the optional UTC `build_date` in `GET /api/meta/build` (#461).
 - Add a project setting, off by default, that keeps authors from approving their own requirement and use case versions. Needs a database migration.
 
@@ -18,6 +23,7 @@
 - Mark cells that a spreadsheet could run as a formula as text in the traceability matrix CSV.
 
 ### Fixed
+- Include verification descriptions in PDF verification reports (#488).
 - Keep semantic search from blocking the whole server when something is saved at the same time.
 - Shorten long text without cutting an accented character in half, which made requirement activity, ReqIF import and semantic search fail.
 - Save an edited verification and its requirement links together or not at all, refuse the save (409) if someone else changed them meanwhile, and keep the suspect mark of the links that stay.

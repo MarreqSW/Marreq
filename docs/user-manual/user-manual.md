@@ -110,7 +110,7 @@ Inside a project, the **sidebar** on the left holds the pages you work in every 
 
 At the top of the sidebar, the **Marreq** logo opens the start screen ([§2.2](#22-start-screen)). At the bottom:
 
-- **Project settings**: one page with tabs for **General** (name, status, owner, group), **Members & reviewers**, **Catalog** (categories, applicability, statuses, custom fields, verification methods), **Storage**, **Notifications** and **Import**.
+- **Project settings**: one page with tabs for **General** (name, status, owner, group; only the owner or an instance administrator can change the owner), **Members & reviewers**, **Catalog** (categories, applicability, statuses, custom fields, verification methods), **Storage**, **Notifications** and **Import**.
 - **Help** and the **Collapse** button (the sidebar remembers whether it is collapsed).
 
 The top bar holds:

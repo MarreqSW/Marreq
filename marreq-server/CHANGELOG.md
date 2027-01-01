@@ -7,6 +7,7 @@
 
 ### Changed
 - Limit the contents of an imported spreadsheet (50,000 rows, 256 columns, 1,000,000 cells, 64 MiB decompressed), read at most two at a time, and stop accepting the old `.xls` format.
+- Let only the project owner or an instance administrator change the owner, and do not make whoever edits a project without owner its owner.
 - Keep simultaneous spreadsheet imports from using the same temporary file, which made them fail or read each other's file.
 - Wait out the login delay after failed attempts without blocking other requests, check passwords outside the repository lock, and count parallel login attempts against the same lockout.
 - Import ReqIF requirements in the draft status, with a warning, when the file asks for another status and the user is not a project reviewer.

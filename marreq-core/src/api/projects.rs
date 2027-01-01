@@ -105,7 +105,8 @@ fn project_json(project: &Project) -> Value {
 ///
 /// Requires `ManageProjectConfiguration` (project Admin) or instance admin. Moving the
 /// project to another group also requires `ManageProjects` in both the current and the
-/// target group. The change is recorded in the audit log with old and new values.
+/// target group. Only the project owner or an instance admin may change the owner.
+/// The change is recorded in the audit log with old and new values.
 #[patch("/projects/<project_id>", data = "<body>")]
 pub async fn update(
     access: ProjectAccessOrBearer,
@@ -124,7 +125,14 @@ pub async fn update(
     let service = ProjectService::new(state.inner());
     let current = service.get_by_id(project_id).map_err(ApiError::from)?;
 
-    if let Some(owner_id) = body.owner_id {
+    if let Some(owner_id) = body.owner_id
+        && current.owner_id != Some(owner_id)
+    {
+        if !ProjectService::can_transfer(user, &current) {
+            return Err(ApiError::Forbidden(
+                "only the project owner or an instance administrator can change the owner".into(),
+            ));
+        }
         let members = state
             .repo_read()
             .get_members_by_project(project_id)
@@ -607,6 +615,50 @@ mod tests {
             patch_as(&client, Some(ADMIN_MEMBER), json!({ "description": "  " })).await;
         assert_eq!(status, Status::Ok);
         assert_eq!(stored(&client).description, None, "blank clears too");
+    }
+
+    #[rocket::async_test]
+    async fn only_the_owner_or_an_instance_admin_changes_the_owner() {
+        let client = edit_client(delete_repo()).await;
+        for target in [SECOND_ADMIN, AUTHOR_MEMBER] {
+            let (status, body) =
+                patch_as(&client, Some(SECOND_ADMIN), json!({ "owner_id": target })).await;
+            assert_eq!(status, Status::Forbidden, "{body}");
+        }
+        assert_eq!(stored(&client).owner_id, Some(ADMIN_MEMBER));
+
+        // Repeating the current owner is not a change.
+        let same = json!({ "name": "Renamed", "owner_id": ADMIN_MEMBER });
+        assert_eq!(
+            patch_as(&client, Some(SECOND_ADMIN), same).await.0,
+            Status::Ok
+        );
+        let (status, _) = patch_as(
+            &client,
+            Some(INSTANCE_ADMIN),
+            json!({ "owner_id": SECOND_ADMIN }),
+        )
+        .await;
+        assert_eq!(status, Status::Ok);
+        assert_eq!(stored(&client).owner_id, Some(SECOND_ADMIN));
+    }
+
+    #[rocket::async_test]
+    async fn editing_a_project_without_owner_does_not_claim_it() {
+        let mut repo = delete_repo();
+        repo.projects.get_mut(&PROJECT).unwrap().owner_id = None;
+        let client = edit_client(repo).await;
+        let rename = json!({ "name": "Renamed" });
+        assert_eq!(
+            patch_as(&client, Some(SECOND_ADMIN), rename).await.0,
+            Status::Ok
+        );
+        assert_eq!(stored(&client).owner_id, None);
+        let claim = json!({ "owner_id": SECOND_ADMIN });
+        assert_eq!(
+            patch_as(&client, Some(SECOND_ADMIN), claim).await.0,
+            Status::Forbidden
+        );
     }
 
     #[rocket::async_test]

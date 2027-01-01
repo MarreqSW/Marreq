@@ -1,6 +1,7 @@
 import DeleteProjectSection from '@/components/DeleteProjectSection';
 import ProjectGeneralSettings from '@/components/ProjectGeneralSettings';
 import { useDashboard } from '@/context/DashboardContext';
+import { parseUser } from '@/utils/parseUser';
 import { SettingsLoadState } from './ProjectSettingsLayout';
 import { useSettingsContext } from './settingsContext';
 
@@ -21,7 +22,7 @@ function PermPill({ label, on }: { label: string; on: boolean }) {
 /** Project settings › General: project properties, the viewer's own permissions and project deletion. */
 export default function GeneralSettingsPage() {
   const { projectId: pid, basePath, settings } = useSettingsContext();
-  const { csrfToken, refresh } = useDashboard();
+  const { dashboard, csrfToken, refresh } = useDashboard();
   const { perms, members, userLabel } = settings;
   if (settings.loading || settings.error) return <SettingsLoadState settings={settings} />;
 
@@ -33,6 +34,7 @@ export default function GeneralSettingsPage() {
           members={members}
           userLabel={userLabel}
           canEdit={Boolean(perms.manage_project_configuration) && (csrfToken ?? '').length > 0}
+          me={parseUser(dashboard?.user)}
           csrfToken={csrfToken ?? ''}
           onSaved={refresh}
         />

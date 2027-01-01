@@ -72,48 +72,30 @@ pub fn principal(user: McpPrincipalAuth) -> Json<McpPrincipalResponse> {
     })
 }
 
-const MCP_TOOL_NAMES: &[&str] = &[
-    "list_projects",
-    "get_requirement",
-    "list_requirements",
-    "get_versions",
-    "semantic_search_requirements",
-    "compare_versions",
-    "trace_up",
-    "trace_down",
-    "coverage_report",
-    "dependency_matrix",
-    "get_baseline",
-    "diff_baselines",
-    "list_verifications",
-    "get_verification",
-    "list_baselines",
-    "get_requirement_activity",
-    "get_verification_activity",
-    "list_requirement_comments",
-    "get_verification_matrix",
-    "list_project_catalog",
-    "create_category",
-    "update_category",
-    "create_applicability",
-    "update_applicability",
-    "diff_baseline_vs_current",
-    "create_requirement",
-    "patch_requirement",
-    "set_approval",
-    "create_baseline",
-    "create_requirement_comment",
-    "create_verification",
-    "update_verification",
-    "put_verification_matrix",
-    "clear_suspect",
-    "get_requirement_workflow",
-    "get_requirement_workflow_template",
-    "validate_requirement_workflow",
-    "list_requirement_transitions",
-    "update_requirement_workflow",
-    "transition_requirement",
-];
+/// Most bytes of a parameter or result summary kept in an audit entry.
+const MAX_SUMMARY_BYTES: usize = 2_000;
+const MAX_SESSION_ID_BYTES: usize = 200;
+
+/// The shape of a tool name, or `resource:<name>` for a resource. Names are not
+/// compared with a list: one that falls behind the MCP server loses entries.
+fn is_valid_tool_name(name: &str) -> bool {
+    (1..=100).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+}
+
+/// Shorten a long text instead of refusing it: the operation already happened,
+/// so the entry must be kept.
+fn truncated(text: Option<String>, max_bytes: usize) -> Option<String> {
+    text.map(|mut text| {
+        if text.len() > max_bytes {
+            text.truncate(text.floor_char_boundary(max_bytes));
+            text.push('…');
+        }
+        text
+    })
+}
 
 pub struct InternalMcpAudit;
 
@@ -175,18 +157,8 @@ fn record_audit(
     state: &State<AppState>,
     payload: McpAuditRequest,
 ) -> ApiResult<Json<McpAuditResponse>> {
-    if !MCP_TOOL_NAMES.contains(&payload.tool_name.as_str())
-        || payload.tool_name.len() > 100
-        || payload
-            .params_summary
-            .as_ref()
-            .is_some_and(|v| v.len() > 2_000)
-        || payload
-            .result_summary
-            .as_ref()
-            .is_some_and(|v| v.len() > 2_000)
-    {
-        return Err(ApiError::BadRequest("audit payload is too large".into()));
+    if !is_valid_tool_name(&payload.tool_name) {
+        return Err(ApiError::BadRequest("invalid tool name".into()));
     }
     if matches!(
         user.source(),
@@ -205,10 +177,10 @@ fn record_audit(
     let user_id = user.user().id;
     let description = serde_json::json!({
         "tool": payload.tool_name,
-        "params_summary": payload.params_summary,
-        "result_summary": payload.result_summary,
+        "params_summary": truncated(payload.params_summary, MAX_SUMMARY_BYTES),
+        "result_summary": truncated(payload.result_summary, MAX_SUMMARY_BYTES),
         "is_write": payload.is_write,
-        "session_id": payload.session_id,
+        "session_id": truncated(payload.session_id, MAX_SESSION_ID_BYTES),
     })
     .to_string();
 
@@ -445,6 +417,50 @@ mod tests {
             .dispatch()
             .await;
         assert_eq!(response.status(), Status::Forbidden);
+    }
+
+    #[rocket::async_test]
+    async fn any_tool_and_any_length_is_recorded() {
+        let client = client_with_repo(admin_with_token()).await;
+        let audit = async |body: serde_json::Value| {
+            client
+                .post("/api/mcp/audit")
+                .header(ContentType::JSON)
+                .header(Header::new("Authorization", format!("Bearer {API_TOKEN}")))
+                .body(body.to_string())
+                .dispatch()
+                .await
+                .status()
+        };
+        for name in [
+            "create_use_case",
+            "publish_use_case_draft",
+            "resource:project",
+        ] {
+            let body = serde_json::json!({"tool_name": name, "is_write": true});
+            assert_eq!(audit(body).await, Status::Ok, "{name}");
+        }
+        let long = "é".repeat(5_000);
+        let body = serde_json::json!({
+            "tool_name": "create_requirement", "is_write": true,
+            "params_summary": long, "result_summary": long, "session_id": long,
+        });
+        assert_eq!(audit(body).await, Status::Ok);
+        for name in ["", "two words", "line\nbreak", &"x".repeat(101)] {
+            let body = serde_json::json!({"tool_name": name, "is_write": true});
+            assert_eq!(audit(body).await, Status::BadRequest, "{name:?}");
+        }
+
+        let state = client.rocket().state::<TestState>().unwrap();
+        let logs = state.repo.read().unwrap().inner_repo().logs.clone();
+        assert_eq!(logs.len(), 4);
+        let entry: serde_json::Value =
+            serde_json::from_str(logs[3].description.as_deref().unwrap()).unwrap();
+        assert_eq!(entry["tool"], "create_requirement");
+        let kept = |key: &str| entry[key].as_str().unwrap().to_owned();
+        assert_eq!(kept("params_summary"), format!("{}…", "é".repeat(1_000)));
+        assert_eq!(kept("result_summary"), format!("{}…", "é".repeat(1_000)));
+        assert_eq!(kept("session_id"), format!("{}…", "é".repeat(100)));
     }
 
     #[test]

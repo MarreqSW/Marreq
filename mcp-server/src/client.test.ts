@@ -24,6 +24,20 @@ describe("MarreqClient", () => {
     vi.restoreAllMocks();
   });
 
+  it("shortens audit summaries to what the backend keeps, as valid text", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
+    const sent = async (params_summary: string, result_summary: string) => {
+      await makeClient().postAudit({ tool_name: "create_use_case", params_summary, result_summary, is_write: true });
+      return JSON.parse(String(fetchSpy.mock.lastCall![1]!.body));
+    };
+    expect(await sent('{"title":"é"}', "ok")).toMatchObject({ params_summary: '{"title":"é"}', result_summary: "ok" });
+    // The second one was already cut in the middle of an emoji.
+    const long = await sent("é".repeat(5_000), "🚀".repeat(10).slice(0, 19));
+    expect(long.params_summary).toBe(`${"é".repeat(998)}…`);
+    expect(Buffer.byteLength(long.params_summary)).toBeLessThanOrEqual(2_000);
+    expect(long.result_summary).toBe(`${"🚀".repeat(9)}\uFFFD`);
+  });
+
   describe("read-only methods", () => {
     it("getRequirement calls GET with project-scoped URL", async () => {
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(

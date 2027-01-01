@@ -97,6 +97,8 @@ The tool operation is authoritative. The separate audit write is best-effort:
 if audit persistence is unavailable, MCP logs a sanitized server-side error
 without credentials and returns the already-committed domain result. This
 avoids turning a successful mutation into an ambiguous failure and retry.
+Long parameters and results are shortened in the audit entry; they never stop it
+from being written.
 
 ### Hosted clients and ChatGPT
 

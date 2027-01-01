@@ -7,6 +7,7 @@
 - Add **About Marreq** (`/settings/about`) with the UI and API versions, commits and build dates, deployment type, support links and a copyable diagnostic summary (#461).
 
 ### Changed
+- Send a Content-Security-Policy, `Strict-Transport-Security` and `X-Content-Type-Options: nosniff` with the web UI. Scripts can only come from its own origin.
 - Use the official Marreq logo in the sidebar, start screen and Administration, and remove version numbers from the sidebar and Help (#461).
 - Mark formula-like cells as text in the verifications CSV export too.
 

@@ -6,6 +6,7 @@ Requires Docker Compose >= 2.35 (--no-env-resolution and !override),
 Python 3, and the built SPA image.
 """
 import argparse
+from html.parser import HTMLParser
 import json
 import os
 import shutil
@@ -120,6 +121,33 @@ def request(origin, path, method='GET', body=None, headers=None):
         return exc.code, exc.read()
 
 
+class ScriptSources(HTMLParser):
+    """The `src` of each script in a page; None for an inline one."""
+
+    def __init__(self):
+        super().__init__()
+        self.sources = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'script':
+            self.sources.append(dict(attrs).get('src'))
+
+
+def check_security_headers(origin):
+    """The SPA has one of each header, and nothing its own policy would block."""
+    for path in ('/', '/projects/fixture', '/theme-init.js'):
+        with HTTP.open(origin + path, timeout=3) as response:
+            headers, body = response.headers, response.read().decode()
+        for name in ('Content-Security-Policy', 'Strict-Transport-Security', 'X-Content-Type-Options'):
+            assert len(headers.get_all(name) or []) == 1, (path, name, headers.items())
+        policy = dict(d.split(' ', 1) for d in headers['Content-Security-Policy'].split('; '))
+        assert policy['script-src'] == "'self'" and policy['frame-ancestors'] == "'self'", policy
+    assert "marreq-theme-preference" in body, 'theme-init.js is not the script'
+    page = ScriptSources()
+    page.feed(request(origin, '/')[1].decode())
+    assert page.sources and all((src or '').startswith('/') for src in page.sources), page.sources
+
+
 def exercise(base, production, cloud, args, work):
     project = 'marreq-proxy-' + uuid.uuid4().hex[:12]
     frontend, backend, mcp, port = (
@@ -204,6 +232,7 @@ def exercise(base, production, cloud, args, work):
                 status, body = request(origin, path)
                 if status != 200 or b'<html' not in body.lower():
                     return False
+            check_security_headers(origin)
             for path in ('/api/auth/csrf?fixture=1', '/api/admin/backup',
                          '/oauth/authorize?fixture=1', '/.well-known/oauth-protected-resource/mcp'):
                 status, body = request(origin, path, headers={'X-Forwarded-Proto': 'https'})

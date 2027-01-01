@@ -61,6 +61,8 @@ With `enabled: false` (projects created before the workflow, until they adopt it
 - **Moves** follow `move` transitions. Moves marked `reviewers_only`, and moves or edit outcomes that raise approval, need a project reviewer (403); delegated tokens also need `requirements:approve`. A target with `requires_closed_out` needs a closed verification close-out. Reasons are recorded in the requirement's activity (`STATUS_CHANGE`).
 - **`PUT …/versions/{version_id}/approval`** becomes the one move from the current state into a state with that approval; 422 when there is none or several.
 
+`GET`/`PUT /api/projects/{project_id}/approval-policy` holds the project's approval rule, `{"author_cannot_approve": false}` by default. When it is on, approving a requirement or use case version answers 403 to its author and to whoever wrote it, on the approval routes, on workflow moves and on edits that land in an approved state.
+
 Imports (Excel, CSV, ReqIF, bundles) set statuses directly and bypass the workflow.
 
 ## Authentication (session JSON)

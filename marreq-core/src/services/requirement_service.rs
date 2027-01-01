@@ -571,6 +571,7 @@ impl<'a> RequirementService<'a> {
                 verification_method_ids,
                 custom_fields,
                 &parent_link_rows,
+                actor.id,
                 mcp_idempotency_identity,
             )?
         };
@@ -1104,6 +1105,7 @@ mod tests {
                 project_id: 7,
                 metadata: None,
             }],
+            1,
             None,
         );
 

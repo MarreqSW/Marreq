@@ -201,6 +201,24 @@ where
     }
 }
 
+/// Why someone may not approve a version that they wrote.
+pub const AUTHOR_CANNOT_APPROVE: &str =
+    "In this project, whoever wrote a version cannot approve it. Ask another reviewer.";
+
+/// Whether the project's approval rule stops `actor` from approving a version
+/// written by `authors`. It applies to everyone, administrators included.
+pub fn is_author_kept_from_approving<R>(
+    repo: &R,
+    actor: &User,
+    project_id: i32,
+    authors: &[i32],
+) -> Result<bool, crate::repository::errors::RepoError>
+where
+    R: crate::repository::ApprovalPolicyRepository,
+{
+    Ok(authors.contains(&actor.id) && repo.get_approval_policy(project_id)?.author_cannot_approve)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

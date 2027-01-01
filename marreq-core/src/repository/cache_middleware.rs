@@ -218,6 +218,7 @@ impl<R: Repository> RequirementsRepository for CacheRepository<R> {
         verification_method_ids: &[i32],
         custom_fields: Option<&[CustomFieldValueInput]>,
         parent_links: &[NewRequirementVersionLink],
+        actor_id: i32,
         mcp_idempotency_identity: Option<&str>,
     ) -> Result<i32, RepoError> {
         let id = self.inner.create_requirement_atomic(
@@ -225,6 +226,7 @@ impl<R: Repository> RequirementsRepository for CacheRepository<R> {
             verification_method_ids,
             custom_fields,
             parent_links,
+            actor_id,
             mcp_idempotency_identity,
         )?;
         self.cache.invalidate_requirement(id);
@@ -2095,6 +2097,26 @@ impl<R: super::NotificationRepository> super::NotificationRepository for CacheRe
     }
 }
 
+impl<R: Repository> super::ApprovalPolicyRepository for CacheRepository<R> {
+    fn get_approval_policy(&self, project_id: i32) -> Result<super::ApprovalPolicy, RepoError> {
+        self.inner.get_approval_policy(project_id)
+    }
+
+    fn save_approval_policy(
+        &mut self,
+        project_id: i32,
+        policy: super::ApprovalPolicy,
+        actor_id: i32,
+    ) -> Result<(), RepoError> {
+        self.inner
+            .save_approval_policy(project_id, policy, actor_id)
+    }
+
+    fn get_requirement_version_authors(&self, version_id: i32) -> Result<Vec<i32>, RepoError> {
+        self.inner.get_requirement_version_authors(version_id)
+    }
+}
+
 impl<R: Repository> super::RequirementWorkflowRepository for CacheRepository<R> {
     fn get_requirement_workflow(
         &self,
@@ -2335,6 +2357,8 @@ mod tests {
             idempotency: HashMap::new(),
             api_tokens: HashMap::new(),
             requirement_workflows: HashMap::new(),
+            approval_policies: HashMap::new(),
+            version_writers: HashMap::new(),
             next_workflow_transition_id: 1,
         }
     }

@@ -961,7 +961,7 @@ pub async fn set_version_approval(
     let version = service.get_version(&use_case, version_id).map_err(err)?;
     require_project_reviewer(state, user, project_id)?;
     let updated = service
-        .set_approval(user, &version, &body.state)
+        .set_approval(user, project_id, &version, &body.state)
         .map_err(err)?;
     if updated.approval_state != version.approval_state {
         audit(

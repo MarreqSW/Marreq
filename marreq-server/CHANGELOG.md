@@ -4,6 +4,7 @@
 
 ### Added
 - Report the optional UTC `build_date` in `GET /api/meta/build` (#461).
+- Add a project setting, off by default, that keeps authors from approving their own requirement and use case versions. Needs a database migration.
 
 ### Changed
 - Limit the contents of an imported spreadsheet (50,000 rows, 256 columns, 1,000,000 cells, 64 MiB decompressed), read at most two at a time, and stop accepting the old `.xls` format.

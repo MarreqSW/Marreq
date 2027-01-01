@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::app::{AppState, DieselCachedRepo};
+use crate::authorization::{AUTHOR_CANNOT_APPROVE, is_author_kept_from_approving};
 use crate::models::{
     NewUseCase, NewUseCaseComment, NewUseCaseLink, NewUseCaseVersion, UseCase, UseCaseComment,
     UseCaseDraft, UseCaseLink, UseCaseVersion, User,
@@ -559,6 +560,7 @@ impl<'a> UseCaseService<'a> {
     pub fn set_approval(
         &self,
         actor: &User,
+        project_id: i32,
         version: &UseCaseVersion,
         state: &str,
     ) -> UseCaseResult<UseCaseVersion> {
@@ -567,6 +569,16 @@ impl<'a> UseCaseService<'a> {
             return Err(UseCaseError::BadRequest(
                 "state must be 'reviewed' or 'approved'".into(),
             ));
+        }
+        if state == "approved"
+            && is_author_kept_from_approving(
+                &*self.state.repo_read(),
+                actor,
+                project_id,
+                version.created_by.as_slice(),
+            )?
+        {
+            return Err(UseCaseError::Forbidden(AUTHOR_CANNOT_APPROVE.into()));
         }
         Ok(self
             .state

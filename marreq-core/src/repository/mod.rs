@@ -349,6 +349,7 @@ pub trait RequirementsRepository {
         verification_method_ids: &[i32],
         custom_fields: Option<&[CustomFieldValueInput]>,
         parent_links: &[NewRequirementVersionLink],
+        actor_id: i32,
         mcp_idempotency_identity: Option<&str>,
     ) -> Result<i32, RepoError>;
     fn edit_requirement(&mut self, new: &NewRequirement) -> Result<bool, RepoError>;
@@ -1154,6 +1155,29 @@ pub trait RequirementWorkflowRepository {
     ) -> Result<std::collections::HashMap<i32, i64>, RepoError>;
 }
 
+/// Rules of a project about who may approve (`project_approval_policies`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalPolicy {
+    /// Whoever wrote a version of a requirement or use case cannot approve it.
+    pub author_cannot_approve: bool,
+}
+
+pub trait ApprovalPolicyRepository {
+    /// The project's rules; the default when none were saved.
+    fn get_approval_policy(&self, project_id: i32) -> Result<ApprovalPolicy, RepoError>;
+    fn save_approval_policy(
+        &mut self,
+        project_id: i32,
+        policy: ApprovalPolicy,
+        actor_id: i32,
+    ) -> Result<(), RepoError>;
+    /// Who counts as author of a requirement version: its `author_id` and the
+    /// user who saved it, since any editor can change the first. Older versions
+    /// and imported ones do not record the second.
+    fn get_requirement_version_authors(&self, version_id: i32) -> Result<Vec<i32>, RepoError>;
+}
+
 pub trait Repository:
     ApiTokensRepository
     + DelegatedOAuthRepository
@@ -1185,6 +1209,7 @@ pub trait Repository:
     + ReportTemplateRepository
     + UseCasesRepository
     + RequirementWorkflowRepository
+    + ApprovalPolicyRepository
 {
 }
 
@@ -1219,6 +1244,7 @@ impl<T> Repository for T where
         + ReportTemplateRepository
         + UseCasesRepository
         + RequirementWorkflowRepository
+        + ApprovalPolicyRepository
 {
 }
 

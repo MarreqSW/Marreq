@@ -269,6 +269,7 @@ impl DieselRepo {
     }
 }
 
+pub(crate) mod approval_policy;
 pub(crate) mod attachments;
 pub(crate) mod baselines;
 pub(crate) mod comments;

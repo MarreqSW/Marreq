@@ -141,6 +141,15 @@ MemberResponse:
     - username
     - name
   additionalProperties: true
+ApprovalPolicy:
+  type: object
+  properties:
+    author_cannot_approve:
+      type: boolean
+      description: Whoever wrote a version, or is named as its author, cannot approve it.
+  required:
+    - author_cannot_approve
+  additionalProperties: false
 ProjectReviewersResponse:
   type: object
   properties:

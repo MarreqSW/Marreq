@@ -427,6 +427,18 @@ diesel::table! {
     use diesel::sql_types::*;
     use pgvector::sql_types::*;
 
+    project_approval_policies (project_id) {
+        project_id -> Int4,
+        author_cannot_approve -> Bool,
+        updated_at -> Timestamp,
+        updated_by -> Nullable<Int4>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use pgvector::sql_types::*;
+
     project_reviewers (project_id, user_id) {
         project_id -> Int4,
         user_id -> Int4,
@@ -607,6 +619,7 @@ diesel::table! {
         approved_at -> Nullable<Timestamp>,
         reviewed_by -> Nullable<Int4>,
         reviewed_at -> Nullable<Timestamp>,
+        created_by -> Nullable<Int4>,
     }
 }
 
@@ -996,6 +1009,8 @@ diesel::joinable!(oauth_refresh_tokens -> oauth_clients (client_id));
 diesel::joinable!(oauth_refresh_tokens -> oauth_grants (grant_id));
 diesel::joinable!(project_members -> projects (project_id));
 diesel::joinable!(project_members -> users (user_id));
+diesel::joinable!(project_approval_policies -> projects (project_id));
+diesel::joinable!(project_approval_policies -> users (updated_by));
 diesel::joinable!(project_reviewers -> projects (project_id));
 diesel::joinable!(project_reviewers -> users (user_id));
 diesel::joinable!(project_storage_quotas -> projects (project_id));
@@ -1075,6 +1090,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     oauth_grants,
     oauth_refresh_tokens,
     project_members,
+    project_approval_policies,
     project_reviewers,
     project_storage_quotas,
     projects,

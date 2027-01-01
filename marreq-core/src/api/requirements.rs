@@ -10,11 +10,13 @@ use crate::auth::guards::{
     ProjectRequirementsAndVerificationsRead, ProjectRequirementsApprove, ProjectRequirementsRead,
     ProjectRequirementsWrite,
 };
+use crate::authorization::{AUTHOR_CANNOT_APPROVE, is_author_kept_from_approving};
 use crate::models::User;
 use crate::models::{
     CustomFieldValueDisplay, CustomFieldValueInput, NewRequirement, Requirement,
     RequirementVersion, RequirementVersionLink, Verification,
 };
+use crate::repository::ApprovalPolicyRepository;
 use crate::repository::{
     MatrixRepository, RequirementUpdateGuard, RequirementsRepository, SavedViewRepository,
     UserRepository, errors::RepoError,
@@ -239,6 +241,21 @@ fn require_create_status_allowed(
         require_project_reviewer_unless_requirement_create_status_is_draft_like(
             state, actor, project_id, status_id,
         )?;
+    }
+    Ok(())
+}
+
+/// The project may keep whoever wrote a version from approving it.
+fn require_other_approver(
+    state: &State<AppState>,
+    actor: &User,
+    project_id: i32,
+    version_id: i32,
+) -> ApiResult<()> {
+    let repo = state.repo_read();
+    let authors = repo.get_requirement_version_authors(version_id)?;
+    if is_author_kept_from_approving(&*repo, actor, project_id, &authors)? {
+        return Err(ApiError::Forbidden(AUTHOR_CANNOT_APPROVE.into()));
     }
     Ok(())
 }
@@ -975,6 +992,9 @@ pub async fn set_version_approval(
     {
         return Ok(Json(moved));
     }
+    if new_state == "approved" {
+        require_other_approver(state, u, requirement.project_id, version_id)?;
+    }
     let updated = state
         .repo_write()
         .set_requirement_version_approval(version_id, new_state, u.id)?;
@@ -1302,6 +1322,9 @@ pub async fn set_version_approval_by_project(
         approval_as_workflow_move(state, u, requirement.clone(), version_id, new_state)?
     {
         return Ok(Json(moved));
+    }
+    if new_state == "approved" {
+        require_other_approver(state, u, requirement.project_id, version_id)?;
     }
     let updated = state
         .repo_write()

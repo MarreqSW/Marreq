@@ -6,11 +6,13 @@ import {
   getCoverageReport,
   getMyPermissions,
   getProjectFromPath,
+  getApprovalPolicy,
   getProjectReviewers,
   listProjectMembers,
   listProjectsOptional,
   putProjectReviewers,
   removeProjectMember,
+  saveApprovalPolicy,
   setProjectMemberRole,
   updateProject,
 } from '../projects';
@@ -54,6 +56,19 @@ describe('projects API', () => {
       call: () => listProjectMembers(5),
       method: 'GET',
       url: '/api/projects/5/members',
+    },
+    {
+      name: 'getApprovalPolicy',
+      call: () => getApprovalPolicy(5),
+      method: 'GET',
+      url: '/api/projects/5/approval-policy',
+    },
+    {
+      name: 'saveApprovalPolicy',
+      call: () => saveApprovalPolicy(5, { author_cannot_approve: true }, CSRF),
+      method: 'PUT',
+      url: '/api/projects/5/approval-policy',
+      body: { author_cannot_approve: true },
     },
     {
       name: 'getProjectReviewers',

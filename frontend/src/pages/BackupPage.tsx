@@ -5,11 +5,12 @@ import {
   getBackupInfo,
   getCsrfToken,
   getDeploymentInfo,
-  listUsersOptional,
 } from '@/api/client';
 import type { DeploymentInfo } from '@/api/types';
+import AdminAccessPending from '@/components/AdminAccessPending';
 import StitchPageHeader from '@/components/StitchPageHeader';
 import { useDashboard } from '@/context/DashboardContext';
+import { useAdminAccess } from '@/hooks/useAdminAccess';
 import { btnPrimary } from '@/pages/catalog/catalogUi';
 import { parseUser } from '@/utils/parseUser';
 import { ADMIN_BREADCRUMB } from '@/pages/admin/adminArea';
@@ -20,7 +21,8 @@ export default function BackupPage() {
   const { dashboard, csrfToken } = useDashboard();
   const me = parseUser(dashboard?.user);
 
-  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const access = useAdminAccess();
+  const { allowed } = access;
   const [deployment, setDeployment] = useState<DeploymentInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,20 +31,22 @@ export default function BackupPage() {
   const [includeAttachments, setIncludeAttachments] = useState(true);
 
   useEffect(() => {
+    if (!allowed) return;
     let alive = true;
-    // `/api/users` is admin-only, so it doubles as the access check (same as System logs).
-    listUsersOptional().then((users) => {
-      if (!alive) return;
-      setAllowed(users !== null);
-      if (users === null) return;
-      getBackupInfo()
-        .then((i) => {
-          if (alive) setInfo(i);
-        })
-        .catch(() => {
-          if (alive) setInfo(null);
-        });
-    });
+    getBackupInfo()
+      .then((i) => {
+        if (alive) setInfo(i);
+      })
+      .catch(() => {
+        if (alive) setInfo(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [allowed]);
+
+  useEffect(() => {
+    let alive = true;
     getDeploymentInfo()
       .then((info) => {
         if (alive) setDeployment(info);
@@ -76,11 +80,7 @@ export default function BackupPage() {
   }
 
   if (allowed === null) {
-    return (
-      <div className="p-8 text-center text-stitch-muted text-sm border border-stitch-border rounded-xl bg-stitch-surface">
-        Loading…
-      </div>
-    );
+    return <AdminAccessPending error={access.error} onRetry={access.retry} />;
   }
 
   if (!allowed) {

@@ -127,6 +127,7 @@ describe('ImportPage', () => {
       message: 'Successfully imported 1 records',
       imported_count: 1,
       errors: [],
+      warnings: ["author: unknown user 'Zoe'; you were used instead (row 2)"],
       imported_requirement_ids: [1],
     });
 
@@ -171,6 +172,7 @@ describe('ImportPage', () => {
       ],
       'csrf-test',
     );
+    expect(screen.getByTestId('import-warnings')).toHaveTextContent("unknown user 'Zoe'");
   });
 
   it('shows a progress indicator while import is running', async () => {

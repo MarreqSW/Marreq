@@ -83,6 +83,20 @@ function errorBody(e: unknown): Record<string, unknown> | null {
   return body && typeof body === 'object' ? (body as Record<string, unknown>) : null;
 }
 
+/** Whether `ops` edits again everything that the change `old` edited. */
+function replacesChange(ops: UseCaseOperation[], old: UseCaseOperation[]): boolean {
+  return old.every(
+    (o) =>
+      (o.op === 'update_text' || o.op === 'set_header' || o.op === 'update_branch') &&
+      ops.some(
+        (n) =>
+          n.op === o.op &&
+          ('id' in n ? n.id : null) === ('id' in o ? o.id : null) &&
+          Object.keys(o).every((field) => field in n),
+      ),
+  );
+}
+
 function describeEffects(effects: UseCaseEffect[], doc: UseCaseDocument): string | null {
   const parts: string[] = [];
   for (const e of effects) {
@@ -121,6 +135,10 @@ export default function ViewUseCasePage() {
   const [redo, setRedo] = useState<Entry[]>([]);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  /** Changes the server did not take, oldest first. They stay until they are saved or dropped. */
+  const [unsaved, setUnsaved] = useState<UseCaseOperation[][]>([]);
+  /** Changes when the draft is loaded again, so that the fields drop what was typed in them. */
+  const [editorKey, setEditorKey] = useState(0);
   const [conflict, setConflict] = useState<UseCaseDraftSummary | null | undefined>(undefined);
   const [toast, setToast] = useState<Toast | null>(null);
   const [dependents, setDependents] = useState<DependentsPrompt | null>(null);
@@ -140,6 +158,8 @@ export default function ViewUseCasePage() {
 
   const editorRef = useRef<Editor | null>(null);
   editorRef.current = editor;
+  const unsavedRef = useRef(0);
+  unsavedRef.current = unsaved.length;
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const editing = editor != null;
@@ -206,6 +226,8 @@ export default function ViewUseCasePage() {
   const openEditor = useCallback(async () => {
     setEditError(null);
     setConflict(undefined);
+    setUnsaved([]);
+    setEditorKey((k) => k + 1);
     setUndo([]);
     setRedo([]);
     try {
@@ -248,16 +270,17 @@ export default function ViewUseCasePage() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  /** Send operations; `record` adds them to the undo history. */
+  /** Send operations; `record` adds them to the undo history. Resolves to whether they were saved. */
   const send = useCallback(
-    (ops: UseCaseOperation[], record: 'new' | 'undo' | 'redo' = 'new'): Promise<void> => {
-      const run = async () => {
+    (ops: UseCaseOperation[], record: 'new' | 'undo' | 'redo' = 'new'): Promise<boolean> => {
+      const run = async (): Promise<boolean> => {
         const current = editorRef.current;
-        if (!current || !csrfToken) return;
+        if (!current) return false;
         const inverse = inverseOperations(current.doc, ops);
         setSaving(true);
         setEditError(null);
         try {
+          if (!csrfToken) throw new Error('The session is not ready.');
           const r = await applyUseCaseOperations(pid, id, current.revision, ops, csrfToken);
           const next: Editor = {
             doc: r.document,
@@ -271,6 +294,7 @@ export default function ViewUseCasePage() {
           if (record === 'new') {
             setUndo((u) => (entry ? [...u, entry] : []));
             setRedo([]);
+            setUnsaved((list) => list.filter((old) => !replacesChange(ops, old)));
           } else if (record === 'undo') {
             setRedo((r2) => (entry ? [...r2, { forward: entry.inverse, inverse: entry.forward }] : []));
           } else {
@@ -278,10 +302,12 @@ export default function ViewUseCasePage() {
           }
           const message = describeEffects(r.effects, r.document);
           if (message) setToast({ message, undo: record === 'new' && entry != null });
+          return true;
         } catch (e) {
           const body = errorBody(e);
           if (body?.code === 'stale_revision') {
             setConflict((body.current as UseCaseDraftSummary | null) ?? null);
+            if (record === 'new') setUnsaved((list) => [...list, ops]);
           } else if (body?.code === 'element_has_dependents' && ops.length === 1 && ops[0]!.op === 'remove_element') {
             const op = ops[0] as DependentsPrompt['op'];
             setDependents({
@@ -291,18 +317,48 @@ export default function ViewUseCasePage() {
               branches: (body.branches as DependentBranch[]) ?? [],
             });
           } else {
-            setEditError(e instanceof Error ? e.message : 'The change was not saved');
+            setEditError(e instanceof Error ? e.message : 'The server did not answer');
+            if (record === 'new') {
+              setUnsaved((list) => [...list.filter((old) => !replacesChange(ops, old)), ops]);
+            }
           }
+          return false;
         } finally {
           setSaving(false);
         }
       };
       const next = queue.current.then(run, run);
-      queue.current = next;
+      queue.current = next.then(() => undefined);
       return next;
     },
     [pid, id, csrfToken],
   );
+
+  // The entry goes back to its list if the server did not take the change.
+  const undoEntry = useCallback(
+    (entry: Entry) => {
+      setUndo((u) => u.slice(0, -1));
+      void send(entry.inverse, 'undo').then((saved) => {
+        if (!saved) setUndo((u) => [...u, entry]);
+      });
+    },
+    [send],
+  );
+  const redoEntry = useCallback(
+    (entry: Entry) => {
+      setRedo((r) => r.slice(0, -1));
+      void send(entry.forward, 'redo').then((saved) => {
+        if (!saved) setRedo((r) => [...r, entry]);
+      });
+    },
+    [send],
+  );
+
+  async function retryUnsaved() {
+    const pending = unsaved;
+    setUnsaved([]);
+    for (const ops of pending) await send(ops);
+  }
 
   // Undo / redo with the keyboard when the focus is not in a text field.
   useEffect(() => {
@@ -314,40 +370,40 @@ export default function ViewUseCasePage() {
       e.preventDefault();
       if (e.shiftKey) {
         const last = redo.at(-1);
-        if (last) {
-          setRedo(redo.slice(0, -1));
-          void send(last.forward, 'redo');
-        }
+        if (last) redoEntry(last);
       } else {
         const last = undo.at(-1);
-        if (last) {
-          setUndo(undo.slice(0, -1));
-          void send(last.inverse, 'undo');
-        }
+        if (last) undoEntry(last);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editing, undo, redo, send]);
+  }, [editing, undo, redo, undoEntry, redoEntry]);
 
   function doUndo() {
     const last = undo.at(-1);
     if (!last) return;
-    setUndo(undo.slice(0, -1));
     setToast(null);
-    void send(last.inverse, 'undo');
+    undoEntry(last);
   }
 
   function doRedo() {
     const last = redo.at(-1);
-    if (!last) return;
-    setRedo(redo.slice(0, -1));
-    void send(last.forward, 'redo');
+    if (last) redoEntry(last);
   }
 
   async function closeEditor() {
     await queue.current;
+    if (
+      unsavedRef.current > 0 &&
+      !window.confirm('Some changes were not saved. Leave the editor and lose them?')
+    ) {
+      return;
+    }
     setToast(null);
+    setEditError(null);
+    setConflict(undefined);
+    setUnsaved([]);
     setEditor(null);
     setSelectedBranch(null);
     await load();
@@ -692,7 +748,13 @@ export default function ViewUseCasePage() {
             <strong>Draft</strong>
             {editor.baseVersionId != null && version ? ` · based on v${version.version_number}` : ''}
             {' · '}
-            {saving ? 'Saving…' : editor.revision == null ? 'no changes yet' : 'all changes saved'}
+            {saving
+              ? 'Saving…'
+              : unsaved.length > 0
+                ? 'some changes are not saved'
+                : editor.revision == null
+                  ? 'no changes yet'
+                  : 'all changes saved'}
           </span>
           <span className="ml-auto flex flex-wrap items-center gap-2">
             <button type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={undo.length === 0 || saving} onClick={doUndo} className="rounded-md border border-stitch-border bg-stitch-surface px-2 py-1 text-stitch-fg disabled:opacity-40">
@@ -708,7 +770,7 @@ export default function ViewUseCasePage() {
             ) : null}
             <button
               type="button"
-              disabled={busy || saving || editor.revision == null}
+              disabled={busy || saving || unsaved.length > 0 || editor.revision == null}
               onClick={() => {
                 setActionError(null);
                 setPublishOpen(true);
@@ -734,7 +796,22 @@ export default function ViewUseCasePage() {
           </button>
         </div>
       ) : null}
-      {editError ? (
+      {editing && conflict === undefined && unsaved.length > 0 ? (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2 text-sm text-red-800 dark:text-red-200">
+          <span>
+            {unsaved.length === 1 ? 'A change was not saved' : `${unsaved.length} changes were not saved`}
+            {editError ? `: ${editError}` : '.'}
+          </span>
+          <span className="ml-auto flex gap-4">
+            <button type="button" disabled={saving} onClick={() => void retryUnsaved()} className="text-xs font-bold uppercase tracking-wider text-stitch-accent hover:underline disabled:opacity-50">
+              Try again
+            </button>
+            <button type="button" disabled={saving} onClick={() => void openEditor()} className="text-xs font-bold uppercase tracking-wider text-stitch-accent hover:underline disabled:opacity-50">
+              Discard and reload
+            </button>
+          </span>
+        </div>
+      ) : editError ? (
         <div role="alert" className="mb-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2 text-sm text-red-800 dark:text-red-200">
           {editError}
         </div>
@@ -797,10 +874,13 @@ export default function ViewUseCasePage() {
           />
         ) : doc && shown ? (
           <UseCaseDocumentView
+            key={editorKey}
             doc={doc}
             labels={shown.labels}
             editing={editing}
-            apply={(ops) => send(ops)}
+            apply={async (ops) => {
+              await send(ops);
+            }}
             selectedBranch={selectedBranch}
             onSelectBranch={setSelectedBranch}
             linksByElement={linksByElement}

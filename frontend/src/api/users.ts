@@ -1,7 +1,20 @@
 import type { User, UserCreateRequest, UserUpdateRequest } from './types';
-import { fetchJson, JSON_HEADERS } from './transport';
+import { ApiError, fetchJson, JSON_HEADERS } from './transport';
 
-/** Admin-only; returns null if forbidden. */
+/**
+ * Admin-only, so it doubles as the access check of the administrator pages:
+ * null when the server refuses. Any other failure rejects.
+ */
+export async function listUsersIfAdmin(): Promise<User[] | null> {
+  try {
+    return await fetchJson<User[]>('/api/users');
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return null;
+    throw e;
+  }
+}
+
+/** Admin-only; null if forbidden or on any failure, for pages that work without the list. */
 export async function listUsersOptional(): Promise<User[] | null> {
   try {
     return await fetchJson<User[]>('/api/users');

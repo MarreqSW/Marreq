@@ -91,6 +91,19 @@ fn searches_finish_while_others_write() {
                 assert_eq!(found.len(), 1, "{query}");
             }
         }
+        // Any text is a valid search: signs of the query language are only text.
+        for (query, expected) in [
+            ("battery pump(valve", 1),
+            ("battery & | ! <-> :*", 1),
+            ("batt'ery don't back\\slash a\\'b", 0),
+            ("x:*|y ((( '''' valve&!pump", 0),
+            ("REQ-1\0", 1),
+        ] {
+            let found = runtime
+                .block_on(service.search(1, query, &filters, 5))
+                .unwrap_or_else(|e| panic!("{query:?}: {e:?}"));
+            assert!(found.len() >= expected, "{query:?}");
+        }
         done.send(()).expect("report");
     });
 

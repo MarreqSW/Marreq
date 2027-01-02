@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import BrandLogo from '@/components/BrandLogo';
 import NotificationPanel from '@/components/NotificationPanel';
 import { useDashboard } from '@/context/DashboardContext';
+import { useSignOut } from '@/hooks/useSignOut';
 import { useTheme, type ThemePreference } from '@/context/ThemeContext';
 import { parseUser } from '@/utils/parseUser';
 
@@ -14,9 +15,9 @@ const THEMES = [
 
 /** Top bar for pages outside a project, such as the start screen (issue #387). */
 export default function AppTopBar() {
-  const { dashboard, logout } = useDashboard();
+  const { dashboard } = useDashboard();
+  const signOut = useSignOut();
   const { preference, setPreference } = useTheme();
-  const navigate = useNavigate();
   const user = useMemo(() => parseUser(dashboard?.user), [dashboard?.user]);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -114,7 +115,7 @@ export default function AppTopBar() {
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
-                  void logout().then(() => navigate('/login', { replace: true }));
+                  void signOut();
                 }}
                 className={`${itemClass} text-stitch-muted text-left`}
               >

@@ -88,17 +88,7 @@ pub async fn semantic_search(
     let results = service
         .search(project_id, &query.q, &filters, k)
         .await
-        .map_err(|e| {
-            eprintln!("❌ Semantic search error: {:?}", e);
-            match e {
-                SearchError::Repo(repo_err) => ApiError::from(repo_err),
-                SearchError::Embedding(emb_err) => {
-                    ApiError::Internal(format!("Embedding error: {}", emb_err))
-                }
-                SearchError::Llm(llm_err) => ApiError::Internal(format!("LLM error: {}", llm_err)),
-                SearchError::NotConfigured(msg) => ApiError::BadRequest(msg),
-            }
-        })?;
+        .map_err(search_failed)?;
 
     let total = results.len();
 
@@ -114,6 +104,21 @@ pub async fn semantic_search(
     }
 
     Ok(response)
+}
+
+/// The provider's own message can name keys, models and addresses: it goes to
+/// the log only.
+fn search_failed(error: SearchError) -> ApiError {
+    match error {
+        SearchError::Repo(error) => error.into(),
+        SearchError::NotConfigured(message) => ApiError::BadRequest(message),
+        SearchError::Embedding(_) | SearchError::Llm(_) => {
+            eprintln!("[marreq] semantic search provider: {:?}", error.to_string());
+            ApiError::InternalShown(
+                "The AI provider of the search did not answer correctly. Try again later.".into(),
+            )
+        }
+    }
 }
 
 /// RAG answer generation endpoint.
@@ -148,14 +153,7 @@ pub async fn ask(
     let response = service
         .ask(project_id, &request.query, &filters, k)
         .await
-        .map_err(|e| match e {
-            SearchError::Repo(repo_err) => ApiError::from(repo_err),
-            SearchError::Embedding(emb_err) => {
-                ApiError::Internal(format!("Embedding error: {}", emb_err))
-            }
-            SearchError::Llm(llm_err) => ApiError::Internal(format!("LLM error: {}", llm_err)),
-            SearchError::NotConfigured(msg) => ApiError::BadRequest(msg),
-        })?;
+        .map_err(search_failed)?;
 
     Ok(json!(response))
 }

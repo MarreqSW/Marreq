@@ -272,7 +272,7 @@ fn require_storage(
     storage: Option<crate::api::attachments::Storage>,
 ) -> ApiResult<std::sync::Arc<crate::storage::AttachmentStorage>> {
     storage.map(|s| s.0).ok_or_else(|| {
-        ApiError::Internal(
+        ApiError::InternalShown(
             "attachment storage is not configured; exports with files are unavailable".into(),
         )
     })

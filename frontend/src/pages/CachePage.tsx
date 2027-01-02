@@ -9,11 +9,12 @@ import {
   getCacheRecommendations,
   getCacheStats,
   getCsrfToken,
-  listUsersOptional,
   resetCacheCounters,
 } from '@/api/client';
+import AdminAccessPending from '@/components/AdminAccessPending';
 import StitchPageHeader from '@/components/StitchPageHeader';
 import { useDashboard } from '@/context/DashboardContext';
+import { useAdminAccess } from '@/hooks/useAdminAccess';
 import { btnDanger, btnPrimary } from '@/pages/catalog/catalogUi';
 import { ADMIN_BREADCRUMB } from '@/pages/admin/adminArea';
 import { formatBytes } from '@/utils/formatBytes';
@@ -65,7 +66,8 @@ export default function CachePage() {
   const { dashboard, csrfToken } = useDashboard();
   const me = parseUser(dashboard?.user);
 
-  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const access = useAdminAccess();
+  const { allowed } = access;
   const [stats, setStats] = useState<CacheStats | null>(null);
   const [advice, setAdvice] = useState<CacheRecommendations | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,20 +85,15 @@ export default function CachePage() {
   }, []);
 
   useEffect(() => {
+    if (!allowed) return;
     let alive = true;
-    // `/api/users` is admin-only, so it doubles as the access check (same as Backup).
-    listUsersOptional().then((users) => {
-      if (!alive) return;
-      setAllowed(users !== null);
-      if (users === null) return;
-      load().catch((e) => {
-        if (alive) setError(e instanceof Error ? e.message : 'Could not load the cache statistics');
-      });
+    load().catch((e) => {
+      if (alive) setError(e instanceof Error ? e.message : 'Could not load the cache statistics');
     });
     return () => {
       alive = false;
     };
-  }, [load]);
+  }, [allowed, load]);
 
   async function run(
     action: (csrf: string) => Promise<CacheActionResult>,
@@ -143,11 +140,7 @@ export default function CachePage() {
   }
 
   if (allowed === null) {
-    return (
-      <div className="p-8 text-center text-stitch-muted text-sm border border-stitch-border rounded-xl bg-stitch-surface">
-        Loading…
-      </div>
-    );
+    return <AdminAccessPending error={access.error} onRetry={access.retry} />;
   }
 
   if (!allowed) {

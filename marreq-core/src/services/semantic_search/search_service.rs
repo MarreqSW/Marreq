@@ -77,6 +77,8 @@ impl<'a> SemanticSearchService<'a> {
         filters: &SearchFilters,
         k: usize,
     ) -> Result<Vec<SemanticSearchResult>, SearchError> {
+        // PostgreSQL text cannot hold a NUL character.
+        let query = query.replace('\0', " ");
         let query = query.trim();
         if query.is_empty() {
             return Ok(vec![]);
@@ -216,30 +218,7 @@ impl<'a> SemanticSearchService<'a> {
             return Ok(vec![]);
         }
 
-        // Build OR-based tsquery for better recall with natural language questions
-        // Extract meaningful words (skip common stop words and short terms)
-        let stop_words = [
-            "does", "is", "are", "the", "a", "an", "and", "or", "but", "in", "on", "at", "to",
-            "for",
-        ];
-        let ts_query: String = query
-            .split_whitespace()
-            .filter(|w| w.len() > 2) // Skip very short words
-            .filter(|w| !stop_words.contains(&w.to_lowercase().as_str()))
-            .map(|w| {
-                // Remove all non-alphanumeric characters from both ends
-                let cleaned = w.trim_matches(|c: char| !c.is_alphanumeric());
-                if cleaned.is_empty() {
-                    String::new()
-                } else {
-                    // Escape single quotes and add prefix matching
-                    format!("{}:*", cleaned.replace("'", "''").to_lowercase())
-                }
-            })
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" | "); // Use OR (|) instead of AND (&) for better recall
-
+        let ts_query = lexical_query(query);
         if ts_query.is_empty() {
             return Ok(vec![]);
         }
@@ -633,8 +612,42 @@ pub fn build_tsquery(query: &str) -> String {
         .join(" | ")
 }
 
+/// The words of a search as an argument of `to_tsquery`: any of them (`|`, for
+/// better recall with questions), each also as a prefix. Common and very short
+/// words are left out.
+fn lexical_query(query: &str) -> String {
+    const STOP_WORDS: [&str; 14] = [
+        "does", "is", "are", "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for",
+    ];
+    query
+        .split_whitespace()
+        .filter(|w| w.len() > 2)
+        .filter(|w| !STOP_WORDS.contains(&w.to_lowercase().as_str()))
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        // Quoted, so that `a(b` or `a&b` is text and not a broken expression.
+        .map(|w| {
+            let quoted = w.to_lowercase().replace('\\', "\\\\").replace('\'', "''");
+            format!("'{quoted}':*")
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lexical_query_quotes_every_word() {
+        for (query, expected) in [
+            ("The battery, and POWER?", "'battery':* | 'power':*"),
+            ("pump(valve", "'pump(valve':*"),
+            ("don't back\\slash", "'don''t':* | 'back\\\\slash':*"),
+            ("a is &&& (((", ""),
+        ] {
+            assert_eq!(super::lexical_query(query), expected);
+        }
+    }
+
     use super::*;
 
     #[test]

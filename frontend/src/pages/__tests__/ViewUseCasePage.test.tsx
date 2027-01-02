@@ -450,6 +450,40 @@ describe('ViewUseCasePage', () => {
     );
   });
 
+  it('does not say that all is saved after a failed change, even if the next one is saved', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /^(edit )?Edit$/ }));
+    await screen.findByText(/based on v1/);
+    const typeIn = async (label: string, text: string) => {
+      await user.clear(screen.getByLabelText(label));
+      await user.type(screen.getByLabelText(label), text);
+      await user.tab();
+    };
+    const [first, second] = [doc.main[0]!, doc.main[1]!];
+
+    mocks.applyUseCaseOperations.mockRejectedValueOnce(new ApiError(502, 'Bad gateway'));
+    await typeIn('Step 1', 'Lost text.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('A change was not saved: Bad gateway');
+
+    const saved = { ...doc, main: [first, { ...second, text: 'Saved text.' }, ...doc.main.slice(2)] };
+    mocks.applyUseCaseOperations.mockResolvedValueOnce(changed(saved, 1));
+    await typeIn('Step 2', 'Saved text.');
+    await waitFor(() => expect(mocks.applyUseCaseOperations).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(/some changes are not saved/)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('A change was not saved');
+    expect(screen.getByRole('button', { name: /publish version/i })).toBeDisabled();
+
+    const both = { ...saved, main: [{ ...first, text: 'Lost text.' }, ...saved.main.slice(1)] };
+    mocks.applyUseCaseOperations.mockResolvedValueOnce(changed(both, 2));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/all changes saved/)).toBeInTheDocument();
+    expect(mocks.applyUseCaseOperations).toHaveBeenLastCalledWith(
+      5, 7, 1, [{ op: 'update_text', id: first.id, text: 'Lost text.' }], 'csrf',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('asks what to do with dependent branches before deleting a step', async () => {
     const user = userEvent.setup();
     renderPage();
@@ -503,6 +537,14 @@ describe('ViewUseCasePage', () => {
     await user.type(screen.getByLabelText('Step 1'), '!');
     await user.tab();
     expect(await screen.findByText(/Someone else changed this draft \(Dr. Smith/)).toBeInTheDocument();
+    expect(screen.queryByText(/all changes saved/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /publish version/i })).toBeDisabled();
+
+    mocks.getUseCaseDraft.mockResolvedValue(changed(doc, 5));
+    await user.click(screen.getByRole('button', { name: 'Reload the draft' }));
+    expect(await screen.findByText(/all changes saved/)).toBeInTheDocument();
+    // The text that was not saved is gone from the field too.
+    expect(screen.getByLabelText('Step 1')).toHaveValue(doc.main[0]!.text);
 
     mocks.publishUseCaseDraft.mockResolvedValue({ version: { ...version, version_number: 2 } });
     await user.click(screen.getByRole('button', { name: /publish version/i }));
@@ -510,7 +552,7 @@ describe('ViewUseCasePage', () => {
     await user.type(within(dialog).getByRole('textbox'), 'Tightened step 1');
     await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
     await waitFor(() =>
-      expect(mocks.publishUseCaseDraft).toHaveBeenCalledWith(5, 7, 4, 'Tightened step 1', 'csrf'),
+      expect(mocks.publishUseCaseDraft).toHaveBeenCalledWith(5, 7, 5, 'Tightened step 1', 'csrf'),
     );
   });
 

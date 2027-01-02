@@ -1,5 +1,5 @@
-import { Link, useNavigate } from 'react-router-dom';
-import { useDashboard } from '@/context/DashboardContext';
+import { Link } from 'react-router-dom';
+import { useSignOut } from '@/hooks/useSignOut';
 
 type NoProjectsHomeProps = {
   /** Shown in the greeting line when present. */
@@ -10,13 +10,7 @@ type NoProjectsHomeProps = {
  * Shown on `/` when the session has no accessible projects (empty membership list for non-admins, or no projects in the instance for admins).
  */
 export default function NoProjectsHome({ displayName }: NoProjectsHomeProps) {
-  const { logout } = useDashboard();
-  const navigate = useNavigate();
-
-  async function handleSignOut() {
-    await logout();
-    navigate('/login', { replace: true });
-  }
+  const signOut = useSignOut();
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-stitch-canvas">
@@ -58,7 +52,7 @@ export default function NoProjectsHome({ displayName }: NoProjectsHomeProps) {
           <button
             type="button"
             onClick={() => {
-              void handleSignOut();
+              void signOut();
             }}
             className="w-full text-center rounded-lg border border-transparent text-stitch-muted text-sm py-2 hover:text-stitch-fg"
           >

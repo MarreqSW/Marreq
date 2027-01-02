@@ -337,7 +337,7 @@ impl<'a> UserService<'a> {
     fn audit_password_set(&self, actor: &User, target: &User) {
         if let Ok(mut conn) = self.audit_conn() {
             let ctx = LogCtx::new(actor.id);
-            if let Err(_err) = Logger::log_custom(
+            if let Err(err) = Logger::log_custom(
                 conn.as_mut(),
                 &ctx,
                 ActionType::Update,
@@ -351,9 +351,8 @@ impl<'a> UserService<'a> {
                     target.username
                 )),
             ) {
-                #[cfg(debug_assertions)]
                 eprintln!(
-                    "audit: failed to log password set for user {}: {_err}",
+                    "audit: failed to log password set for user {}: {err:?}",
                     target.id
                 );
             }

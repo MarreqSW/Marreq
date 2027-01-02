@@ -12,9 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changing the password or the email address counts wrong current passwords as failed logins, with the same limits.
 - Through the API, project managers and group owners can add only people who already share a project with them; instance administrators can add anyone. Only instance administrators can create a group for somebody else.
 - The author and the reviewer of a requirement or verification must be members of the project, or the person who saves it. People who left the project stay on what they wrote.
+- When the server fails, the API answers with a general message. The details of the database or the AI provider are only in the server log.
 - Changes of project and group members, roles, reviewers and requirement links are recorded in the audit log.
 
 ### Fixed
+- An Excel or CSV import lists the values that it replaced because they do not exist in the project, with their rows.
+- Signs such as `(`, `&` or `:` in a semantic search no longer make it fail.
+- ReqIF exports leave out control characters, which made the file impossible to open.
+- Failures to send e-mail, and to write to the audit log, appear in the server log.
+- The use case editor says which changes were not saved, and can send them again. It no longer says "all changes saved" after a failed change, and a draft cannot be published meanwhile.
+- Marreq says so when signing out fails, instead of doing nothing.
+- The administration pages no longer show "Access denied" when the server fails.
+- The **Recent** list of the start screen is cleared when you sign out or when another person signs in with the same browser.
 - The last Admin of a project can no longer be demoted.
 - With several server instances, removing a member or an administrator takes effect on all of them at once instead of after up to five minutes.
 - Cleaning up the logs with a huge number of days is refused; it could make the server stop answering.

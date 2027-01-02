@@ -53,6 +53,9 @@ pub struct ImportResult {
     pub message: String,
     pub imported_count: usize,
     pub errors: Vec<String>,
+    /// Values that do not exist in the project and were replaced, with their rows.
+    #[serde(default)]
+    pub warnings: Vec<String>,
     /// IDs of imported requirements (for semantic search indexing)
     #[serde(default)]
     pub imported_requirement_ids: Vec<i32>,
@@ -223,6 +226,8 @@ impl ExcelImporter {
 
         let mut imported_count = 0;
         let mut errors = Vec::new();
+        // Each replaced value once, with the rows that had it.
+        let mut replaced: Vec<(String, Vec<usize>)> = Vec::new();
         let mut imported_requirement_ids = Vec::new();
         let context = RowImportContext {
             state,
@@ -233,12 +238,21 @@ impl ExcelImporter {
         };
 
         for (row_index, row_data) in self.data.iter().enumerate() {
+            let mut row_warnings = Vec::new();
             let result = match config.import_type.as_str() {
-                "requirements" => {
-                    self.import_requirement_row(row_data, &config.column_mappings, &context)
-                }
+                "requirements" => self.import_requirement_row(
+                    row_data,
+                    &config.column_mappings,
+                    &context,
+                    &mut row_warnings,
+                ),
                 "tests" => self
-                    .import_test_row(row_data, &config.column_mappings, &context)
+                    .import_test_row(
+                        row_data,
+                        &config.column_mappings,
+                        &context,
+                        &mut row_warnings,
+                    )
                     .map(|_| None),
                 _ => Err(anyhow!("Unknown import type: {}", config.import_type)),
             };
@@ -246,6 +260,12 @@ impl ExcelImporter {
             match result {
                 Ok(opt_id) => {
                     imported_count += 1;
+                    for warning in row_warnings {
+                        match replaced.iter_mut().find(|(text, _)| *text == warning) {
+                            Some((_, rows)) => rows.push(row_index + 2),
+                            None => replaced.push((warning, vec![row_index + 2])),
+                        }
+                    }
                     if let Some(id) = opt_id {
                         imported_requirement_ids.push(id);
                     }
@@ -269,6 +289,10 @@ impl ExcelImporter {
             },
             imported_count,
             errors,
+            warnings: replaced
+                .into_iter()
+                .map(|(text, rows)| format!("{text} ({})", describe_rows(&rows)))
+                .collect(),
             imported_requirement_ids,
         })
     }
@@ -366,6 +390,7 @@ impl ExcelImporter {
             },
             imported_count,
             errors,
+            warnings: Vec::new(),
             imported_requirement_ids: Vec::new(),
         })
     }
@@ -397,6 +422,7 @@ impl ExcelImporter {
         row_data: &[String],
         mappings: &[ColumnMapping],
         context: &RowImportContext<'_>,
+        warnings: &mut Vec<String>,
     ) -> Result<Option<i32>> {
         let req_data = self.mapped_values(row_data, mappings);
         let title = req_data
@@ -416,6 +442,7 @@ impl ExcelImporter {
             context.defaults.category_id,
             "category_id",
             context.value_mappings,
+            warnings,
             |name| self.resolve_category_id(context.state, name, context.project_id),
         );
         let applicability_id = self.resolve_optional_named(
@@ -423,6 +450,7 @@ impl ExcelImporter {
             context.defaults.applicability_id,
             "applicability_id",
             context.value_mappings,
+            warnings,
             |name| self.resolve_applicability_id(context.state, name, context.project_id),
         );
         let status_id = self.resolve_optional_named(
@@ -430,6 +458,7 @@ impl ExcelImporter {
             context.defaults.req_status_id,
             "status_id",
             context.value_mappings,
+            warnings,
             |name| self.resolve_requirement_status_id(context.state, name, context.project_id),
         );
         let verification_method_id = match req_data.get("verification_method_id") {
@@ -439,6 +468,7 @@ impl ExcelImporter {
                     context.defaults.verification_method_id.unwrap_or(0),
                     "verification_method_id",
                     context.value_mappings,
+                    warnings,
                     |value| {
                         self.resolve_verification_method_id(
                             context.state,
@@ -456,6 +486,7 @@ impl ExcelImporter {
             context.actor.id,
             "author_id",
             context.value_mappings,
+            warnings,
             |name| self.resolve_user_id(context.state, name, context.project_id),
         );
         let reviewer_id = self.resolve_optional_named(
@@ -463,6 +494,7 @@ impl ExcelImporter {
             context.actor.id,
             "reviewer_id",
             context.value_mappings,
+            warnings,
             |name| self.resolve_user_id(context.state, name, context.project_id),
         );
 
@@ -531,6 +563,7 @@ impl ExcelImporter {
         row_data: &[String],
         mappings: &[ColumnMapping],
         context: &RowImportContext<'_>,
+        warnings: &mut Vec<String>,
     ) -> Result<()> {
         let test_data = self.mapped_values(row_data, mappings);
         let name = test_data
@@ -544,6 +577,7 @@ impl ExcelImporter {
             context.defaults.ver_status_id,
             "status_id",
             context.value_mappings,
+            warnings,
             |name| self.resolve_verification_status_id(context.state, name, context.project_id),
         );
 
@@ -597,15 +631,21 @@ impl ExcelImporter {
         default: i32,
         target_field: &str,
         value_mappings: &[ValueMapping],
+        warnings: &mut Vec<String>,
         resolve: F,
     ) -> i32
     where
         F: FnOnce(&str) -> Result<i32>,
     {
         match raw {
-            Some(value) if !value.trim().is_empty() => {
-                self.resolve_named(value, default, target_field, value_mappings, resolve)
-            }
+            Some(value) if !value.trim().is_empty() => self.resolve_named(
+                value,
+                default,
+                target_field,
+                value_mappings,
+                warnings,
+                resolve,
+            ),
             _ => default,
         }
     }
@@ -616,21 +656,29 @@ impl ExcelImporter {
         default: i32,
         target_field: &str,
         value_mappings: &[ValueMapping],
+        warnings: &mut Vec<String>,
         resolve: F,
     ) -> i32
     where
         F: FnOnce(&str) -> Result<i32>,
     {
-        value_mappings
-            .iter()
-            .find(|mapping| {
-                mapping.target_field == target_field
-                    && names_match(&mapping.source_value, raw)
-                    && mapping.target_id > 0
-            })
-            .map(|mapping| mapping.target_id)
-            .or_else(|| resolve(raw.trim()).ok())
-            .unwrap_or(default)
+        let mapped = value_mappings.iter().find(|mapping| {
+            mapping.target_field == target_field
+                && names_match(&mapping.source_value, raw)
+                && mapping.target_id > 0
+        });
+        if let Some(mapping) = mapped {
+            return mapping.target_id;
+        }
+        resolve(raw.trim()).unwrap_or_else(|reason| {
+            let used = match target_field {
+                "author_id" | "reviewer_id" => "you were used instead",
+                _ => "the default value was used instead",
+            };
+            let field = target_field.trim_end_matches("_id").replace('_', " ");
+            warnings.push(format!("{field}: {reason}; {used}"));
+            default
+        })
     }
 
     fn resolve_category_id(
@@ -778,6 +826,26 @@ impl ExcelImporter {
             .find(|t| names_match(&t.name, name) || names_match(&t.reference_code, name))
             .map(|t| t.id)
             .ok_or_else(|| anyhow!("verification '{name}' not found"))
+    }
+}
+
+/// "row 4", "rows 2, 3 and 5", "rows 2, 3, 4, 5, 6 and 120 more".
+fn describe_rows(rows: &[usize]) -> String {
+    const SHOWN: usize = 5;
+    let list = |rows: &[usize]| {
+        rows.iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match rows {
+        [row] => format!("row {row}"),
+        [first @ .., last] if rows.len() <= SHOWN => format!("rows {} and {last}", list(first)),
+        _ => format!(
+            "rows {} and {} more",
+            list(&rows[..SHOWN]),
+            rows.len() - SHOWN
+        ),
     }
 }
 

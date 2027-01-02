@@ -7,7 +7,7 @@ import SystemLogsPage from '../SystemLogsPage';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 
 const mocks = vi.hoisted(() => ({
-  listUsersOptional: vi.fn(),
+  listUsersIfAdmin: vi.fn(),
   listAdminLogs: vi.fn(),
   downloadAdminLogsJson: vi.fn(),
   cleanupAdminLogs: vi.fn(),
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/api/client', () => ({
-  listUsersOptional: mocks.listUsersOptional,
+  listUsersIfAdmin: mocks.listUsersIfAdmin,
   listAdminLogs: mocks.listAdminLogs,
   downloadAdminLogsJson: mocks.downloadAdminLogsJson,
   cleanupAdminLogs: mocks.cleanupAdminLogs,
@@ -91,7 +91,7 @@ describe('SystemLogsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.confirm = vi.fn(() => true);
-    mocks.listUsersOptional.mockResolvedValue([{ id: 1, username: 'alice' }]);
+    mocks.listUsersIfAdmin.mockResolvedValue([{ id: 1, username: 'alice' }]);
     mocks.listAdminLogs.mockResolvedValue({
       items: [sampleRow],
       total: 1,
@@ -108,12 +108,23 @@ describe('SystemLogsPage', () => {
   });
 
   it('shows access denied when admin APIs are forbidden', async () => {
-    mocks.listUsersOptional.mockResolvedValue(null);
+    mocks.listUsersIfAdmin.mockResolvedValue(null);
     renderPage();
     await waitFor(() => {
       expect(screen.getByText(/access denied/i)).toBeInTheDocument();
     });
     expect(mocks.listAdminLogs).not.toHaveBeenCalled();
+  });
+
+  it('does not call a server failure a refusal, and can try again', async () => {
+    mocks.listUsersIfAdmin.mockRejectedValue(new Error('server down'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('server down');
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    mocks.listUsersIfAdmin.mockResolvedValue([{ id: 1, username: 'alice' }]);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
   });
 
   it('applies filters to the list query', async () => {

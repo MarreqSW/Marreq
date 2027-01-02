@@ -239,8 +239,14 @@ pub fn parse_inline(src: &str) -> Vec<Inline> {
     out
 }
 
+/// Whether XML 1.0 allows the character. The others, mostly control characters,
+/// make a document impossible to open, also when written as a reference.
+pub(crate) fn is_xml_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..)
+}
+
 fn escape_xml(s: &str, out: &mut String) {
-    for c in s.chars() {
+    for c in s.chars().filter(|c| is_xml_char(*c)) {
         match c {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),

@@ -13,7 +13,10 @@ const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
 fn escape_xml(s: &str) -> String {
     // Line breaks and tabs are written as character references: XML normalizes
     // raw whitespace inside attribute values (e.g. `THE-VALUE`) to spaces.
-    s.replace('&', "&amp;")
+    s.chars()
+        .filter(|c| crate::rich_text::is_xml_char(*c))
+        .collect::<String>()
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
@@ -442,6 +445,22 @@ mod tests {
         assert_eq!(names.as_deref(), Some("spec.pdf; plot.png"));
         // Without archive paths nothing is linked from the statement.
         assert!(!xml.contains("xhtml:object"));
+    }
+
+    #[test]
+    fn control_characters_do_not_break_the_document() {
+        let mut req = requirement(1, "Ther\u{b}mal \u{1}limit", "REQ-001");
+        req.description = "Keep\u{c} below\u{0} 40\u{fffe} °C.\n\tAlways.".into();
+        req.justification = Some("Copied\u{1f} from a PDF".into());
+        let xml = to_reqif("Pro\u{8}ject", &[req], &HashMap::new(), None, None);
+
+        let invalid = |c: char| {
+            (c < ' ' && !matches!(c, '\t' | '\n' | '\r')) || matches!(c, '\u{fffe}' | '\u{ffff}')
+        };
+        assert!(!xml.contains(invalid));
+        let doc = crate::reqif::import::parse_reqif(xml.as_bytes()).expect("parse own export");
+        let title = doc.objects[0].attributes.get("Title");
+        assert_eq!(title.map(String::as_str), Some("Thermal limit"));
     }
 
     fn attachment(name: &str, content_type: &str, path: Option<&str>) -> ExportAttachment {

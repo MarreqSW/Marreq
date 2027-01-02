@@ -58,3 +58,35 @@ async fn a_subscription_can_always_be_removed() {
         .await;
     assert_eq!(response.status(), Status::Ok);
 }
+
+#[rocket::async_test]
+async fn the_number_of_notifications_per_request_is_bounded() {
+    use marreq_core::models::NewNotification;
+    use marreq_core::repository::NotificationRepository;
+
+    let mut repo = bundle_repo();
+    for n in 0..205 {
+        repo.insert_notification(&NewNotification {
+            user_id: VIEWER,
+            project_id: Some(1),
+            entity_type: Some("requirement".into()),
+            entity_id: Some(1),
+            notification_type: "test".into(),
+            title: format!("Notification {n}"),
+            body: None,
+            actor_id: None,
+        })
+        .unwrap();
+    }
+    let client = test_client(repo).await;
+    for (query, expected) in [("", 50), ("?limit=1000000", 200), ("?limit=-5", 1)] {
+        let response = client
+            .get(format!("/api/notifications{query}"))
+            .private_cookie(session_cookie(&client, VIEWER))
+            .dispatch()
+            .await;
+        assert_eq!(response.status(), Status::Ok);
+        let items: Vec<Value> = response.into_json().await.unwrap();
+        assert_eq!(items.len(), expected, "{query}");
+    }
+}

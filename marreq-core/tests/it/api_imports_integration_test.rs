@@ -335,7 +335,8 @@ async fn commit_excel_requires_title_mapping() {
 #[rocket::async_test]
 async fn commit_excel_defaults_unknown_catalog_value() {
     let client = test_client(catalog_repo()).await;
-    let csv = "Title,Description,Category\nAlpha requirement,Imported row,Unknown category\n";
+    let csv = "Title,Description,Category\nAlpha requirement,Imported row,Unknown category\n\
+               Beta requirement,Imported row,Unknown category\n,No title,Lost category\n";
     let mappings = r#"[{"excel_column":"Title","target_field":"title"},{"excel_column":"Description","target_field":"description"},{"excel_column":"Category","target_field":"category_id"}]"#;
     let (ct, body) = csv_commit_body(csv, "requirements", mappings, "[]");
     let response = client
@@ -347,8 +348,16 @@ async fn commit_excel_defaults_unknown_catalog_value() {
         .await;
     assert_eq!(response.status(), Status::Ok);
     let json: Value = response.into_json().await.expect("json");
-    assert_eq!(json["success"], true);
-    assert_eq!(json["imported_count"], 1);
+    assert_eq!(json["imported_count"], 2);
+    // The import says what it replaced, once per value; a row that was not
+    // imported is an error and nothing else.
+    assert_eq!(
+        json["warnings"],
+        serde_json::json!([
+            "category: unknown category 'Unknown category'; the default value was used instead (rows 2 and 3)"
+        ])
+    );
+    assert_eq!(json["errors"].as_array().unwrap().len(), 1);
 }
 
 #[rocket::async_test]

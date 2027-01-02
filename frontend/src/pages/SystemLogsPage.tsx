@@ -7,12 +7,13 @@ import {
   listApplicability,
   listCategories,
   listRequirementStatuses,
-  listUsersOptional,
+  listUsersIfAdmin,
   listVerificationMethods,
   listVerificationStatuses,
 } from '@/api/client';
 import type { AdminLogItem, AdminLogListParams } from '@/api/types';
 import { Pagination } from '@/components/table/Pagination';
+import AdminAccessPending from '@/components/AdminAccessPending';
 import StitchPageHeader from '@/components/StitchPageHeader';
 import { useDashboard } from '@/context/DashboardContext';
 import {
@@ -100,7 +101,7 @@ export default function SystemLogsPage() {
       setError(null);
       setNotice(null);
       try {
-        const users = await listUsersOptional();
+        const users = await listUsersIfAdmin();
         if (users === null) {
           setAllowed(false);
           setItems([]);
@@ -202,11 +203,9 @@ export default function SystemLogsPage() {
     return m;
   }, [dashboard?.projects]);
 
-  if (loading && allowed === null) {
+  if (allowed === null) {
     return (
-      <div className="p-8 text-center text-stitch-muted text-sm border border-stitch-border rounded-xl bg-stitch-surface">
-        Loading…
-      </div>
+      <AdminAccessPending error={loading ? null : error} onRetry={() => void load(page)} />
     );
   }
 

@@ -97,6 +97,6 @@ pub(crate) fn patch_catalog_entry(
 }
 
 fn audit_error(error: LoggerError) -> RepoError {
-    eprintln!("catalog audit failed: {error}");
+    eprintln!("catalog audit failed: {error:?}");
     RepoError::Db(diesel::result::Error::RollbackTransaction)
 }

@@ -7,7 +7,7 @@ import LogAnalyticsPage, { rangeStart } from '../LogAnalyticsPage';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 
 const mocks = vi.hoisted(() => ({
-  listUsersOptional: vi.fn(),
+  listUsersIfAdmin: vi.fn(),
   getAdminLogStats: vi.fn(),
 }));
 
@@ -81,15 +81,26 @@ describe('rangeStart', () => {
 describe('LogAnalyticsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.listUsersOptional.mockResolvedValue([{ id: 1, username: 'alice' }]);
+    mocks.listUsersIfAdmin.mockResolvedValue([{ id: 1, username: 'alice' }]);
     mocks.getAdminLogStats.mockResolvedValue(stats);
   });
 
   it('shows access denied for non-admins', async () => {
-    mocks.listUsersOptional.mockResolvedValue(null);
+    mocks.listUsersIfAdmin.mockResolvedValue(null);
     renderPage();
     expect(await screen.findByText('Access denied')).toBeInTheDocument();
     expect(mocks.getAdminLogStats).not.toHaveBeenCalled();
+  });
+
+  it('does not call a server failure a refusal, and can try again', async () => {
+    mocks.listUsersIfAdmin.mockRejectedValue(new Error('server down'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('server down');
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    mocks.listUsersIfAdmin.mockResolvedValue([{ id: 1, username: 'alice' }]);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
   });
 
   it('renders tiles, the daily chart and rankings for the last 30 days', async () => {

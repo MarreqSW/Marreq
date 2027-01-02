@@ -225,7 +225,7 @@ impl<'a> IndexingService<'a> {
                 Ok(true) => indexed += 1,
                 Ok(false) => skipped += 1,
                 Err(e) => {
-                    eprintln!("Failed to index requirement {}: {}", req.id, e);
+                    eprintln!("Failed to index requirement {}: {:?}", req.id, e);
                     failed += 1;
                 }
             }

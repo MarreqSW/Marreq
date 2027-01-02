@@ -76,4 +76,18 @@ describe('NoProjectsHome', () => {
     await waitFor(() => expect(logout).toHaveBeenCalled());
     expect(navigate).toHaveBeenCalledWith('/login', { replace: true });
   });
+
+  it('says that the user is still signed in when signing out fails', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
+    logout.mockRejectedValueOnce(new Error('server down'));
+    render(
+      <MemoryRouter>
+        <NoProjectsHome displayName="Bob" />
+      </MemoryRouter>,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: /sign out/i }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringMatching(/still signed in.*server down/)));
+    expect(navigate).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
 });

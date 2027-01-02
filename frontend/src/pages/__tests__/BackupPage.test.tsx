@@ -7,7 +7,7 @@ import BackupPage from '../BackupPage';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 
 const mocks = vi.hoisted(() => ({
-  listUsersOptional: vi.fn(),
+  listUsersIfAdmin: vi.fn(),
   getDeploymentInfo: vi.fn(),
   getCsrfToken: vi.fn(),
   downloadDatabaseBackup: vi.fn(),
@@ -65,7 +65,7 @@ function renderPage() {
 describe('BackupPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.listUsersOptional.mockResolvedValue([{ id: 1, username: 'alice' }]);
+    mocks.listUsersIfAdmin.mockResolvedValue([{ id: 1, username: 'alice' }]);
     mocks.getDeploymentInfo.mockResolvedValue(serverDeployment);
     mocks.getBackupInfo.mockResolvedValue({
       attachments_available: true,
@@ -75,10 +75,21 @@ describe('BackupPage', () => {
   });
 
   it('shows access denied for non-admins', async () => {
-    mocks.listUsersOptional.mockResolvedValue(null);
+    mocks.listUsersIfAdmin.mockResolvedValue(null);
     renderPage();
     expect(await screen.findByText('Access denied')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Download backup' })).not.toBeInTheDocument();
+  });
+
+  it('does not call a server failure a refusal, and can try again', async () => {
+    mocks.listUsersIfAdmin.mockRejectedValue(new Error('server down'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('server down');
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    mocks.listUsersIfAdmin.mockResolvedValue([{ id: 1, username: 'alice' }]);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
   });
 
   it('downloads a backup with the CSRF token and reports the filename', async () => {

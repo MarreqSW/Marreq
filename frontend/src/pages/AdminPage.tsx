@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { deleteUser, getCsrfToken, getDeploymentInfo, listUsersOptional } from '@/api/client';
+import { deleteUser, getCsrfToken, getDeploymentInfo, listUsersIfAdmin } from '@/api/client';
 import { useDashboard } from '@/context/DashboardContext';
+import AdminAccessPending from '@/components/AdminAccessPending';
 import StitchPageHeader from '@/components/StitchPageHeader';
 import type { DeploymentInfo, User } from '@/api/types';
 import { parseUser } from '@/utils/parseUser';
@@ -31,8 +32,11 @@ export default function AdminPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await listUsersOptional();
+      const list = await listUsersIfAdmin();
       setUsers(list);
+    } catch (e) {
+      // The list already shown stays, with the message above it.
+      setError(e instanceof Error ? e.message : 'Could not load the users');
     } finally {
       setLoading(false);
     }
@@ -92,6 +96,18 @@ export default function AdminPage() {
       <div className="p-8 text-center text-stitch-muted text-sm border border-stitch-border rounded-xl bg-stitch-surface">
         Loading…
       </div>
+    );
+  }
+
+  if (users === null && error != null) {
+    return (
+      <AdminAccessPending
+        error={error}
+        onRetry={() => {
+          setError(null);
+          void load();
+        }}
+      />
     );
   }
 

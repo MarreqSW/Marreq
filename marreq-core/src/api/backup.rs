@@ -86,7 +86,7 @@ pub async fn create(
     require_backup_allowed()?;
     let database_url = config
         .database_url
-        .ok_or_else(|| ApiError::Internal("DATABASE_URL is not configured".into()))?;
+        .ok_or_else(|| ApiError::InternalShown("DATABASE_URL is not configured".into()))?;
 
     let audit = LogService::new(state.inner());
     let attachments_dir = attachments
@@ -98,7 +98,7 @@ pub async fn create(
         Err(err) => {
             let _ =
                 audit.log_export_action(admin.id, Some(format!("Database backup failed: {err}")));
-            return Err(ApiError::Internal(err.to_string()));
+            return Err(ApiError::InternalShown(err.to_string()));
         }
     };
 

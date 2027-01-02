@@ -340,7 +340,7 @@ impl<'a> NotificationService<'a> {
         let body_for_email = new.body.clone();
 
         if let Err(e) = self.state.repo_write().insert_notification(&new) {
-            eprintln!("notification: failed to insert for user {user_id}: {e:?}");
+            eprintln!("[marreq] notification: could not be stored: {e:?}");
             return;
         }
 
@@ -393,7 +393,7 @@ impl<'a> NotificationService<'a> {
         };
         let body_text = body.unwrap_or(subject);
         if let Err(e) = email_sender::send_email(&email, subject, body_text) {
-            eprintln!("[marreq] notification: email to user {user_id} failed: {e}");
+            eprintln!("[marreq] notification: an email could not be sent: {e}");
         }
     }
 }

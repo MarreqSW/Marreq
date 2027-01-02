@@ -805,11 +805,7 @@ impl People {
         let repo = state.repo_read();
         let mut users = repo.get_users_all()?;
         if !actor.is_admin {
-            let mut visible = HashSet::from([actor.id]);
-            for membership in repo.get_projects_for_user(actor.id)? {
-                let members = repo.get_members_by_project(membership.project_id)?;
-                visible.extend(members.into_iter().map(|m| m.user_id));
-            }
+            let visible = crate::permissions::visible_user_ids(&*repo, actor)?;
             users.retain(|u| visible.contains(&u.id));
         }
         Ok(Self {

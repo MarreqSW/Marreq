@@ -167,8 +167,8 @@ export default function SystemLogsPage() {
 
   async function onCleanup() {
     const days = Number(cleanupDays);
-    if (!Number.isInteger(days) || days < 1) {
-      setError('Cleanup days must be an integer of at least 1');
+    if (!Number.isInteger(days) || days < 1 || days > 36500) {
+      setError('Cleanup days must be an integer from 1 to 36500');
       return;
     }
     if (

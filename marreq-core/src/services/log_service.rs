@@ -901,9 +901,7 @@ mod tests {
         let state = state_with_repo(repo);
         let service = LogService::new(&state);
 
-        // Cleanup logs older than 0 days (should remove all)
-        let _count = service.cleanup_old_logs(1, 0).unwrap();
-        // Count varies based on implementation - verify no panic
+        assert_eq!(service.cleanup_old_logs(1, 1).unwrap(), 5);
 
         // Should have a cleanup log entry
         let logs = service.recent_logs_raw(10).unwrap();

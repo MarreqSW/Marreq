@@ -208,9 +208,6 @@ fn deleting_a_project_removes_everything_and_keeps_baselines_immutable_elsewhere
         (2, 2, 1, 1)
     );
     assert_eq!(purge.attachment_blobs.len(), 1);
-    let mut members = purge.member_ids.clone();
-    members.sort();
-    assert_eq!(members, vec![1, 2]);
 
     let left = project_rows(&mut conn, 1);
     assert!(

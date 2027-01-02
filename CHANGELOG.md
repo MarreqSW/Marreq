@@ -10,8 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Importing a project bundle makes you the author of everything in it. Comments by other people say who wrote them originally, and the audit log keeps the original authors of requirements and verifications. Members are added only if you can already see their accounts.
 - Ten wrong passwords lock a username only from the address they came from, so nobody can lock another person's account from elsewhere. An account is locked for everybody after 100 failures from any address.
 - Changing the password or the email address counts wrong current passwords as failed logins, with the same limits.
+- Through the API, project managers and group owners can add only people who already share a project with them; instance administrators can add anyone. Only instance administrators can create a group for somebody else.
+- The author and the reviewer of a requirement or verification must be members of the project, or the person who saves it. People who left the project stay on what they wrote.
+- Changes of project and group members, roles, reviewers and requirement links are recorded in the audit log.
 
 ### Fixed
+- The last Admin of a project can no longer be demoted.
+- With several server instances, removing a member or an administrator takes effect on all of them at once instead of after up to five minutes.
+- Cleaning up the logs with a huge number of days is refused; it could make the server stop answering.
 - A project bundle that cannot be imported completely no longer leaves an incomplete project behind.
 - A database that fails for a moment no longer signs people out.
 - An application can be authorized right after another authorization was abandoned.

@@ -363,6 +363,6 @@
     requestBody:
       required: true
       content:
-        application/json: {schema: {type: object, properties: {days: {type: integer, minimum: 1}}, required: [days], additionalProperties: true}}
+        application/json: {schema: {type: object, properties: {days: {type: integer, minimum: 1, maximum: 36500}}, required: [days], additionalProperties: true}}
     x-marreq-authorization: instance-admin
     x-marreq-csrf: session-csrf

@@ -166,7 +166,7 @@ impl LogRepository for DieselRepo {
     fn cleanup_logs(&mut self, days: i64) -> Result<usize, RepoError> {
         use schema::logs::dsl::*;
         let mut conn = self.get_conn()?;
-        let cutoff = chrono::Utc::now().naive_utc() - chrono::Duration::days(days);
+        let cutoff = crate::repository::log_cleanup_cutoff(days)?;
         let count = diesel::delete(logs.filter(created_at.lt(cutoff))).execute(conn.as_mut())?;
         Ok(count)
     }

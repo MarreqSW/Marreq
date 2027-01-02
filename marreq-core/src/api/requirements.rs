@@ -1502,7 +1502,14 @@ mod tests {
         }
     }
 
-    async fn client_with_repo(repo: DieselRepoMock) -> Client {
+    async fn client_with_repo(mut repo: DieselRepoMock) -> Client {
+        repo.project_members.push(crate::models::ProjectMember {
+            project_id: 1,
+            user_id: 2,
+            role: crate::permissions::ROLE_REVIEWER,
+            created_at: chrono::NaiveDateTime::default(),
+            updated_at: chrono::NaiveDateTime::default(),
+        });
         let rocket = rocket::build()
             .manage(state_from_repo(repo.with_admin_user()))
             .mount(

@@ -126,7 +126,8 @@
         $ref: ../components/responses.yaml#/ApiError
     description: >-
       Audited api/members.rs, permissions.rs and auth/guards/project.rs. Both variants enforce current
-      membership. Reviewer writes require project members; the last project admin cannot be removed.
+      membership. Reviewer writes require project members; the last project admin cannot be
+      removed or demoted. A new member must be an account the caller can see, otherwise 404.
     security:
       - cookieAuth: []
       - bearerAuth: []
@@ -161,7 +162,8 @@
         $ref: ../components/responses.yaml#/ApiError
     description: >-
       Audited api/members.rs, permissions.rs and auth/guards/project.rs. Both variants enforce current
-      membership. Reviewer writes require project members; the last project admin cannot be removed.
+      membership. Reviewer writes require project members; the last project admin cannot be
+      removed or demoted. A new member must be an account the caller can see, otherwise 404.
     security:
       - cookieAuth: []
       - bearerAuth: []
@@ -198,7 +200,8 @@
         $ref: ../components/responses.yaml#/ApiError
     description: >-
       Audited api/members.rs, permissions.rs and auth/guards/project.rs. Both variants enforce current
-      membership. Reviewer writes require project members; the last project admin cannot be removed.
+      membership. Reviewer writes require project members; the last project admin cannot be
+      removed or demoted. A new member must be an account the caller can see, otherwise 404.
     security:
       - cookieAuth: []
       - bearerAuth: []
@@ -238,7 +241,8 @@
         $ref: ../components/responses.yaml#/ApiError
     description: >-
       Audited api/members.rs, permissions.rs and auth/guards/project.rs. Both variants enforce current
-      membership. Reviewer writes require project members; the last project admin cannot be removed.
+      membership. Reviewer writes require project members; the last project admin cannot be
+      removed or demoted. A new member must be an account the caller can see, otherwise 404.
     security:
       - cookieAuth: []
       - bearerAuth: []
@@ -272,7 +276,8 @@
         $ref: ../components/responses.yaml#/ApiError
     description: >-
       Audited api/members.rs, permissions.rs and auth/guards/project.rs. Both variants enforce current
-      membership. Reviewer writes require project members; the last project admin cannot be removed.
+      membership. Reviewer writes require project members; the last project admin cannot be
+      removed or demoted. A new member must be an account the caller can see, otherwise 404.
     security:
       - cookieAuth: []
       - bearerAuth: []
@@ -306,7 +311,8 @@
         $ref: ../components/responses.yaml#/ApiError
     description: >-
       Audited api/members.rs, permissions.rs and auth/guards/project.rs. Both variants enforce current
-      membership. Reviewer writes require project members; the last project admin cannot be removed.
+      membership. Reviewer writes require project members; the last project admin cannot be
+      removed or demoted. A new member must be an account the caller can see, otherwise 404.
     security:
       - cookieAuth: []
       - bearerAuth: []

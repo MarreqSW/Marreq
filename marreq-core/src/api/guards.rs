@@ -38,7 +38,7 @@ impl<'r> FromRequest<'r> for OptionalSessionUser {
 
         let result = rocket::tokio::task::spawn_blocking(move || {
             let guard = state.try_repo_read()?;
-            guard.get_user_by_id(user_id)
+            guard.get_user_uncached(user_id)
         })
         .await;
 

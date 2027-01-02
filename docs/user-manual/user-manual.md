@@ -847,8 +847,10 @@ You see each member and their role. Users with **Manage members** (the project's
 
 Approving versions and changing statuses is not part of any role: it depends on the **project reviewer** list below.
 
-- **Add a member**: under **Add user**, pick an account and a role, then **Add**. Picking from all accounts needs the user directory, which only instance administrators can see; other managers are asked to have an administrator add people.
+- **Add a member**: under **Add user**, pick an account and a role, then **Add**. Picking from all accounts needs the user directory, which only instance administrators can see; other managers are asked to have an administrator add people. Through the API, a manager can add only people who already share a project with them.
 - **Remove a member**: **Remove** next to the member, then confirm.
+- **Last Admin**: a project always keeps at least one **Admin**. To remove the last one or change their role, make someone else Admin first.
+- **Audit**: changes of members, roles and reviewers are recorded in **System logs**, and so are those of group members.
 
 ![Members and reviewers](screenshots/settings-members.png)
 

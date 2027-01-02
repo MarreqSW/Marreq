@@ -8,7 +8,7 @@
 
 use crate::app::{AppState, DieselCachedRepo};
 use crate::models::{NewVerification, User, Verification};
-use crate::permissions::Permission;
+use crate::permissions::{Permission, require_member_or_actor};
 use crate::repository::LookupRepository;
 use crate::repository::errors::RepoError;
 use crate::repository::{RequirementsRepository, VerificationChange, VerificationsRepository};
@@ -88,11 +88,13 @@ impl<'a> VerificationService<'a> {
         Ok(())
     }
 
-    /// Reject a status, parent or method of another project. On update only the
+    /// Reject a status, parent or method of another project, and an author or
+    /// reviewer who is not a member (nor the actor). On update only the
     /// values that change are checked, so older rows can still be edited. An
     /// unknown id is left to the database's foreign keys.
     fn require_references_in_project(
         &self,
+        actor: &User,
         new: &NewVerification,
         before: Option<&Verification>,
     ) -> Result<(), RepoError> {
@@ -115,6 +117,18 @@ impl<'a> VerificationService<'a> {
                 found.map(|m| m.project_id),
                 new.project_id,
                 "verification_method_id",
+            )?;
+        }
+        if before.is_none_or(|b| b.author_id != new.author_id) {
+            require_member_or_actor(&*repo, actor, new.project_id, new.author_id, "author_id")?;
+        }
+        if before.is_none_or(|b| b.reviewer_id != new.reviewer_id) {
+            require_member_or_actor(
+                &*repo,
+                actor,
+                new.project_id,
+                new.reviewer_id,
+                "reviewer_id",
             )?;
         }
         Ok(())
@@ -159,7 +173,7 @@ impl<'a> VerificationService<'a> {
         mcp_idempotency_identity: Option<&str>,
     ) -> Result<i32, RepoError> {
         self.require_write_access(user, new_verification.project_id)?;
-        self.require_references_in_project(&new_verification, None)?;
+        self.require_references_in_project(user, &new_verification, None)?;
         let id = {
             let mut repo = self.state.repo_write();
             repo.insert_verification_idempotent(&new_verification, mcp_idempotency_identity)?
@@ -204,7 +218,7 @@ impl<'a> VerificationService<'a> {
             ));
         }
 
-        self.require_references_in_project(change.new, Some(&before))?;
+        self.require_references_in_project(user, change.new, Some(&before))?;
         for &requirement_id in change.requirement_ids.unwrap_or_default() {
             let found = self.state.repo_read().get_requirement_by_id(requirement_id);
             match found {
@@ -335,9 +349,10 @@ mod tests {
         let service = VerificationService::new(&state);
         let member = DieselRepoMock::make_user(5, "author", "");
 
-        let id = service
-            .create(&member, new_payload(10))
-            .expect("author may create");
+        let mut created = new_payload(10);
+        created.author_id = member.id;
+        created.reviewer_id = member.id;
+        let id = service.create(&member, created).expect("author may create");
 
         let mut payload = new_payload(10);
         payload.name = "Updated".into();
@@ -632,5 +647,32 @@ mod tests {
             ));
             assert!(service.update(&actor(), 1, new_payload(10)).is_ok());
         }
+    }
+
+    #[test]
+    fn author_and_reviewer_must_be_members_or_the_actor() {
+        let mut repo = DieselRepoMock::default();
+        let mut old = verification(1, 10, "VER-1");
+        old.author_id = 9;
+        old.reviewer_id = 9;
+        repo.verifications.insert(1, old);
+        let state = state_with_repo(repo);
+        let service = VerificationService::new(&state);
+
+        let mut payload = new_payload(10);
+        payload.author_id = 9;
+        assert!(matches!(
+            service.create(&actor(), payload.clone()),
+            Err(RepoError::BadInput(_))
+        ));
+        payload.reviewer_id = 9;
+        service
+            .update(&actor(), 1, payload.clone())
+            .expect("unchanged people");
+        payload.reviewer_id = 8;
+        assert!(matches!(
+            service.update(&actor(), 1, payload),
+            Err(RepoError::BadInput(_))
+        ));
     }
 }

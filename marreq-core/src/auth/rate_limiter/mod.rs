@@ -28,10 +28,20 @@
 //!
 //! | Trigger | Action |
 //! |---|---|
-//! | ≥ `DELAY_THRESHOLD` consecutive failures (per username) | Progressive server-side delay: `2 s × (failures − threshold + 1)`, capped at 30 s |
-//! | ≥ `USERNAME_LOCKOUT_THRESHOLD` consecutive failures (per username) | 15-minute account lockout |
-//! | ≥ `IP_LOCKOUT_THRESHOLD` consecutive failures (per IP) | 15-minute IP lockout |
-//! | Successful login | All counters for username **and** IP are reset |
+//! | ≥ `DELAY_THRESHOLD` failures (username from one address) | Progressive server-side delay: `2 s × (failures − threshold + 1)`, capped at 30 s |
+//! | ≥ `LOCKOUT_THRESHOLD` failures (username from one address) | 15-minute lockout of that username from that address |
+//! | ≥ `IP_LOCKOUT_THRESHOLD` failures (per address) | 15-minute lockout of the address |
+//! | ≥ `USERNAME_LOCKOUT_THRESHOLD` failures (username from all addresses) | 15-minute account lockout |
+//! | Successful login | The failures of that username are forgotten, also in the count of its address |
+//!
+//! The first lockout depends on the address so that a stranger who knows a
+//! username cannot keep its owner out; the account lockout only answers an
+//! attack from many addresses. A success leaves the failures of *other*
+//! usernames in the count of the address, or anyone with an account could
+//! reset it between guesses. Without a client address, the username alone has
+//! the delay and the first lockout.
+//!
+//! An address is an IPv4 address or an IPv6 /64 ([`client_network`]).
 //!
 //! The limiter never sleeps and its store may block on the database. The login
 //! handler calls it through `spawn_blocking` and waits out the delay with an
@@ -47,7 +57,7 @@ pub mod config;
 pub mod postgres;
 pub mod store;
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -57,18 +67,38 @@ pub use store::{AttemptRecord, InMemoryRateLimitStore, RateLimitStore, Scope};
 // Policy constants
 // ---------------------------------------------------------------------------
 
-/// Consecutive failures (per username) before a progressive delay begins.
+/// Failures of a username from one address before a progressive delay begins.
 const DELAY_THRESHOLD: u32 = 3;
 /// Base seconds added per extra failure above the threshold.
 const DELAY_BASE_SECS: u64 = 2;
 /// Maximum delay imposed on a single attempt in seconds.
 const MAX_DELAY_SECS: u64 = 30;
-/// Consecutive per-username failures that trigger an account lockout.
-const USERNAME_LOCKOUT_THRESHOLD: u32 = 10;
-/// Consecutive per-IP failures that trigger an IP-level lockout.
+/// Failures of a username from one address that lock it from that address.
+const LOCKOUT_THRESHOLD: u32 = 10;
+/// Failures of a username from all addresses that lock the account. One
+/// address stops at [`LOCKOUT_THRESHOLD`], so this takes ten of them at once.
+const USERNAME_LOCKOUT_THRESHOLD: u32 = 100;
+/// Failures from one address that lock the address.
 const IP_LOCKOUT_THRESHOLD: u32 = 20;
 /// Lockout duration in seconds (15 minutes).
 const LOCKOUT_DURATION_SECS: u64 = 900;
+
+/// The subscriber behind a client address: one IPv6 subscriber has at least a
+/// /64 to pick addresses from.
+pub fn client_network(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() & !u128::from(u64::MAX)).into(),
+        v4 => v4,
+    }
+}
+
+/// The scope that carries the delay and the first lockout of a username.
+fn login_scope(username: &str, ip: Option<IpAddr>) -> Scope<'_> {
+    match ip {
+        Some(ip) => Scope::UsernameFrom(username, ip),
+        None => Scope::Username(username),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -113,49 +143,41 @@ impl LoginRateLimiter {
     /// Returns [`RateLimitOutcome::Locked`] when the username or IP is in a
     /// lockout period.
     pub fn check(&self, username: &str, ip: Option<IpAddr>) -> RateLimitOutcome {
-        let now = Instant::now();
-
-        // --- Per-IP check (fast path: reject without touching username state) ---
-        if let Some(ip_addr) = ip {
-            let mut locked_remaining = None;
-            self.store.with_record(Scope::Ip(ip_addr), &mut |rec| {
-                if let Some(locked_until) = rec.locked_until {
-                    if locked_until > now {
-                        locked_remaining = Some(locked_until - now);
-                    } else {
-                        // Lock expired – reset so it doesn't keep triggering.
-                        *rec = AttemptRecord::default();
-                    }
-                }
-            });
-            if let Some(remaining) = locked_remaining {
+        let ip = ip.map(client_network);
+        // The address and the account first: they only have a lockout.
+        let locks = ip.map(|ip| [Scope::Ip(ip), Scope::Username(username)]);
+        for scope in locks.into_iter().flatten() {
+            if let Err(remaining) = self.failures(scope) {
                 return RateLimitOutcome::Locked(remaining);
             }
         }
-
-        // --- Per-username check with progressive delay ---
-        let mut delay = Duration::ZERO;
-        let mut locked_remaining = None;
-        self.store
-            .with_record(Scope::Username(username), &mut |rec| {
-                if let Some(locked_until) = rec.locked_until {
-                    if locked_until > now {
-                        locked_remaining = Some(locked_until - now);
-                        return;
-                    }
-                    *rec = AttemptRecord::default();
-                }
-                if rec.failures >= DELAY_THRESHOLD {
-                    let extra = (rec.failures - DELAY_THRESHOLD + 1) as u64;
-                    delay = Duration::from_secs((extra * DELAY_BASE_SECS).min(MAX_DELAY_SECS));
-                }
-            });
-
-        if let Some(remaining) = locked_remaining {
-            return RateLimitOutcome::Locked(remaining);
+        match self.failures(login_scope(username, ip)) {
+            Err(remaining) => RateLimitOutcome::Locked(remaining),
+            Ok(failures) if failures >= DELAY_THRESHOLD => {
+                let extra = u64::from(failures - DELAY_THRESHOLD + 1);
+                let delay = (extra * DELAY_BASE_SECS).min(MAX_DELAY_SECS);
+                RateLimitOutcome::Allowed(Duration::from_secs(delay))
+            }
+            Ok(_) => RateLimitOutcome::Allowed(Duration::ZERO),
         }
+    }
 
-        RateLimitOutcome::Allowed(delay)
+    /// The failures counted for `scope`; an error with the remaining time if it
+    /// is locked. An expired lock is removed with its failures.
+    fn failures(&self, scope: Scope<'_>) -> Result<u32, Duration> {
+        let now = Instant::now();
+        let mut result = Ok(0);
+        self.store.with_record(scope, &mut |rec| {
+            result = match rec.locked_until {
+                Some(until) if until > now => Err(until - now),
+                Some(_) => {
+                    *rec = AttemptRecord::default();
+                    Ok(0)
+                }
+                None => Ok(rec.failures),
+            };
+        });
+        result
     }
 
     /// Count an attempt for `username` and/or `ip` as a failure, before its
@@ -164,10 +186,15 @@ impl LoginRateLimiter {
     /// Returns the remaining lock time, and the attempt must be refused, when
     /// other attempts locked the username or IP since [`Self::check`].
     pub fn begin_attempt(&self, username: &str, ip: Option<IpAddr>) -> Result<(), Duration> {
-        if let Some(ip_addr) = ip {
-            self.count_attempt(Scope::Ip(ip_addr), IP_LOCKOUT_THRESHOLD)?;
+        let ip = ip.map(client_network);
+        if let Some(ip) = ip {
+            self.count_attempt(Scope::Ip(ip), IP_LOCKOUT_THRESHOLD)?;
         }
-        self.count_attempt(Scope::Username(username), USERNAME_LOCKOUT_THRESHOLD)
+        self.count_attempt(login_scope(username, ip), LOCKOUT_THRESHOLD)?;
+        if ip.is_some() {
+            self.count_attempt(Scope::Username(username), USERNAME_LOCKOUT_THRESHOLD)?;
+        }
+        Ok(())
     }
 
     /// Count one failure for `scope`, locking it at `threshold`; an error with
@@ -192,13 +219,24 @@ impl LoginRateLimiter {
         locked_remaining.map_or(Ok(()), Err)
     }
 
-    /// Clear all failure/lockout state for `username` and `ip` after a
-    /// successful authentication.
+    /// Forget the failures of `username` after a correct password, this attempt
+    /// included. The address keeps the failures of other usernames.
     pub fn record_success(&self, username: &str, ip: Option<IpAddr>) {
         self.store.clear(Scope::Username(username));
-        if let Some(ip_addr) = ip {
-            self.store.clear(Scope::Ip(ip_addr));
-        }
+        let Some(ip) = ip.map(client_network) else {
+            return;
+        };
+        let mut forgiven = 0;
+        self.store
+            .with_record(Scope::UsernameFrom(username, ip), &mut |rec| {
+                forgiven = std::mem::take(rec).failures;
+            });
+        self.store.with_record(Scope::Ip(ip), &mut |rec| {
+            rec.failures = rec.failures.saturating_sub(forgiven);
+            if rec.failures < IP_LOCKOUT_THRESHOLD {
+                rec.locked_until = None;
+            }
+        });
     }
 }
 
@@ -257,7 +295,7 @@ mod tests {
     fn parallel_attempts_cannot_exceed_the_lockout_threshold() {
         let limiter = LoginRateLimiter::new();
         let started: u32 = std::thread::scope(|scope| {
-            let attempts: Vec<_> = (0..4 * USERNAME_LOCKOUT_THRESHOLD)
+            let attempts: Vec<_> = (0..4 * LOCKOUT_THRESHOLD)
                 .map(|_| scope.spawn(|| limiter.begin_attempt("alice", None).is_ok()))
                 .collect();
             attempts
@@ -265,13 +303,13 @@ mod tests {
                 .map(|attempt| u32::from(attempt.join().unwrap()))
                 .sum()
         });
-        assert_eq!(started, USERNAME_LOCKOUT_THRESHOLD);
+        assert_eq!(started, LOCKOUT_THRESHOLD);
     }
 
     #[test]
     fn locks_after_username_threshold() {
         let limiter = LoginRateLimiter::new();
-        for _ in 0..USERNAME_LOCKOUT_THRESHOLD {
+        for _ in 0..LOCKOUT_THRESHOLD {
             let _ = limiter.begin_attempt("alice", None);
         }
         let result = limiter.check("alice", None);
@@ -313,10 +351,102 @@ mod tests {
         assert!(matches!(result, RateLimitOutcome::Allowed(delay) if delay.is_zero()));
     }
 
+    fn ip(text: &str) -> IpAddr {
+        text.parse().unwrap()
+    }
+
+    fn is_locked(limiter: &LoginRateLimiter, username: &str, address: &str) -> bool {
+        matches!(
+            limiter.check(username, Some(ip(address))),
+            RateLimitOutcome::Locked(_)
+        )
+    }
+
+    #[test]
+    fn a_stranger_cannot_lock_or_delay_the_owner() {
+        let limiter = LoginRateLimiter::new();
+        for _ in 0..LOCKOUT_THRESHOLD {
+            let _ = limiter.begin_attempt("alice", Some(ip("192.0.2.1")));
+        }
+        assert!(is_locked(&limiter, "alice", "192.0.2.1"));
+        assert_eq!(
+            limiter.check("alice", Some(ip("198.51.100.7"))),
+            RateLimitOutcome::Allowed(Duration::ZERO)
+        );
+    }
+
+    #[test]
+    fn many_addresses_together_lock_the_account() {
+        let limiter = LoginRateLimiter::new();
+        let mut started = 0;
+        for i in 0..2 * USERNAME_LOCKOUT_THRESHOLD {
+            let address = ip(&format!("192.0.2.{}", i / 5));
+            started += u32::from(limiter.begin_attempt("alice", Some(address)).is_ok());
+        }
+        assert_eq!(started, USERNAME_LOCKOUT_THRESHOLD);
+        assert!(is_locked(&limiter, "alice", "198.51.100.7"));
+        assert!(!is_locked(&limiter, "bob", "198.51.100.7"));
+    }
+
+    #[test]
+    fn signing_in_to_an_own_account_keeps_the_guesses_against_others() {
+        let limiter = LoginRateLimiter::new();
+        let address = Some(ip("192.0.2.1"));
+        let mut guesses = 0;
+        for i in 0..3 * IP_LOCKOUT_THRESHOLD {
+            guesses += u32::from(limiter.begin_attempt(&format!("user{i}"), address).is_ok());
+            if limiter.begin_attempt("mallory", address).is_ok() {
+                limiter.record_success("mallory", address);
+            }
+        }
+        assert_eq!(guesses, IP_LOCKOUT_THRESHOLD);
+        assert!(is_locked(&limiter, "someone", "192.0.2.1"));
+    }
+
+    /// People behind one address who mistype and then sign in do not add up.
+    #[test]
+    fn a_success_takes_back_the_own_failures_of_the_address() {
+        let limiter = LoginRateLimiter::new();
+        let address = Some(ip("192.0.2.1"));
+        for i in 0..IP_LOCKOUT_THRESHOLD {
+            let username = format!("user{i}");
+            for _ in 0..3 {
+                limiter.begin_attempt(&username, address).unwrap();
+            }
+            limiter.record_success(&username, address);
+        }
+        assert!(!is_locked(&limiter, "someone", "192.0.2.1"));
+    }
+
+    /// The attempt that reaches the threshold is the one that succeeds.
+    #[test]
+    fn a_success_removes_the_lock_its_own_attempt_set() {
+        let limiter = LoginRateLimiter::new();
+        let address = Some(ip("192.0.2.1"));
+        for i in 1..IP_LOCKOUT_THRESHOLD {
+            limiter.begin_attempt(&format!("user{i}"), address).unwrap();
+        }
+        limiter.begin_attempt("alice", address).unwrap();
+        assert!(is_locked(&limiter, "alice", "192.0.2.1"));
+        limiter.record_success("alice", address);
+        assert!(!is_locked(&limiter, "alice", "192.0.2.1"));
+    }
+
+    #[test]
+    fn an_ipv6_subscriber_is_one_address() {
+        let limiter = LoginRateLimiter::new();
+        for i in 0..LOCKOUT_THRESHOLD {
+            let _ = limiter.begin_attempt("alice", Some(ip(&format!("2001:db8::{i:x}"))));
+        }
+        assert!(is_locked(&limiter, "alice", "2001:db8::ffff"));
+        assert!(!is_locked(&limiter, "alice", "2001:db8:0:1::1"));
+        assert_eq!(client_network(ip("::ffff:192.0.2.1")), ip("192.0.2.1"));
+    }
+
     #[test]
     fn locked_duration_is_positive() {
         let limiter = LoginRateLimiter::new();
-        for _ in 0..USERNAME_LOCKOUT_THRESHOLD {
+        for _ in 0..LOCKOUT_THRESHOLD {
             let _ = limiter.begin_attempt("bob", None);
         }
         match limiter.check("bob", None) {

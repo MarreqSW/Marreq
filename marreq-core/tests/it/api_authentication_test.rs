@@ -1126,6 +1126,47 @@ async fn change_password_updates_hash_and_revokes_session() {
     assert_eq!(me.status(), Status::Unauthorized);
 }
 
+async fn try_change_password(client: &Client, current: &str) -> (Status, String) {
+    let response = client
+        .post("/api/auth/change-password")
+        .header(ContentType::JSON)
+        .private_cookie(session_cookie(client, 2))
+        .body(
+            json!({
+                "current_password": current,
+                "new_password": "Another!Strong_2026",
+                "confirm_password": "Another!Strong_2026"
+            })
+            .to_string(),
+        )
+        .dispatch()
+        .await;
+    (response.status(), response.into_string().await.unwrap())
+}
+
+/// A session must not be enough to guess the password without a limit.
+#[rocket::async_test]
+async fn wrong_current_passwords_count_as_failed_logins() {
+    let (right, wrong) = (random_password(), random_password());
+    let mut repo = hashed_user_repo();
+    repo.users.get_mut(&2).unwrap().password_hash = Some(hash_password(&right).unwrap());
+    let client = test_client(repo).await;
+    // In parallel, so that none has to wait for the progressive delay.
+    let attempts = (0..14).map(|_| try_change_password(&client, &wrong));
+    let results = rocket::futures::future::join_all(attempts).await;
+    let refused = |body: &str| body.contains("Too many failed attempts");
+    assert_eq!(
+        results.iter().filter(|(_, body)| !refused(body)).count(),
+        10
+    );
+
+    // Locked: not even the right password is checked, here or at the login.
+    let (status, body) = try_change_password(&client, &right).await;
+    assert_eq!(status, Status::BadRequest);
+    assert!(refused(&body));
+    assert_eq!(login(&client, "user", &right).await, Status::BadRequest);
+}
+
 // ============================================================================
 // Self-service profile (PUT /api/auth/me, issue #251)
 // ============================================================================
@@ -1208,6 +1249,38 @@ async fn update_me_email_change_checks_password_and_conflicts() {
     assert_eq!(ok.status(), Status::Ok);
     let body: Value = ok.into_json().await.unwrap();
     assert_eq!(body["email"], "new@example.com");
+}
+
+/// Requests that do not check the password must not reset the count either.
+#[rocket::async_test]
+async fn update_me_limits_password_guesses() {
+    let client = test_client(profile_repo()).await;
+    let put = |email: &'static str, password: String| {
+        let client = &client;
+        async move {
+            let response = client
+                .put("/api/auth/me")
+                .header(ContentType::JSON)
+                .private_cookie(session_cookie(client, 2))
+                .body(
+                    json!({ "name": "User", "email": email, "current_password": password })
+                        .to_string(),
+                )
+                .dispatch()
+                .await;
+            (response.status(), response.into_string().await.unwrap())
+        }
+    };
+    let mut guesses = Vec::new();
+    for _ in 0..14 {
+        guesses.push(put("new@example.com", random_password()));
+        guesses.push(put("user@example.com", random_password()));
+    }
+    rocket::futures::future::join_all(guesses).await;
+
+    let (status, body) = put("new@example.com", "Orbit!Delta_2026".into()).await;
+    assert_eq!(status, Status::BadRequest);
+    assert!(body.contains("Too many failed attempts"), "{body}");
 }
 
 #[rocket::async_test]

@@ -5,7 +5,7 @@
 
 use crate::app::{AppState, DieselCachedRepo};
 use crate::auth::errors::AuthError;
-use crate::auth::password::{admin_set_user_password, hash_password, verify_password};
+use crate::auth::password::{admin_set_user_password, hash_password};
 use crate::auth::password_policy::{PasswordContext, validate_password};
 use crate::logger::{LogCtx, Logger};
 use crate::models::{
@@ -236,12 +236,14 @@ impl<'a> UserService<'a> {
     ///
     /// Username and admin flag are pinned to the stored values. Changing the email
     /// requires `email_changes_allowed` (false where emails must be verified) and,
-    /// when the account has a password, the correct `current_password`.
+    /// when the account has a password, a `current_password` that
+    /// `check_password` accepts for the stored user.
     pub fn update_own_profile(
         &self,
         actor: &User,
         change: ProfileUpdate,
         email_changes_allowed: bool,
+        check_password: impl FnOnce(&User, &str) -> Result<(), RepoError>,
     ) -> Result<User, RepoError> {
         // Username lookup bypasses the cache, which drops `password_hash`.
         let stored = self
@@ -263,7 +265,7 @@ impl<'a> UserService<'a> {
                         .into(),
                 ));
             }
-            if let Some(hash) = stored.password_hash.as_deref() {
+            if stored.password_hash.is_some() {
                 let password = change
                     .current_password
                     .as_deref()
@@ -273,9 +275,7 @@ impl<'a> UserService<'a> {
                             "Current password is required to change your email".into(),
                         )
                     })?;
-                if !verify_password(password, hash).unwrap_or(false) {
-                    return Err(RepoError::BadInput("Current password is incorrect".into()));
-                }
+                check_password(&stored, password)?;
             }
         }
 
@@ -1060,6 +1060,14 @@ mod tests {
         repo
     }
 
+    fn check(stored: &User, password: &str) -> Result<(), RepoError> {
+        let hash = stored.password_hash.as_deref().unwrap();
+        match crate::auth::password::verify_password(password, hash) {
+            Ok(true) => Ok(()),
+            _ => Err(RepoError::BadInput("Current password is incorrect".into())),
+        }
+    }
+
     fn profile(name: &str, email: &str, password: Option<&str>) -> ProfileUpdate {
         ProfileUpdate {
             name: name.into(),
@@ -1079,6 +1087,7 @@ mod tests {
                 &me,
                 profile("  Michael Jones ", "MIKE@example.com", None),
                 false,
+                check,
             )
             .unwrap();
         assert_eq!(updated.name, "Michael Jones");
@@ -1105,6 +1114,7 @@ mod tests {
                     &me,
                     profile("Michael", "new@example.com", Some("Orbit!Delta_2026")),
                     true,
+                    check,
                 )
                 .unwrap();
             assert_eq!(updated.name, "Michael");
@@ -1157,13 +1167,18 @@ mod tests {
         let service = UserService::new(&state);
         let me = service.get_by_id(5).unwrap();
 
-        let missing =
-            service.update_own_profile(&me, profile("Mike Jones", "new@example.com", None), true);
+        let missing = service.update_own_profile(
+            &me,
+            profile("Mike Jones", "new@example.com", None),
+            true,
+            check,
+        );
         assert!(matches!(missing, Err(RepoError::BadInput(msg)) if msg.contains("required")));
         let wrong = service.update_own_profile(
             &me,
             profile("Mike Jones", "new@example.com", Some("nope")),
             true,
+            check,
         );
         assert!(
             matches!(wrong, Err(RepoError::BadInput(msg)) if msg == "Current password is incorrect")
@@ -1174,6 +1189,7 @@ mod tests {
                 &me,
                 profile("Mike Jones", "new@example.com", Some("Orbit!Delta_2026")),
                 true,
+                check,
             )
             .unwrap();
         assert_eq!(ok.email, "new@example.com");
@@ -1188,7 +1204,12 @@ mod tests {
         let me = service.get_by_id(5).unwrap();
 
         let ok = service
-            .update_own_profile(&me, profile("Mike Jones", "sso@example.com", None), true)
+            .update_own_profile(
+                &me,
+                profile("Mike Jones", "sso@example.com", None),
+                true,
+                check,
+            )
             .unwrap();
         assert_eq!(ok.email, "sso@example.com");
     }
@@ -1203,20 +1224,22 @@ mod tests {
             &me,
             profile("Mike Jones", "new@example.com", Some("Orbit!Delta_2026")),
             false,
+            check,
         );
         assert!(matches!(blocked, Err(RepoError::BadInput(msg)) if msg.contains("not available")));
         assert!(matches!(
-            service.update_own_profile(&me, profile("Mike Jones", "  ", None), true),
+            service.update_own_profile(&me, profile("Mike Jones", "  ", None), true, check),
             Err(RepoError::BadInput(_))
         ));
         assert!(matches!(
-            service.update_own_profile(&me, profile("M", "mike@example.com", None), true),
+            service.update_own_profile(&me, profile("M", "mike@example.com", None), true, check),
             Err(RepoError::BadInput(_))
         ));
         let taken = service.update_own_profile(
             &me,
             profile("Mike Jones", "sarah@example.com", Some("Orbit!Delta_2026")),
             true,
+            check,
         );
         assert!(matches!(taken, Err(RepoError::Duplicate(_))));
         assert_eq!(service.get_by_id(5).unwrap().email, "mike@example.com");

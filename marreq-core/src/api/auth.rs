@@ -9,7 +9,7 @@ use rocket::form::FromForm;
 use rocket::http::{CookieJar, Status};
 use rocket::response::Redirect;
 use rocket::serde::json::{Json, json};
-use rocket::tokio::sync::Semaphore;
+use rocket::tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::api::guards::OptionalSessionUser;
 use crate::api::prelude::*;
@@ -17,10 +17,11 @@ use crate::auth::AuthError;
 use crate::auth::csrf::clear_csrf_cookie;
 use crate::auth::login::{complete_password_login, find_login_user, verify_login_password};
 use crate::auth::logout::logout_user;
-use crate::auth::password::change_user_password;
+use crate::auth::password::{hash_new_password, replace_user_password};
 use crate::auth::rate_limiter::{LoginRateLimiter, RateLimitOutcome};
 use crate::auth::session::clear_session_cookie;
 use crate::models::forms::{ChangePasswordForm, LoginForm, ProfileUpdate};
+use crate::repository::UserRepository;
 use crate::repository::errors::RepoError;
 
 #[derive(FromForm)]
@@ -216,6 +217,29 @@ static PASSWORD_CHECKS: std::sync::LazyLock<Semaphore> = std::sync::LazyLock::ne
     Semaphore::new(std::thread::available_parallelism().map_or(1, |cores| cores.get().div_ceil(2)))
 });
 
+fn too_many_attempts() -> ApiError {
+    ApiError::BadRequest("Too many failed attempts. Please try again later.".into())
+}
+
+/// Wait until `username` may try a password from this address, and for a free
+/// slot to check it. The caller counts the attempt and keeps the permit while
+/// it checks.
+async fn password_attempt(
+    limiter: &LoginRateLimiter,
+    username: &str,
+    ip: Option<IpAddr>,
+) -> ApiResult<SemaphorePermit<'static>> {
+    let (gate, username) = (limiter.clone(), username.to_owned());
+    match login_blocking(move || gate.check(&username, ip)).await? {
+        RateLimitOutcome::Locked(_) => return Err(too_many_attempts()),
+        RateLimitOutcome::Allowed(delay) => rocket::tokio::time::sleep(delay).await,
+    }
+    PASSWORD_CHECKS
+        .acquire()
+        .await
+        .map_err(|_| ApiError::Internal("login failed".into()))
+}
+
 /// JSON login: sets session + CSRF cookies on success (same as HTML form login).
 ///
 /// Nothing here may block the async worker for long: anyone can call it, and a
@@ -235,20 +259,9 @@ pub async fn auth_login(
     let form = body.into_inner();
     let ip = client_ip;
     let canonical_username = crate::auth::canonicalize_username(&form.username);
-    let too_many_attempts =
-        || ApiError::BadRequest("Too many failed attempts. Please try again later.".into());
-
-    let (gate, username) = (limiter.inner().clone(), canonical_username.clone());
-    match login_blocking(move || gate.check(&username, ip)).await? {
-        RateLimitOutcome::Locked(_) => return Err(too_many_attempts()),
-        RateLimitOutcome::Allowed(delay) => rocket::tokio::time::sleep(delay).await,
-    }
 
     let verified = {
-        let _permit = PASSWORD_CHECKS
-            .acquire()
-            .await
-            .map_err(|_| ApiError::Internal("login failed".into()))?;
+        let _permit = password_attempt(limiter, &canonical_username, ip).await?;
         let (gate, username) = (limiter.inner().clone(), canonical_username.clone());
         let app = state.inner().clone();
         login_blocking(move || {
@@ -367,14 +380,19 @@ pub fn auth_logout(
 
 /// Change the signed-in user's password. Requires the current password.
 /// On success, all sessions (including this one) are revoked and cookies cleared.
+///
+/// Wrong current passwords count as failed logins: whoever gets hold of a
+/// session must not be able to guess the password here instead.
 #[post("/auth/change-password", data = "<body>", format = "json")]
-pub fn auth_change_password(
+pub async fn auth_change_password(
     opt: OptionalSessionUser,
     body: Json<ChangePasswordForm>,
     cookies: &CookieJar<'_>,
     state: &State<AppState>,
+    limiter: &State<LoginRateLimiter>,
+    client_ip: Option<IpAddr>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let _user = opt
+    let user = opt
         .0
         .ok_or_else(|| ApiError::Unauthorized("not authenticated".into()))?;
     let form = body.into_inner();
@@ -382,20 +400,29 @@ pub fn auth_change_password(
         return Err(ApiError::BadRequest("Passwords do not match".into()));
     }
 
-    let mut repo = state.repo_write();
-    match change_user_password(
-        &mut *repo,
-        &form.current_password,
-        &form.new_password,
-        cookies,
-    ) {
-        Ok(()) => {
-            clear_session_cookie(cookies, &mut *repo);
-            clear_csrf_cookie(cookies);
-            Ok(Json(json!({ "status": "ok" })))
-        }
-        Err(err) => Err(map_change_password_error(err)),
-    }
+    let username = crate::auth::canonicalize_username(&user.username);
+    let permit = password_attempt(limiter, &username, client_ip).await?;
+    let (gate, app) = (limiter.inner().clone(), state.inner().clone());
+    let (verified, new_hash) = login_blocking(move || {
+        gate.begin_attempt(&username, client_ip)
+            .map_err(|_| too_many_attempts())?;
+        // The lock is released before the password is checked.
+        let stored = app.try_repo_read()?.get_user_by_username(&user.username)?;
+        let verified = verify_login_password(stored, &form.current_password)
+            .map_err(map_change_password_error)?;
+        gate.record_success(&username, client_ip);
+        let new_hash =
+            hash_new_password(&verified, &form.new_password).map_err(map_change_password_error)?;
+        Ok::<_, ApiError>((verified, new_hash))
+    })
+    .await??;
+    drop(permit);
+
+    let mut repo = state.try_repo_write()?;
+    replace_user_password(&mut *repo, &verified, &new_hash).map_err(map_change_password_error)?;
+    clear_session_cookie(cookies, &mut *repo);
+    clear_csrf_cookie(cookies);
+    Ok(Json(json!({ "status": "ok" })))
 }
 
 fn map_change_password_error(err: AuthError) -> ApiError {
@@ -429,20 +456,42 @@ pub fn auth_me(opt: OptionalSessionUser) -> ApiResult<Json<crate::models::User>>
 ///
 /// Username and admin flag cannot be changed here. Email changes need the current
 /// password (when the account has one) and are refused where emails must be verified.
+/// Wrong passwords count as failed logins, as in [`auth_change_password`].
 #[put("/auth/me", data = "<body>", format = "json")]
-pub fn auth_update_me(
+pub async fn auth_update_me(
     opt: OptionalSessionUser,
     body: Json<ProfileUpdate>,
     state: &State<AppState>,
+    limiter: &State<LoginRateLimiter>,
+    client_ip: Option<IpAddr>,
 ) -> ApiResult<Json<crate::models::User>> {
     let user = opt
         .0
         .ok_or_else(|| ApiError::Unauthorized("not authenticated".into()))?;
     let email_changes_allowed = !crate::deployment::current().requires_email_verification();
-    let updated = crate::services::UserService::new(state.inner()).update_own_profile(
-        &user,
-        body.into_inner(),
-        email_changes_allowed,
-    )?;
+    let change = body.into_inner();
+    let username = crate::auth::canonicalize_username(&user.username);
+    // Without a password there is nothing to guess, so no turn to wait for.
+    let _permit = match change.current_password.as_deref() {
+        None | Some("") => None,
+        Some(_) => Some(password_attempt(limiter, &username, client_ip).await?),
+    };
+    let (gate, app) = (limiter.inner().clone(), state.inner().clone());
+    let updated = login_blocking(move || {
+        crate::services::UserService::new(&app).update_own_profile(
+            &user,
+            change,
+            email_changes_allowed,
+            |stored, password| {
+                gate.begin_attempt(&username, client_ip)
+                    .map_err(|_| RepoError::BadInput(too_many_attempts().message().into()))?;
+                verify_login_password(Some(stored.clone()), password)
+                    .map_err(|_| RepoError::BadInput("Current password is incorrect".into()))?;
+                gate.record_success(&username, client_ip);
+                Ok(())
+            },
+        )
+    })
+    .await??;
     Ok(Json(updated))
 }

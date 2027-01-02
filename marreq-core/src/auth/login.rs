@@ -93,14 +93,25 @@ pub fn find_login_user<R: Repository>(repo: &R, username: &str) -> Result<Option
         .map_err(|e| AuthError::Db(e.to_string()))
 }
 
+/// Hash of a random value, checked when there is no password to check.
+static NO_PASSWORD_HASH: std::sync::LazyLock<Option<String>> =
+    std::sync::LazyLock::new(|| super::hash_password(&generate_csrf_token()).ok());
+
 /// Check a login password. Deliberately slow (Argon2): call it off the async
-/// workers and without holding the repository lock.
+/// workers and without holding the repository lock. An account that does not
+/// exist or has no password takes as long as a wrong password, so the time
+/// does not tell which usernames exist.
 pub fn verify_login_password(user: Option<User>, password: &str) -> Result<User, AuthError> {
-    let user = user.ok_or(AuthError::InvalidCredentials)?;
-    let Some(password_hash) = user.password_hash.as_deref() else {
+    let Some((user, password_hash)) = user.and_then(|user| {
+        let password_hash = user.password_hash.clone()?;
+        Some((user, password_hash))
+    }) else {
+        if let Some(hash) = NO_PASSWORD_HASH.as_deref() {
+            let _ = super::verify_password(password, hash);
+        }
         return Err(AuthError::InvalidCredentials);
     };
-    match super::verify_password(password, password_hash) {
+    match super::verify_password(password, &password_hash) {
         Ok(true) => Ok(user),
         Ok(false) => Err(AuthError::InvalidCredentials),
         Err(e) => Err(AuthError::Verify(e.to_string())),
@@ -205,6 +216,33 @@ mod tests {
             authenticate_user(&repo, "external", "anything"),
             Err(AuthError::InvalidCredentials)
         ));
+    }
+
+    /// The response time must not tell which usernames exist.
+    #[test]
+    fn a_login_without_a_password_to_check_takes_as_long() {
+        let hash = hash_password(&generate_csrf_token()).unwrap();
+        let alice = DieselRepoMock::make_user(1, "alice", &hash);
+        let mut external = alice.clone();
+        external.password_hash = None;
+        let wrong = generate_csrf_token();
+        // The fastest of a few runs, as other tests share the machine.
+        let time = |user: Option<User>| {
+            (0..5)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    assert!(verify_login_password(user.clone(), &wrong).is_err());
+                    started.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+        let existing = time(Some(alice));
+        for user in [None, Some(external)] {
+            let missing = time(user);
+            // Without a check it takes microseconds; a busy machine, at most a few times more.
+            assert!(missing > existing / 20, "{missing:?} vs. {existing:?}");
+        }
     }
 
     #[test]

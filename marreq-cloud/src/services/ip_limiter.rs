@@ -8,9 +8,11 @@
 //! this, it is counted in the database.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use marreq_core::auth::rate_limiter::client_network;
 
 const WINDOW: Duration = Duration::from_secs(3600);
 
@@ -41,21 +43,13 @@ impl HourlyIpLimiter {
             requests.retain(|_, times| times.iter().any(recent));
             *next_cleanup = now + WINDOW;
         }
-        let times = requests.entry(subscriber(ip)).or_default();
+        let times = requests.entry(client_network(ip)).or_default();
         times.retain(recent);
         if times.len() >= self.max {
             return false;
         }
         times.push(now);
         true
-    }
-}
-
-/// One IPv6 subscriber has at least a /64 to pick addresses from.
-fn subscriber(ip: IpAddr) -> IpAddr {
-    match ip.to_canonical() {
-        IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() & !u128::from(u64::MAX)).into(),
-        v4 => v4,
     }
 }
 

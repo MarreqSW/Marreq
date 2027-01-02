@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Importing a project bundle makes you the author of everything in it. Comments by other people say who wrote them originally, and the audit log keeps the original authors of requirements and verifications. Members are added only if you can already see their accounts.
+- Ten wrong passwords lock a username only from the address they came from, so nobody can lock another person's account from elsewhere. An account is locked for everybody after 100 failures from any address.
+- Changing the password or the email address counts wrong current passwords as failed logins, with the same limits.
 
 ### Fixed
 - A project bundle that cannot be imported completely no longer leaves an incomplete project behind.

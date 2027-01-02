@@ -120,6 +120,20 @@ fn replicas_share_login_rate_limits() {
     assert!(locked(b.limiter.check("someone-else", Some(ip))).is_some());
     assert!(locked(a.limiter.check("someone-else", Some(ip))).is_some());
 
+    // The record of a username at one address is shared, and a success takes
+    // its failures (and only those) back from the address.
+    let office = ip_of("10.0.0.20");
+    for r in [&a, &b, &a] {
+        r.limiter.begin_attempt("fay", Some(office)).unwrap();
+    }
+    b.limiter.begin_attempt("gil", Some(office)).unwrap();
+    assert_eq!(row(&mut conn, "ip", "10.0.0.20 fay"), Some((3, false)));
+    assert_eq!(row(&mut conn, "ip", "10.0.0.20"), Some((4, false)));
+    b.limiter.record_success("fay", Some(office));
+    assert_eq!(row(&mut conn, "ip", "10.0.0.20 fay"), None);
+    assert_eq!(row(&mut conn, "username", "fay"), None);
+    assert_eq!(row(&mut conn, "ip", "10.0.0.20"), Some((1, false)));
+
     // Concurrent updates from both replicas are not lost.
     let replicas = Arc::new((a, b));
     let hammer = |per_thread: usize| {

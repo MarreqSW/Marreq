@@ -37,12 +37,14 @@ pub struct AttemptRecord {
     pub locked_until: Option<Instant>,
 }
 
-/// Identifies *what* is being rate-limited.  Username and IP scopes have
-/// disjoint key spaces.
+/// Identifies *what* is being rate-limited.  The scopes have disjoint key
+/// spaces.
 #[derive(Debug, Clone, Copy)]
 pub enum Scope<'a> {
     Username(&'a str),
     Ip(IpAddr),
+    /// A username as tried from one address.
+    UsernameFrom(&'a str, IpAddr),
 }
 
 /// Backend for the brute-force limiter.  See module docs for the atomicity
@@ -58,7 +60,7 @@ pub trait RateLimitStore: Send + Sync {
     fn clear(&self, scope: Scope<'_>);
 }
 
-/// In-process store backed by two mutex-protected hash maps.
+/// In-process store backed by mutex-protected hash maps.
 ///
 /// Appropriate for a single instance (`MARREQ_RATE_LIMIT_STORE=memory`) and
 /// tests. Counters are not shared between replicas and are lost on restart;
@@ -66,6 +68,7 @@ pub trait RateLimitStore: Send + Sync {
 pub struct InMemoryRateLimitStore {
     by_username: Mutex<HashMap<String, AttemptRecord>>,
     by_ip: Mutex<HashMap<IpAddr, AttemptRecord>>,
+    by_username_and_ip: Mutex<HashMap<(String, IpAddr), AttemptRecord>>,
 }
 
 impl InMemoryRateLimitStore {
@@ -73,6 +76,7 @@ impl InMemoryRateLimitStore {
         Self {
             by_username: Mutex::new(HashMap::new()),
             by_ip: Mutex::new(HashMap::new()),
+            by_username_and_ip: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -96,6 +100,14 @@ impl RateLimitStore for InMemoryRateLimitStore {
                 let rec = map.entry(ip).or_default();
                 f(rec);
             }
+            Scope::UsernameFrom(name, ip) => {
+                let mut map = self
+                    .by_username_and_ip
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                let rec = map.entry((name.to_string(), ip)).or_default();
+                f(rec);
+            }
         }
     }
 
@@ -108,6 +120,13 @@ impl RateLimitStore for InMemoryRateLimitStore {
             Scope::Ip(ip) => {
                 let mut map = self.by_ip.lock().unwrap_or_else(|p| p.into_inner());
                 map.remove(&ip);
+            }
+            Scope::UsernameFrom(name, ip) => {
+                let mut map = self
+                    .by_username_and_ip
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                map.remove(&(name.to_string(), ip));
             }
         }
     }

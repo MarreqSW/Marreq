@@ -49,11 +49,13 @@ struct StoredRecord {
     lock_secs: Option<f64>,
 }
 
-/// `(scope_kind, scope_key)` of a subject. Usernames arrive canonical.
+/// `(scope_kind, scope_key)` of a subject. Usernames arrive canonical. An
+/// address has no space, so the keys of kind `ip` cannot be confused.
 fn scope_key(scope: Scope<'_>) -> (&'static str, String) {
     match scope {
         Scope::Username(name) => ("username", name.to_string()),
         Scope::Ip(ip) => ("ip", ip_key(ip)),
+        Scope::UsernameFrom(name, ip) => ("ip", format!("{} {name}", ip_key(ip))),
     }
 }
 
@@ -273,6 +275,10 @@ mod tests {
         );
         let ip: IpAddr = "10.0.0.7".parse().unwrap();
         assert_eq!(scope_key(Scope::Ip(ip)), ("ip", "10.0.0.7".to_string()));
+        assert_eq!(
+            scope_key(Scope::UsernameFrom("alice", ip)),
+            ("ip", "10.0.0.7 alice".to_string())
+        );
         let v6: IpAddr = "2001:db8::1".parse().unwrap();
         assert_eq!(scope_key(Scope::Ip(v6)).1, "2001:db8::1");
     }

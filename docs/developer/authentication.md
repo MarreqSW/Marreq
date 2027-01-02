@@ -243,10 +243,25 @@ server-side limits above decide.
 ## Login rate limiting
 
 `POST /api/auth/login` is protected by `LoginRateLimiter`
-(`marreq-core/src/auth/rate_limiter/`), keyed separately by canonical username
-and by client IP: a progressive delay from the 3rd consecutive failure (2 s ×
-(failures − 2), at most 30 s), a 15-minute lockout after 10 failures for a username or
-20 for an IP, and a reset of both on a successful login.
+(`marreq-core/src/auth/rate_limiter/`). An address is an IPv4 address or an
+IPv6 /64.
+
+| Failures counted for | Effect |
+|---|---|
+| A username from one address | From the 3rd, a delay of 2 s × (failures − 2), at most 30 s; at 10, a 15-minute lockout of that username from that address |
+| One address, all usernames | At 20, a 15-minute lockout of the address |
+| A username from all addresses | At 100, a 15-minute lockout of the account |
+
+Somebody who only knows a username therefore cannot lock its owner out from
+another address; the account lockout answers attacks from many addresses. A
+successful login forgets the failures of that username, also in the count of
+its address. Failures against other usernames stay there, so signing in to an
+own account does not reset the limit. Without a client address, the username
+alone has the limits of the first row.
+
+A username that does not exist, or has no password, takes as long to refuse as a
+wrong password. `POST /api/auth/change-password` and an email change through
+`PUT /api/auth/me` check the current password under the same limits and counters.
 
 The login handler waits out the delay with an async sleep, and runs the store
 and the Argon2 check on the blocking pool without holding the repository lock:
@@ -279,7 +294,7 @@ The PostgreSQL store:
 - **Fails open** on database errors: the attempt is allowed and the error is
   logged (`[marreq] login rate limit store: …`). The login itself needs the
   same database, and failing closed would lock every user out after an outage.
-- Stores the canonical username or the IP address only while a subject has
+- Stores the canonical username, the IP address or both only while a subject has
   failures or a lockout; no passwords.
 
 Startup logs the active store (`[marreq] login rate limit store: postgres`).

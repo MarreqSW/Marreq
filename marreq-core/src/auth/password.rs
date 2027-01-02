@@ -3,10 +3,10 @@
 
 use super::errors::AuthError;
 use super::password_policy::{PasswordContext, validate_password};
+use crate::models::User;
 use crate::repository::Repository;
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash};
-use rocket::http::CookieJar;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -42,58 +42,37 @@ pub fn verify_password(password: &str, hash: &str) -> Result<bool, PasswordCrypt
     }
 }
 
-fn change_user_password_impl<R: Repository>(
-    repo: &mut R,
-    uid: i32,
-    current_password: &str,
-    new_password: &str,
-) -> Result<(), AuthError> {
-    let user = repo.get_user_by_id(uid)?;
-    // `get_user_by_id` may be served from cache, which serializes `User`
-    // without `password_hash`. Username lookup always hits storage.
-    let user = repo
-        .get_user_by_username(&user.username)?
-        .ok_or(AuthError::NotLoggedIn)?;
-
-    let password_hash = user
-        .password_hash
-        .as_deref()
-        .ok_or(AuthError::InvalidCredentials)?;
-    match verify_password(current_password, password_hash) {
-        Ok(true) => {
-            validate_password(
-                new_password,
-                PasswordContext {
-                    username: Some(&user.username),
-                    email: Some(&user.email),
-                    full_name: Some(&user.name),
-                },
-            )
-            .map_err(|e| AuthError::PasswordPolicy(e.to_string()))?;
-
-            let new_hash =
-                hash_password(new_password).map_err(|e| AuthError::Verify(e.to_string()))?;
-
-            // Every device, this one included, has to sign in again.
-            repo.change_password_and_end_sessions(uid, &new_hash)?;
-            Ok(())
-        }
-        Ok(false) => Err(AuthError::InvalidCredentials),
-        Err(e) => Err(AuthError::Verify(e.to_string())),
-    }
+/// Check and hash the password a user chose for themselves. Slow (Argon2): call
+/// it without holding the repository lock.
+pub fn hash_new_password(user: &User, new_password: &str) -> Result<String, AuthError> {
+    validate_password(
+        new_password,
+        PasswordContext {
+            username: Some(&user.username),
+            email: Some(&user.email),
+            full_name: Some(&user.name),
+        },
+    )
+    .map_err(|e| AuthError::PasswordPolicy(e.to_string()))?;
+    hash_password(new_password).map_err(|e| AuthError::Verify(e.to_string()))
 }
 
-/// Handle a change password request, returning success or a domain error.
-pub fn change_user_password<R: Repository>(
+/// Store the new password of a user whose current password was accepted, and
+/// end all their sessions. The password is checked without holding the
+/// repository, so the account is read again: one changed (or removed)
+/// meanwhile is left alone.
+pub fn replace_user_password<R: Repository>(
     repo: &mut R,
-    current_password: &str,
-    new_password: &str,
-    cookies: &CookieJar<'_>,
+    verified: &User,
+    new_hash: &str,
 ) -> Result<(), AuthError> {
-    let user_id = crate::auth::session::read_session_user_id(cookies, &*repo)
-        .ok_or(AuthError::NotLoggedIn)?;
-
-    change_user_password_impl(repo, user_id, current_password, new_password)
+    // Username lookup always hits storage; `get_user_by_id` may come from the
+    // cache, which drops `password_hash`.
+    repo.get_user_by_username(&verified.username)?
+        .filter(|user| user.id == verified.id && user.password_hash == verified.password_hash)
+        .ok_or(AuthError::InvalidCredentials)?;
+    repo.change_password_and_end_sessions(verified.id, new_hash)?;
+    Ok(())
 }
 
 /// Set a user's password as admin (no current password required).
@@ -157,72 +136,46 @@ mod tests {
     }
 
     #[test]
-    fn change_user_password_updates_hash_and_verifies() {
-        // Arrange: user with current hash
-        let current = "oldpw-123";
-        let newpw = "newpw-123";
-        let current_hash = hash_password(current).unwrap();
+    fn replace_user_password_updates_hash_and_verifies() {
+        let current_hash = hash_password("oldpw-123").unwrap();
         let user = DieselRepoMock::make_user(1, "alice", &current_hash);
-        let mut repo = DieselRepoMock::with_users([user]);
+        let mut repo = DieselRepoMock::with_users([user.clone()]);
 
-        // Act
-        change_user_password_impl(&mut repo, 1, current, newpw).expect("should succeed");
+        let new_hash = hash_new_password(&user, "newpw-123").unwrap();
+        replace_user_password(&mut repo, &user, &new_hash).expect("should succeed");
 
-        // Assert: stored hash changed AND matches the new password
-        let updated = repo.get_user_by_id(1).unwrap();
-        assert_ne!(
-            updated.password_hash.as_deref(),
-            Some(current_hash.as_str())
-        );
-        assert!(verify_password(newpw, updated.password_hash.as_deref().unwrap()).unwrap());
-        assert!(!verify_password(current, updated.password_hash.as_deref().unwrap()).unwrap());
+        let updated = repo.get_user_by_id(1).unwrap().password_hash.unwrap();
+        assert!(verify_password("newpw-123", &updated).unwrap());
+        assert!(!verify_password("oldpw-123", &updated).unwrap());
     }
 
     #[test]
-    fn change_user_password_rejects_wrong_current_password() {
-        let current_hash = hash_password("right-now").unwrap();
-        let user = DieselRepoMock::make_user(7, "bob", &current_hash);
-        let mut repo = DieselRepoMock::with_users([user]);
+    fn replace_user_password_keeps_a_password_changed_meanwhile() {
+        let verified = DieselRepoMock::make_user(7, "bob", "old-hash");
+        let mut repo =
+            DieselRepoMock::with_users([DieselRepoMock::make_user(7, "bob", "set-by-an-admin")]);
 
-        let err = change_user_password_impl(&mut repo, 7, "nope", "new-password-1").unwrap_err();
+        let err = replace_user_password(&mut repo, &verified, "new-hash").unwrap_err();
         assert!(matches!(err, AuthError::InvalidCredentials));
-
-        // Ensure nothing was changed
         let stored = repo.get_user_by_id(7).unwrap().password_hash;
-        assert_eq!(stored.as_deref(), Some(current_hash.as_str()));
+        assert_eq!(stored.as_deref(), Some("set-by-an-admin"));
+
+        repo.users.clear();
+        assert!(replace_user_password(&mut repo, &verified, "new-hash").is_err());
     }
 
     #[test]
-    fn change_user_password_fails_when_user_not_found() {
-        let mut repo = DieselRepoMock::with_users([]);
-        let result = change_user_password_impl(&mut repo, 99, "x", "new-password-1");
-        assert!(result.is_err());
-        assert!(!matches!(
-            result.unwrap_err(),
-            AuthError::InvalidCredentials | AuthError::Verify(_)
-        ));
+    fn replace_user_password_propagates_update_failure() {
+        let user = DieselRepoMock::make_user(3, "carol", "hash");
+        let mut repo = DieselRepoMock::with_users([user.clone()]);
+        repo.force_err = true;
+        assert!(replace_user_password(&mut repo, &user, "new-hash").is_err());
     }
 
     #[test]
-    fn change_user_password_propagates_update_failure() {
-        let current_hash = hash_password("pw-123456").unwrap();
-        let user = DieselRepoMock::make_user(3, "carol", &current_hash);
-        let mut repo = DieselRepoMock::with_users([user]);
-        repo.force_err = true; // make update_user_password error
-
-        let result = change_user_password_impl(&mut repo, 3, "pw-123456", "new-password-123");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn change_user_password_rejects_context_specific_password() {
-        let current_hash = hash_password("pw-123456").unwrap();
-        let user = DieselRepoMock::make_user(5, "dave", &current_hash);
-        let mut repo = DieselRepoMock::with_users([user]);
-
-        let err =
-            change_user_password_impl(&mut repo, 5, "pw-123456", "dave-password-2026").unwrap_err();
-
+    fn hash_new_password_rejects_context_specific_password() {
+        let user = DieselRepoMock::make_user(5, "dave", "hash");
+        let err = hash_new_password(&user, "dave-password-2026").unwrap_err();
         assert!(matches!(err, AuthError::PasswordPolicy(_)));
     }
 

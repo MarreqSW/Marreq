@@ -1147,8 +1147,10 @@ async fn try_change_password(client: &Client, current: &str) -> (Status, String)
 /// A session must not be enough to guess the password without a limit.
 #[rocket::async_test]
 async fn wrong_current_passwords_count_as_failed_logins() {
-    let client = test_client(hashed_user_repo()).await;
-    let wrong = random_password();
+    let (right, wrong) = (random_password(), random_password());
+    let mut repo = hashed_user_repo();
+    repo.users.get_mut(&2).unwrap().password_hash = Some(hash_password(&right).unwrap());
+    let client = test_client(repo).await;
     // In parallel, so that none has to wait for the progressive delay.
     let attempts = (0..14).map(|_| try_change_password(&client, &wrong));
     let results = rocket::futures::future::join_all(attempts).await;
@@ -1159,13 +1161,10 @@ async fn wrong_current_passwords_count_as_failed_logins() {
     );
 
     // Locked: not even the right password is checked, here or at the login.
-    let (status, body) = try_change_password(&client, "Voyager!Marble_2026").await;
+    let (status, body) = try_change_password(&client, &right).await;
     assert_eq!(status, Status::BadRequest);
-    assert!(refused(&body), "{body}");
-    assert_eq!(
-        login(&client, "user", "Voyager!Marble_2026").await,
-        Status::BadRequest
-    );
+    assert!(refused(&body));
+    assert_eq!(login(&client, "user", &right).await, Status::BadRequest);
 }
 
 // ============================================================================

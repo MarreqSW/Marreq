@@ -102,6 +102,7 @@ pub fn admin_set_user_password<R: Repository>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::csrf::generate_csrf_token;
     use crate::repository::UserRepository;
     use crate::repository::diesel_repo_mock::DieselRepoMock;
 
@@ -137,16 +138,18 @@ mod tests {
 
     #[test]
     fn replace_user_password_updates_hash_and_verifies() {
-        let current_hash = hash_password("oldpw-123").unwrap();
+        // Any random values do as passwords here.
+        let (old, new) = (generate_csrf_token(), generate_csrf_token());
+        let current_hash = hash_password(&old).unwrap();
         let user = DieselRepoMock::make_user(1, "alice", &current_hash);
         let mut repo = DieselRepoMock::with_users([user.clone()]);
 
-        let new_hash = hash_new_password(&user, "newpw-123").unwrap();
+        let new_hash = hash_new_password(&user, &new).unwrap();
         replace_user_password(&mut repo, &user, &new_hash).expect("should succeed");
 
         let updated = repo.get_user_by_id(1).unwrap().password_hash.unwrap();
-        assert!(verify_password("newpw-123", &updated).unwrap());
-        assert!(!verify_password("oldpw-123", &updated).unwrap());
+        assert!(verify_password(&new, &updated).unwrap());
+        assert!(!verify_password(&old, &updated).unwrap());
     }
 
     #[test]
@@ -175,7 +178,8 @@ mod tests {
     #[test]
     fn hash_new_password_rejects_context_specific_password() {
         let user = DieselRepoMock::make_user(5, "dave", "hash");
-        let err = hash_new_password(&user, "dave-password-2026").unwrap_err();
+        let password = format!("dave-{}", generate_csrf_token());
+        let err = hash_new_password(&user, &password).unwrap_err();
         assert!(matches!(err, AuthError::PasswordPolicy(_)));
     }
 

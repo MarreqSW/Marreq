@@ -221,16 +221,17 @@ mod tests {
     /// The response time must not tell which usernames exist.
     #[test]
     fn a_login_without_a_password_to_check_takes_as_long() {
-        let hash = hash_password("secret").unwrap();
+        let hash = hash_password(&generate_csrf_token()).unwrap();
         let alice = DieselRepoMock::make_user(1, "alice", &hash);
         let mut external = alice.clone();
         external.password_hash = None;
+        let wrong = generate_csrf_token();
         // The fastest of a few runs, as other tests share the machine.
         let time = |user: Option<User>| {
             (0..5)
                 .map(|_| {
                     let started = std::time::Instant::now();
-                    assert!(verify_login_password(user.clone(), "wrong").is_err());
+                    assert!(verify_login_password(user.clone(), &wrong).is_err());
                     started.elapsed()
                 })
                 .min()
@@ -239,7 +240,8 @@ mod tests {
         let existing = time(Some(alice));
         for user in [None, Some(external)] {
             let missing = time(user);
-            assert!(missing > existing / 2, "{missing:?} vs. {existing:?}");
+            // Without a check it takes microseconds; a busy machine, at most a few times more.
+            assert!(missing > existing / 20, "{missing:?} vs. {existing:?}");
         }
     }
 

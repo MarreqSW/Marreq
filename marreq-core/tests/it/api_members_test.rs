@@ -248,7 +248,7 @@ async fn changes_of_members_and_reviewers_are_recorded() {
     let member = |user_id| format!("/api/projects/{PROJECT}/members/{user_id}");
     let group_member = format!("/api/groups/{GROUP}/members/{COLLEAGUE}");
     let reviewers = format!("/api/projects/{PROJECT}/reviewers");
-    for (method, uri, body) in [
+    let steps = [
         (Method::Put, member(COLLEAGUE), json!({ "role": 3 })),
         (Method::Put, member(COLLEAGUE), json!({ "role": 2 })),
         (Method::Put, member(COLLEAGUE), json!({ "role": 2 })), // no change, no entry
@@ -262,9 +262,10 @@ async fn changes_of_members_and_reviewers_are_recorded() {
         (Method::Put, group_member.clone(), json!({ "role": 4 })),
         (Method::Put, group_member.clone(), json!({ "role": 2 })),
         (Method::Delete, group_member, Value::Null),
-    ] {
-        let (status, _) = send(&client, LEAD, method, uri.clone(), body).await;
-        assert!(status.class().is_success(), "{method} {uri}: {status}");
+    ];
+    for (step, (method, uri, body)) in steps.into_iter().enumerate() {
+        let (status, _) = send(&client, LEAD, method, uri, body).await;
+        assert!(status.class().is_success(), "step {step}: {status}");
     }
 
     let on_project = |text: &str| (LEAD, Some(PROJECT), "PROJECT".to_string(), text.to_string());

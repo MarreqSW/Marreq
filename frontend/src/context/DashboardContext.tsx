@@ -11,6 +11,7 @@ import { getCsrfToken, getDashboard, logoutJson } from '@/api/client';
 import { ApiError } from '@/api/transport';
 import type { DashboardPayload, DashboardProject } from '@/api/types';
 import { parseUser } from '@/utils/parseUser';
+import { claimRecentPages, clearRecentPages } from '@/utils/recentPages';
 import { allowUserDrafts, clearUserDrafts } from '@/utils/requirementDraft';
 
 type DashboardContextValue = {
@@ -27,6 +28,7 @@ type DashboardContextValue = {
    */
   refresh: () => Promise<void>;
   setSelectedProjectId: (id: number) => void;
+  /** End the session. Rejects when the server did not end it: the user is still signed in. */
   logout: () => Promise<void>;
   csrfToken: string | null;
 };
@@ -47,7 +49,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     try {
       const d = await getDashboard();
       const user = parseUser(d.user);
-      if (user) allowUserDrafts(user.id);
+      if (user) {
+        allowUserDrafts(user.id);
+        claimRecentPages(user.id);
+      }
       loaded.current = true;
       setSessionEnded(false);
       setDashboard(d);
@@ -74,11 +79,16 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    const token = csrfToken ?? (await getCsrfToken());
-    await logoutJson(token);
+    try {
+      await logoutJson(csrfToken ?? (await getCsrfToken()));
+    } catch (e) {
+      // 401: the session had already ended.
+      if (!(e instanceof ApiError && e.status === 401)) throw e;
+    }
     // Signing out on a shared browser must not leave unsaved requirement text behind (issue #255).
     const user = parseUser(dashboard?.user);
     if (user) clearUserDrafts(user.id);
+    clearRecentPages();
     loaded.current = false;
     setDashboard(null);
     setCsrfToken(null);

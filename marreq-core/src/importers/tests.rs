@@ -247,6 +247,7 @@ mod import_result_tests {
             message: "Successfully imported 10 records".to_string(),
             imported_count: 10,
             errors: vec![],
+            warnings: vec![],
             imported_requirement_ids: vec![],
         };
         assert!(result.success);
@@ -261,6 +262,7 @@ mod import_result_tests {
             message: "Imported 8 records with 2 errors".to_string(),
             imported_count: 8,
             errors: vec!["Row 3: Error".to_string(), "Row 5: Error".to_string()],
+            warnings: vec![],
             imported_requirement_ids: vec![],
         };
         assert!(!result.success);
@@ -275,6 +277,7 @@ mod import_result_tests {
             message: "Test".to_string(),
             imported_count: 0,
             errors: vec![],
+            warnings: vec![],
             imported_requirement_ids: vec![],
         };
         let debug = format!("{:?}", result);
@@ -288,6 +291,7 @@ mod import_result_tests {
             message: "Success".to_string(),
             imported_count: 5,
             errors: vec![],
+            warnings: vec![],
             imported_requirement_ids: vec![],
         };
         let json = serde_json::to_string(&result).unwrap();
@@ -310,6 +314,7 @@ mod import_result_tests {
             message: "Successfully imported 0 records".to_string(),
             imported_count: 0,
             errors: vec![],
+            warnings: vec![],
             imported_requirement_ids: vec![],
         };
         assert_eq!(result.imported_count, 0);
@@ -710,6 +715,7 @@ mod edge_case_tests {
             message: format!("Successfully imported {} records", 1000),
             imported_count: 1000,
             errors: vec![],
+            warnings: vec![],
             imported_requirement_ids: vec![],
         };
         assert_eq!(result.imported_count, 1000);
@@ -1693,6 +1699,7 @@ mod data_structure_combination_tests {
                 message: format!("Successfully imported {} records", 1000),
                 imported_count: 1000,
                 errors: vec![],
+                warnings: vec![],
                 imported_requirement_ids: vec![],
             };
             assert_eq!(result.imported_count, 1000);
@@ -2497,6 +2504,7 @@ mod data_structure_combination_tests {
                 message: "Imported 8 records with 2 errors".to_string(),
                 imported_count: 8,
                 errors: vec!["Row 3: Error".to_string(), "Row 7: Error".to_string()],
+                warnings: vec![],
                 imported_requirement_ids: vec![],
             };
             assert!(!result.success);
@@ -2613,6 +2621,7 @@ mod data_structure_combination_tests {
             message: "Imported 8 records with 2 errors".to_string(),
             imported_count: 8,
             errors: vec!["Row 3: Error".to_string(), "Row 7: Error".to_string()],
+            warnings: vec![],
             imported_requirement_ids: vec![],
         };
         assert!(!result.success);

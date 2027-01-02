@@ -35,6 +35,8 @@ export interface ExcelImportResult {
   message: string;
   imported_count: number;
   errors: string[];
+  /** Values that do not exist in the project and were replaced, with their rows. */
+  warnings?: string[];
   imported_requirement_ids: number[];
 }
 

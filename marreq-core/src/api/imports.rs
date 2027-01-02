@@ -177,6 +177,7 @@ pub async fn commit_excel(
         "message": result.message,
         "imported_count": result.imported_count,
         "errors": result.errors,
+        "warnings": result.warnings,
         "imported_requirement_ids": result.imported_requirement_ids,
     }))
 }
@@ -200,7 +201,7 @@ async fn persist_upload(file: &mut TempFile<'_>) -> ApiResult<TempUpload> {
     let path = std::env::temp_dir().join(format!("marreq-import-{suffix:016x}"));
     file.move_copy_to(&path)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("could not store upload: {e}")))?;
+        .map_err(|e| ApiError::Internal(format!("could not store upload: {e}")))?;
     Ok(TempUpload(path))
 }
 
@@ -277,7 +278,7 @@ pub async fn commit_reqif(
     }
 
     let Some(crate::api::attachments::Storage(storage)) = storage else {
-        return Err(ApiError::Internal(
+        return Err(ApiError::InternalShown(
             "attachment storage is not configured; ReqIFZ import is unavailable".into(),
         ));
     };

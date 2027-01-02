@@ -11,6 +11,10 @@ ExcelImportResult:
       type: array
       items:
         type: string
+    warnings:
+      type: array
+      items:
+        type: string
     imported_requirement_ids:
       type: array
       items:

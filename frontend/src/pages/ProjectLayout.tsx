@@ -9,6 +9,7 @@ import NotificationPanel from '@/components/NotificationPanel';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 import { parseUser } from '@/utils/parseUser';
 import { recordVisit } from '@/utils/recentPages';
+import { useSignOut } from '@/hooks/useSignOut';
 
 /** Daily work. Configuration lives under Project settings, instance admin under /admin (issue #346). */
 const NAV_ITEMS: { path: string; icon: string; label: string; end?: boolean }[] = [
@@ -55,7 +56,8 @@ export default function ProjectLayout() {
   const { projectSlug } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { dashboard, csrfToken, setSelectedProjectId, refresh, logout } = useDashboard();
+  const { dashboard, csrfToken, setSelectedProjectId, refresh } = useDashboard();
+  const signOut = useSignOut();
   const { preference, setPreference } = useTheme();
   const [sidebarWideSetting, setSidebarWideSetting] = useState(readSidebarWide);
   /** Off-canvas sidebar on narrow screens. */
@@ -642,7 +644,7 @@ export default function ProjectLayout() {
                     role="menuitem"
                     onClick={() => {
                       setUserMenuOpen(false);
-                      void logout().then(() => navigate('/login', { replace: true }));
+                      void signOut();
                     }}
                     className="w-full text-left flex items-center gap-2 px-3 py-2.5 text-sm font-semibold text-stitch-muted hover:bg-stitch-elevated hover:text-stitch-fg transition-colors"
                   >

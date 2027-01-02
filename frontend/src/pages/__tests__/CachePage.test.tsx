@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CachePage from '../CachePage';
 
 const mocks = vi.hoisted(() => ({
-  listUsersOptional: vi.fn(),
+  listUsersIfAdmin: vi.fn(),
   getCsrfToken: vi.fn(),
   getCacheStats: vi.fn(),
   getCacheRecommendations: vi.fn(),
@@ -61,7 +61,7 @@ describe('CachePage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    mocks.listUsersOptional.mockResolvedValue([{ id: 1, username: 'alice' }]);
+    mocks.listUsersIfAdmin.mockResolvedValue([{ id: 1, username: 'alice' }]);
     mocks.getCsrfToken.mockResolvedValue('fetched-csrf');
     mocks.getCacheStats.mockResolvedValue(stats);
     mocks.getCacheRecommendations.mockResolvedValue(advice);
@@ -73,12 +73,23 @@ describe('CachePage', () => {
   afterEach(() => confirm.mockRestore());
 
   it('shows access denied for non-admins without calling the cache API', async () => {
-    mocks.listUsersOptional.mockResolvedValue(null);
+    mocks.listUsersIfAdmin.mockResolvedValue(null);
     renderPage();
     expect(await screen.findByText('Access denied')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear all' })).not.toBeInTheDocument();
     expect(mocks.getCacheStats).not.toHaveBeenCalled();
     expect(mocks.getCacheRecommendations).not.toHaveBeenCalled();
+  });
+
+  it('does not call a server failure a refusal, and can try again', async () => {
+    mocks.listUsersIfAdmin.mockRejectedValue(new Error('server down'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('server down');
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    mocks.listUsersIfAdmin.mockResolvedValue([{ id: 1, username: 'alice' }]);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
   });
 
   it('shows the entries, the performance figures and the recommendations', async () => {

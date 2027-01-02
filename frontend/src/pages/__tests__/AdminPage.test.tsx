@@ -7,7 +7,7 @@ import AdminPage from '../AdminPage';
 import type { ProjectOutletContext } from '@/types/projectOutlet';
 
 const mocks = vi.hoisted(() => ({
-  listUsersOptional: vi.fn(),
+  listUsersIfAdmin: vi.fn(),
   getDeploymentInfo: vi.fn(),
   getCsrfToken: vi.fn(),
   createUser: vi.fn(),
@@ -86,14 +86,25 @@ describe('AdminPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.confirm = vi.fn(() => true);
-    mocks.listUsersOptional.mockResolvedValue(users);
+    mocks.listUsersIfAdmin.mockResolvedValue(users);
     mocks.getDeploymentInfo.mockResolvedValue(serverDeployment);
   });
 
   it('shows access denied when the user list is forbidden', async () => {
-    mocks.listUsersOptional.mockResolvedValue(null);
+    mocks.listUsersIfAdmin.mockResolvedValue(null);
     renderPage();
     expect(await screen.findByText('Access denied')).toBeInTheDocument();
+  });
+
+  it('does not call a server failure a refusal, and can try again', async () => {
+    mocks.listUsersIfAdmin.mockRejectedValue(new Error('server down'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('server down');
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    mocks.listUsersIfAdmin.mockResolvedValue([{ id: 1, username: 'alice' }]);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
   });
 
   it('lists users with row actions', async () => {
@@ -134,7 +145,7 @@ describe('AdminPage', () => {
     );
     expect(await screen.findByText('User created.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(mocks.listUsersOptional).toHaveBeenCalledTimes(2);
+    expect(mocks.listUsersIfAdmin).toHaveBeenCalledTimes(2);
   });
 
   it('shows password policy errors inside the form', async () => {

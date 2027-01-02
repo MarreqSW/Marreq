@@ -335,9 +335,8 @@ impl<'a> ProjectService<'a> {
             ip_address: None,
             user_agent: None,
         };
-        if let Err(_e) = self.state.repo_write().insert_log(&log) {
-            #[cfg(debug_assertions)]
-            eprintln!("audit: failed to log archiving of project {id}: {_e}");
+        if let Err(e) = self.state.repo_write().insert_log(&log) {
+            eprintln!("audit: failed to log archiving of project {id}: {e:?}");
         }
         Ok(after)
     }
@@ -356,7 +355,7 @@ impl<'a> ProjectService<'a> {
     /// Remove a project that could not be created completely.
     pub(crate) fn discard(&self, actor: &User, id: i32) {
         if let Err(err) = self.purge(actor, id) {
-            eprintln!("[marreq] could not remove the incomplete project {id}: {err}");
+            eprintln!("[marreq] could not remove the incomplete project {id}: {err:?}");
         }
     }
 
@@ -402,9 +401,8 @@ impl<'a> ProjectService<'a> {
             .state
             .try_repo_write()
             .and_then(|mut repo| repo.insert_log(&log));
-        if let Err(_e) = logged {
-            #[cfg(debug_assertions)]
-            eprintln!("audit: failed to log deletion of project {}: {_e}", p.id);
+        if let Err(e) = logged {
+            eprintln!("audit: failed to log deletion of project {}: {e:?}", p.id);
         }
         Ok(purge)
     }

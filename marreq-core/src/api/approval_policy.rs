@@ -64,7 +64,7 @@ pub fn put(
         user_agent: None,
     };
     if let Err(error) = state.repo_write().insert_log(&log) {
-        eprintln!("audit: failed to log the approval rule of project {project_id}: {error}");
+        eprintln!("audit: failed to log the approval rule of project {project_id}: {error:?}");
     }
     Ok(Json(policy))
 }

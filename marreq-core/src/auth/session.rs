@@ -186,7 +186,7 @@ pub fn authenticate_session_via_state(
             && let Ok(mut repo) = state.try_repo_write()
             && let Err(e) = repo.touch_session(&session.token_hash, now, older_than)
         {
-            eprintln!("[marreq] session: could not record activity ({e})");
+            eprintln!("[marreq] session: could not record activity ({e:?})");
         }
     }
     Ok(Some(session.user_id))
@@ -255,7 +255,7 @@ impl rocket::fairing::Fairing for SessionSweep {
                 })
                 .await;
                 if let Ok(Err(e)) = swept {
-                    eprintln!("[marreq] expired session sweep failed: {e}");
+                    eprintln!("[marreq] expired session sweep failed: {e:?}");
                 }
             }
         });

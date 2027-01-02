@@ -189,7 +189,7 @@ impl<'a> MatrixService<'a> {
                 entity.req_id, entity.verification_id
             );
 
-            if let Err(_err) = Logger::log_custom(
+            if let Err(err) = Logger::log_custom(
                 conn.as_mut(),
                 &ctx,
                 ActionType::Create,
@@ -200,9 +200,8 @@ impl<'a> MatrixService<'a> {
                 None,
                 Some(description),
             ) {
-                #[cfg(debug_assertions)]
                 eprintln!(
-                    "Failed to log matrix link {} -> {}: {_err}",
+                    "Failed to log matrix link {} -> {}: {err:?}",
                     entity.req_id, entity.verification_id
                 );
             }
@@ -222,7 +221,7 @@ impl<'a> MatrixService<'a> {
                 "Suspect flag cleared for traceability link requirement {} – verification {}",
                 req_id, verification_id
             );
-            if let Err(_err) = Logger::log_custom(
+            if let Err(err) = Logger::log_custom(
                 conn.as_mut(),
                 &ctx,
                 ActionType::Update,
@@ -233,9 +232,8 @@ impl<'a> MatrixService<'a> {
                 None,
                 Some(description),
             ) {
-                #[cfg(debug_assertions)]
                 eprintln!(
-                    "Failed to log suspect cleared {} -> {}: {_err}",
+                    "Failed to log suspect cleared {} -> {}: {err:?}",
                     req_id, verification_id
                 );
             }

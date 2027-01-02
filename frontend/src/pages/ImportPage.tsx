@@ -603,6 +603,16 @@ export default function ImportPage({ embedded = false }: { embedded?: boolean })
             Imported {result.imported_count}{' '}
             {importType === 'matrix' ? 'link(s)' : 'record(s)'}.
           </p>
+          {result.warnings && result.warnings.length > 0 ? (
+            <ul
+              className="text-sm text-amber-800 dark:text-amber-200 list-disc pl-5 space-y-1"
+              data-testid="import-warnings"
+            >
+              {result.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          ) : null}
           {result.errors.length > 0 ? (
             <ul className="text-sm text-red-300 list-disc pl-5 space-y-1">
               {result.errors.map((rowErr) => (

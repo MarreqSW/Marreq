@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { getAdminLogStats, listUsersOptional } from '@/api/client';
+import { getAdminLogStats } from '@/api/client';
 import type { AdminLogStats } from '@/api/types';
 import DailyBarChart, { formatDay } from '@/components/analytics/DailyBarChart';
 import RankedBars from '@/components/analytics/RankedBars';
+import AdminAccessPending from '@/components/AdminAccessPending';
 import StitchPageHeader from '@/components/StitchPageHeader';
 import { useDashboard } from '@/context/DashboardContext';
+import { useAdminAccess } from '@/hooks/useAdminAccess';
 import { parseUser } from '@/utils/parseUser';
 import { ADMIN_BASE, ADMIN_BREADCRUMB } from '@/pages/admin/adminArea';
 
@@ -45,20 +47,11 @@ export default function LogAnalyticsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const days = parseRange(searchParams.get('days'));
 
-  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const access = useAdminAccess();
+  const { allowed } = access;
   const [stats, setStats] = useState<AdminLogStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    listUsersOptional().then((users) => {
-      if (alive) setAllowed(users !== null);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const since = rangeStart(days);
 
@@ -92,11 +85,7 @@ export default function LogAnalyticsPage() {
     `${ADMIN_BASE}/logs?${new URLSearchParams({ since: `${since}T00:00`, ...params })}`;
 
   if (allowed === null) {
-    return (
-      <div className="p-8 text-center text-stitch-muted text-sm border border-stitch-border rounded-xl bg-stitch-surface">
-        Loading…
-      </div>
-    );
+    return <AdminAccessPending error={access.error} onRetry={access.retry} />;
   }
 
   if (!allowed) {

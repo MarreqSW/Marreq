@@ -1,10 +1,12 @@
 /**
  * Pages recently visited in each project, for the start screen's Recent list
  * (issue #387). Kept per browser in localStorage: one entry per project (its
- * latest page), newest first.
+ * latest page), newest first. It belongs to one user: another user of the same
+ * browser never sees it.
  */
 
 const KEY = 'marreq-recent-pages';
+const OWNER_KEY = 'marreq-recent-pages-user';
 const MAX_ENTRIES = 10;
 
 export type RecentPage = {
@@ -59,6 +61,27 @@ function write(entries: RecentPage[]) {
     localStorage.setItem(KEY, JSON.stringify(entries.slice(0, MAX_ENTRIES)));
   } catch {
     /* storage unavailable: Recent stays empty */
+  }
+}
+
+/** Forget the pages of whoever used this browser before, unless it was the same user. */
+export function claimRecentPages(userId: number) {
+  try {
+    if (localStorage.getItem(OWNER_KEY) === String(userId)) return;
+    localStorage.removeItem(KEY);
+    localStorage.setItem(OWNER_KEY, String(userId));
+  } catch {
+    /* storage unavailable: there is nothing to forget */
+  }
+}
+
+/** Forget the pages, on sign-out. */
+export function clearRecentPages() {
+  try {
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(OWNER_KEY);
+  } catch {
+    /* storage unavailable: there is nothing to forget */
   }
 }
 

@@ -8,6 +8,9 @@ use crate::models::NewNotificationPreference;
 use crate::services::NotificationService;
 use rocket::serde::Deserialize;
 
+/// Most notifications one request returns.
+const MAX_LIMIT: i64 = 200;
+
 #[get("/notifications?<unread_only>&<limit>")]
 pub fn list(
     user: ApiUser,
@@ -18,7 +21,7 @@ pub fn list(
     let service = NotificationService::new(state.inner());
     let items = service.list_for_user(
         user.user().id,
-        limit.unwrap_or(50),
+        limit.unwrap_or(50).clamp(1, MAX_LIMIT),
         unread_only.unwrap_or(false),
     )?;
     Ok(json!(items))

@@ -121,7 +121,7 @@ pub fn release(
             key,
         )
     {
-        eprintln!("failed to release idempotency claim for {operation}: {error}");
+        eprintln!("failed to release idempotency claim for {operation}: {error:?}");
     }
 }
 

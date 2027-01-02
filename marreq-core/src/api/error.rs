@@ -6,9 +6,9 @@ use rocket::http::Status;
 use rocket::response::{Responder, Response};
 use rocket::serde::json::json;
 
-use diesel::result::{DatabaseErrorKind, Error as DieselError};
+use diesel::result::Error as DieselError;
 
-use crate::repository::errors::RepoError;
+use crate::repository::errors::{RepoError, constraint_message};
 use crate::validation::ValidationError;
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -31,10 +31,21 @@ pub enum ApiError {
     UnsupportedMediaType(String),
     /// The caller exceeded a rate limit (HTTP 429).
     TooManyRequests(String),
+    /// A failure of the server (HTTP 500). The text is for the server log; the
+    /// client gets [`INTERNAL_MESSAGE`].
     Internal(String),
+    /// A failure of the server whose message helps the person who reads it
+    /// (HTTP 500). It is shown as is: never put the text of a database,
+    /// provider or file system error in it, except for administrators.
+    InternalShown(String),
 }
 
+/// What a client reads when the server fails.
+pub const INTERNAL_MESSAGE: &str = "The server could not complete the request. Try again; if it \
+     keeps failing, ask the administrator to look at the server log.";
+
 impl ApiError {
+    /// The message the client gets.
     pub fn message(&self) -> &str {
         match self {
             ApiError::BadRequest(msg)
@@ -47,7 +58,8 @@ impl ApiError {
             | ApiError::PayloadTooLarge(msg)
             | ApiError::UnsupportedMediaType(msg)
             | ApiError::TooManyRequests(msg)
-            | ApiError::Internal(msg) => msg,
+            | ApiError::InternalShown(msg) => msg,
+            ApiError::Internal(_) => INTERNAL_MESSAGE,
         }
     }
 
@@ -63,7 +75,7 @@ impl ApiError {
             ApiError::PayloadTooLarge(_) => Status::PayloadTooLarge,
             ApiError::UnsupportedMediaType(_) => Status::UnsupportedMediaType,
             ApiError::TooManyRequests(_) => Status::TooManyRequests,
-            ApiError::Internal(_) => Status::InternalServerError,
+            ApiError::Internal(_) | ApiError::InternalShown(_) => Status::InternalServerError,
         }
     }
 }
@@ -71,6 +83,10 @@ impl ApiError {
 impl<'r> Responder<'r, 'static> for ApiError {
     fn respond_to(self, req: &'r Request<'_>) -> rocket::response::Result<'static> {
         let status = self.status();
+        if let ApiError::Internal(detail) | ApiError::InternalShown(detail) = &self {
+            // `{:?}` keeps the entry on one line. No query string: it can hold user text.
+            eprintln!("[marreq] {} {}: {detail:?}", req.method(), req.uri().path());
+        }
         Response::build_from(
             json!({
                 "status": status.code,
@@ -88,16 +104,18 @@ impl From<RepoError> for ApiError {
     fn from(value: RepoError) -> Self {
         match value {
             RepoError::NotFound => ApiError::NotFound("record not found".into()),
-            RepoError::Db(DieselError::DatabaseError(
-                DatabaseErrorKind::UniqueViolation
-                | DatabaseErrorKind::ForeignKeyViolation
-                | DatabaseErrorKind::CheckViolation
-                | DatabaseErrorKind::NotNullViolation,
-                info,
-            )) => ApiError::BadRequest(info.message().to_string()),
             RepoError::Db(DieselError::NotFound) => ApiError::NotFound("record not found".into()),
-            RepoError::Db(_) => ApiError::Internal("database query failed".into()),
-            RepoError::Pool(err) => ApiError::Internal(format!("connection pool error: {}", err)),
+            RepoError::Db(DieselError::DatabaseError(kind, info)) => {
+                match constraint_message(kind, info.as_ref()) {
+                    Some(message) => {
+                        eprintln!("[marreq] refused by the database: {:?}", info.message());
+                        ApiError::BadRequest(message.into())
+                    }
+                    None => ApiError::Internal(format!("database error: {}", info.message())),
+                }
+            }
+            RepoError::Db(err) => ApiError::Internal(format!("database error: {err}")),
+            RepoError::Pool(err) => ApiError::Internal(format!("connection pool error: {err}")),
             RepoError::BadInput(msg) => ApiError::BadRequest(msg),
             RepoError::Unauthorized => ApiError::Forbidden("operation not permitted".into()),
             RepoError::Duplicate(msg) | RepoError::Conflict(msg) => ApiError::Conflict(msg),
@@ -151,5 +169,32 @@ impl From<crate::services::requirement_workflow_service::WorkflowError> for ApiE
                 ApiError::UnprocessableEntity(other.to_string())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use diesel::result::DatabaseErrorKind;
+
+    #[test]
+    fn clients_do_not_get_the_details_of_a_server_failure() {
+        let database = |kind, text: &str| {
+            ApiError::from(RepoError::Db(DieselError::DatabaseError(
+                kind,
+                Box::new(text.to_string()),
+            )))
+        };
+        for error in [
+            ApiError::Internal("LLM error: key sk-secret refused".into()),
+            RepoError::Pool("no route to secret-host".into()).into(),
+            database(DatabaseErrorKind::Unknown, "syntax error in secret query"),
+        ] {
+            assert_eq!(error.status(), Status::InternalServerError);
+            assert_eq!(error.message(), INTERNAL_MESSAGE);
+        }
+        let duplicate = database(DatabaseErrorKind::UniqueViolation, "secret_table_key");
+        assert_eq!(duplicate.status(), Status::BadRequest);
+        assert!(!duplicate.message().contains("secret"));
     }
 }

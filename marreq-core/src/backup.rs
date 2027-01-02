@@ -409,10 +409,23 @@ pub(crate) mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     /// Write an executable fake `pg_dump` script and return its path.
+    ///
+    /// A child process writes it. If this process did, a program that another
+    /// test starts at that moment could inherit the file open for writing, and
+    /// running the script would fail with "Text file busy".
     pub fn fake_pg_dump(dir: &Path, body: &str) -> PathBuf {
         let path = dir.join("fake_pg_dump.sh");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let status = std::process::Command::new("sh")
+            .args([
+                "-c",
+                r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#,
+            ])
+            .arg("sh")
+            .arg(&path)
+            .arg(body)
+            .status()
+            .unwrap();
+        assert!(status.success());
         path
     }
 

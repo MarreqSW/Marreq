@@ -45,12 +45,20 @@ pub fn generate_csrf_token() -> String {
 ///   from the DOM (e.g., a `<meta name="csrf-token">` tag).
 /// - `SameSite=Lax` – first-line defence: browsers do not attach the cookie
 ///   on cross-site non-safe requests in the common case.
+/// - `Secure` – like the session cookie, with `MARREQ_SECURE_SESSION_COOKIE`.
 pub fn set_csrf_cookie(cookies: &CookieJar<'_>, token: String) {
+    cookies.add_private(csrf_cookie(token, crate::auth::session::secure_cookies()));
+}
+
+fn csrf_cookie(token: String, secure: bool) -> Cookie<'static> {
     let mut cookie = Cookie::new(CSRF_COOKIE, token);
     cookie.set_path("/");
     cookie.set_http_only(true);
     cookie.set_same_site(SameSite::Lax);
-    cookies.add_private(cookie);
+    if secure {
+        cookie.set_secure(true);
+    }
+    cookie
 }
 
 /// Read the CSRF token stored in the private cookie, or `None` when absent.
@@ -90,6 +98,12 @@ mod tests {
         let token = generate_csrf_token();
         assert_eq!(token.len(), 64);
         assert!(token.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn cookie_is_secure_when_configured() {
+        assert_eq!(csrf_cookie("t".into(), true).secure(), Some(true));
+        assert_eq!(csrf_cookie("t".into(), false).secure(), None);
     }
 
     #[test]

@@ -31,8 +31,9 @@ impl<'r> FromRequest<'r> for OptionalSessionUser {
 
         let user_id =
             match authenticate_session_via_state(cookies, &state, is_background_request(request)) {
-                Some(id) => id,
-                None => return Outcome::Success(OptionalSessionUser(None)),
+                Ok(Some(id)) => id,
+                Ok(None) => return Outcome::Success(OptionalSessionUser(None)),
+                Err(_) => return Outcome::Error((Status::InternalServerError, ())),
             };
 
         let result = rocket::tokio::task::spawn_blocking(move || {

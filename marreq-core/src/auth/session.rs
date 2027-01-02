@@ -33,17 +33,16 @@ const SESSION_COOKIE_INSECURE: &str = "session";
 /// 256 bits of entropy → base64url ≈ 43 chars.
 const TOKEN_BYTES: usize = 32;
 
-fn use_insecure_session_cookie() -> bool {
-    !crate::config::AppConfig::try_current()
-        .map(|c| c.secure_session_cookie)
-        .unwrap_or(false)
+/// Whether cookies must carry `Secure` (`MARREQ_SECURE_SESSION_COOKIE`).
+pub(crate) fn secure_cookies() -> bool {
+    crate::config::AppConfig::try_current().is_some_and(|c| c.secure_session_cookie)
 }
 
 fn cookie_name() -> &'static str {
-    if use_insecure_session_cookie() {
-        SESSION_COOKIE_INSECURE
-    } else {
+    if secure_cookies() {
         SESSION_COOKIE
+    } else {
+        SESSION_COOKIE_INSECURE
     }
 }
 
@@ -111,20 +110,26 @@ pub fn set_session_cookie<R: SessionRepository>(
     Ok(())
 }
 
-fn active_session<R: SessionRepository>(cookies: &CookieJar<'_>, repo: &R) -> Option<Session> {
-    let raw = [SESSION_COOKIE, SESSION_COOKIE_INSECURE]
+/// The session of the cookie. `Ok(None)` means there is none; an error means
+/// that the database could not tell, which must not end the session.
+fn active_session<R: SessionRepository>(
+    cookies: &CookieJar<'_>,
+    repo: &R,
+) -> Result<Option<Session>, RepoError> {
+    let Some(raw) = [SESSION_COOKIE, SESSION_COOKIE_INSECURE]
         .into_iter()
-        .find_map(|n| cookies.get_private(n).map(|c| c.value().to_owned()))?;
+        .find_map(|n| cookies.get_private(n).map(|c| c.value().to_owned()))
+    else {
+        return Ok(None);
+    };
     let token_hash = hash_token(&raw);
     let cutoffs = SessionConfig::current().cutoffs(chrono::Utc::now().naive_utc());
     repo.find_active_session(&token_hash, &cutoffs)
-        .ok()
-        .flatten()
 }
 
 /// Resolve the cookie to a `user_id`, validating the session against the DB.
-/// Returns `None` if no cookie, an unknown token, or a session past its
-/// absolute or idle limit.
+/// Returns `None` if no cookie, an unknown token, a session past its absolute
+/// or idle limit, or a database error.
 ///
 /// This does not record activity; the authenticating guards use
 /// [`authenticate_session_via_state`], which does.
@@ -132,14 +137,18 @@ pub fn read_session_user_id<R: SessionRepository>(
     cookies: &CookieJar<'_>,
     repo: &R,
 ) -> Option<i32> {
-    active_session(cookies, repo).map(|s| s.user_id)
+    active_session(cookies, repo).ok()?.map(|s| s.user_id)
 }
 
 /// Variant for callers that only have an [`AppState`] in hand and don't
-/// already hold a lock. Acquires a *read* lock for the lookup.
-pub fn read_session_user_id_via_state(cookies: &CookieJar<'_>, state: &AppState) -> Option<i32> {
-    let repo = state.try_repo_read().ok()?;
-    read_session_user_id(cookies, &*repo)
+/// already hold a lock. Acquires a *read* lock for the lookup, and reports
+/// errors apart from "no session".
+pub fn read_session_user_id_via_state(
+    cookies: &CookieJar<'_>,
+    state: &AppState,
+) -> Result<Option<i32>, RepoError> {
+    let repo = state.try_repo_read()?;
+    Ok(active_session(cookies, &*repo)?.map(|s| s.user_id))
 }
 
 /// Request header that marks automatic requests (e.g. notification polling):
@@ -154,15 +163,19 @@ pub fn is_background_request(request: &rocket::Request<'_>) -> bool {
 /// Resolve the cookie to a `user_id` like [`read_session_user_id`] and record
 /// the activity: `last_seen_at` is refreshed when it is older than
 /// [`SessionConfig::touch_interval`] (a write at most once per interval), and
-/// not at all for `background` requests. Touch failures are ignored.
+/// not at all for `background` requests. Touch failures are ignored; a failed
+/// lookup is an error, not a missing session.
 pub fn authenticate_session_via_state(
     cookies: &CookieJar<'_>,
     state: &AppState,
     background: bool,
-) -> Option<i32> {
+) -> Result<Option<i32>, RepoError> {
     let session = {
-        let repo = state.try_repo_read().ok()?;
+        let repo = state.try_repo_read()?;
         active_session(cookies, &*repo)?
+    };
+    let Some(session) = session else {
+        return Ok(None);
     };
     if !background {
         let config = SessionConfig::current();
@@ -176,7 +189,7 @@ pub fn authenticate_session_via_state(
             eprintln!("[marreq] session: could not record activity ({e})");
         }
     }
-    Some(session.user_id)
+    Ok(Some(session.user_id))
 }
 
 /// Revoke the current session (if any) and clear the cookies.

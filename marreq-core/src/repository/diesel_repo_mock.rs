@@ -1135,6 +1135,9 @@ impl super::SessionRepository for DieselRepoMock {
         token_hash: &str,
         cutoffs: &super::SessionCutoffs,
     ) -> Result<Option<crate::models::entities::Session>, RepoError> {
+        if self.force_err {
+            return Err(RepoError::Pool("force_err".into()));
+        }
         Ok(self
             .sessions
             .iter()

@@ -286,27 +286,14 @@ pub fn authorize_page(
             )));
         }
     };
-    let return_to = authorization_return_path(&query);
+    // The login returns here with the complete request, and the user then
+    // decides on exactly what the consent page shows.
     let Some(user) = user.0 else {
-        cookies.add_private(
-            rocket::http::Cookie::build(("oauth_authorize_pending", return_to.clone()))
-                .http_only(true)
-                .same_site(rocket::http::SameSite::Lax)
-                .max_age(rocket::time::Duration::minutes(10))
-                .build(),
-        );
+        let return_to = authorization_return_path(&query);
         return Ok(AuthorizePageResponse::Login(Box::new(Redirect::to(
             format!("/login?return_to={}", urlencoding::encode(&return_to)),
         ))));
     };
-    if let Some(pending) = cookies.get_private("oauth_authorize_pending") {
-        if pending.value() != return_to {
-            return Err(ApiError::BadRequest(
-                "authorization transaction changed during login".into(),
-            ));
-        }
-        cookies.remove_private(rocket::http::Cookie::from("oauth_authorize_pending"));
-    }
     let csrf = crate::auth::csrf::get_or_create_csrf_token(cookies);
     let hidden = [
         ("client_id", query.client_id.as_str()),
@@ -635,7 +622,7 @@ mod tests {
         }
     }
 
-    async fn authorize(scope: &str) -> (Status, Option<String>, Option<String>, String) {
+    async fn authorize_client() -> rocket::local::asynchronous::Client {
         use crate::app::DieselCachedRepo;
         use crate::repository::diesel_repo_mock::DieselRepoMock;
         use std::sync::{Arc, RwLock};
@@ -653,17 +640,21 @@ mod tests {
         let app: AppState = AppState {
             repo: Arc::new(RwLock::new(DieselCachedRepo::new(repo, 0))),
         };
-        let client = rocket::local::asynchronous::Client::tracked(
+        rocket::local::asynchronous::Client::tracked(
             rocket::build()
                 .manage(app)
                 .mount("/", rocket::routes![authorize_page]),
         )
         .await
-        .unwrap();
-        let cookie = crate::auth::session::test_session_cookie_for(
-            client.rocket().state::<AppState>().unwrap(),
-            1,
-        );
+        .unwrap()
+    }
+
+    fn sign_in(client: &rocket::local::asynchronous::Client) -> rocket::http::Cookie<'static> {
+        let state = client.rocket().state::<AppState>().unwrap();
+        crate::auth::session::test_session_cookie_for(state, 1)
+    }
+
+    fn authorize_uri(scope: &str) -> String {
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("response_type", "code")
             .append_pair("client_id", "client")
@@ -674,9 +665,14 @@ mod tests {
             .append_pair("code_challenge_method", "S256")
             .append_pair("resource", &resource())
             .finish();
+        format!("/oauth/authorize?{query}")
+    }
+
+    async fn authorize(scope: &str) -> (Status, Option<String>, Option<String>, String) {
+        let client = authorize_client().await;
         let response = client
-            .get(format!("/oauth/authorize?{query}"))
-            .private_cookie(cookie)
+            .get(authorize_uri(scope))
+            .private_cookie(sign_in(&client))
             .dispatch()
             .await;
         let status = response.status();
@@ -696,6 +692,20 @@ mod tests {
         );
         assert!(body.contains("access is sent to <strong>client.example</strong>"));
         assert!(!body.contains("<b>") && !body.contains("<script>"));
+    }
+
+    #[rocket::async_test]
+    async fn an_abandoned_authorization_does_not_block_the_next_one() {
+        let client = authorize_client().await;
+        // Sent to sign in, then left there.
+        let abandoned = client.get(authorize_uri("projects:read")).dispatch().await;
+        assert_eq!(abandoned.status(), Status::SeeOther);
+        let next = client
+            .get(authorize_uri("requirements:read"))
+            .private_cookie(sign_in(&client))
+            .dispatch()
+            .await;
+        assert_eq!(next.status(), Status::Ok);
     }
 
     #[rocket::async_test]

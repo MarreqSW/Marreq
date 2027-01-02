@@ -1287,6 +1287,20 @@ mod session_expiry {
         assert_eq!(get(&client, false).await, Status::Ok);
     }
 
+    /// A database that fails for a moment must not sign anybody out.
+    #[rocket::async_test]
+    async fn a_database_error_does_not_end_the_session() {
+        let mut repo = repo_with_session(Duration::days(1), Duration::minutes(5));
+        repo.force_err = true;
+        let client = test_client(repo).await;
+        for path in ["/api/requirements", "/api/auth/me"] {
+            let response = client.get(path).private_cookie(cookie()).dispatch().await;
+            assert_eq!(response.status(), Status::InternalServerError, "{path}");
+            assert_eq!(response.headers().get_one("Set-Cookie"), None, "{path}");
+        }
+        assert!(last_seen(&client).is_some());
+    }
+
     #[rocket::async_test]
     async fn an_idle_session_is_rejected_and_removed() {
         // Default idle limit: 8 hours.

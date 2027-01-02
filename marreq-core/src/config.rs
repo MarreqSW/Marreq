@@ -29,7 +29,8 @@ pub struct AppConfig {
     /// When true (default), POSTing a comment against an approved
     /// requirement_version_id returns 403.
     pub lock_approved_version_comments: bool,
-    /// When true, the session cookie uses the `__Host-` prefix and `Secure`.
+    /// When true, cookies are `Secure` and the session cookie has the `__Host-`
+    /// prefix.
     /// Defaults to false so HTTP localhost works out of the box.
     pub secure_session_cookie: bool,
     /// CORS allow-list and credentials policy.
@@ -149,7 +150,14 @@ impl AppConfig {
     /// list of problems and exits with status 2.
     pub fn install_from_env_or_exit() -> &'static AppConfig {
         match Self::from_env() {
-            Ok(cfg) => Self::install(cfg),
+            Ok(cfg) => {
+                if let Some(warning) =
+                    cookie_warning(&cfg.public_base_url, cfg.secure_session_cookie)
+                {
+                    eprintln!("[marreq] WARNING: {warning}");
+                }
+                Self::install(cfg)
+            }
             Err(e) => {
                 eprintln!("{e}");
                 std::process::exit(2);
@@ -197,6 +205,15 @@ pub(crate) fn install_for_tests() {
     }
 }
 
+/// A site reached over HTTPS whose cookies browsers would also send over HTTP.
+fn cookie_warning(public_base_url: &str, secure: bool) -> Option<&'static str> {
+    let https = url::Url::parse(public_base_url).is_ok_and(|url| url.scheme() == "https");
+    (https && !secure).then_some(
+        "MARREQ_PUBLIC_BASE_URL is HTTPS but cookies are sent without Secure; \
+         set MARREQ_SECURE_SESSION_COOKIE=1",
+    )
+}
+
 fn parse_bool_env(name: &str, default: bool) -> bool {
     std::env::var(name)
         .ok()
@@ -225,6 +242,21 @@ mod tests {
         // Use a name that is extremely unlikely to be set in the env.
         assert!(parse_bool_env("MARREQ_TEST_MISSING_BOOL_XYZZY", true));
         assert!(!parse_bool_env("MARREQ_TEST_MISSING_BOOL_XYZZY", false));
+    }
+
+    #[test]
+    fn insecure_cookies_on_an_https_site_give_a_warning() {
+        for (url, secure, warns) in [
+            ("https://marreq.example", false, true),
+            ("https://marreq.example", true, false),
+            ("http://localhost:8080", false, false),
+        ] {
+            assert_eq!(
+                cookie_warning(url, secure).is_some(),
+                warns,
+                "{url} {secure}"
+            );
+        }
     }
 
     #[test]

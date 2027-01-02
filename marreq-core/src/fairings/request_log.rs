@@ -83,7 +83,9 @@ impl Fairing for RequestLogFairing {
         let user = req
             .rocket()
             .state::<crate::app::AppState>()
-            .and_then(|s| crate::auth::session::read_session_user_id_via_state(req.cookies(), s))
+            .and_then(|s| {
+                crate::auth::session::read_session_user_id_via_state(req.cookies(), s).ok()?
+            })
             .map(|id| id.to_string())
             .unwrap_or_else(|| "-".into());
 

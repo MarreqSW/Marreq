@@ -77,11 +77,13 @@ impl<'r> FromRequest<'r> for SessionUser {
 
         let user_id =
             match authenticate_session_via_state(cookies, &state, is_background_request(request)) {
-                Some(user_id) => user_id,
-                None => {
+                Ok(Some(user_id)) => user_id,
+                Ok(None) => {
                     clear_session_cookie_via_state(cookies, &state);
                     return Outcome::Error((Status::Unauthorized, ()));
                 }
+                // The session may be valid: keep the cookie.
+                Err(_) => return Outcome::Error((Status::InternalServerError, ())),
             };
 
         let state_for_lookup = state.clone();

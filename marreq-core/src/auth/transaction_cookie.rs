@@ -16,7 +16,7 @@ pub fn store(
     cookie.set_http_only(true);
     cookie.set_same_site(SameSite::Lax);
     cookie.set_max_age(time::Duration::minutes(10));
-    if crate::config::AppConfig::try_current().is_some_and(|config| config.secure_session_cookie) {
+    if super::session::secure_cookies() {
         cookie.set_secure(true);
     }
     cookies.add_private(cookie);

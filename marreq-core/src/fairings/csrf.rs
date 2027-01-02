@@ -10,8 +10,10 @@
 //!
 //! When a browser initiates a cross-origin request it always attaches an
 //! `Origin` header whose value is the *requesting* origin.  The fairing
-//! compares this against the application's own origin (computed from Rocket
-//! config + the `CSRF_ALLOWED_ORIGINS` env var).  A mismatch → `403`.
+//! compares this against the application's own origins: `MARREQ_PUBLIC_BASE_URL`,
+//! the `CSRF_ALLOWED_ORIGINS` env var and, unless the public URL is HTTPS, the
+//! address Rocket listens on and the usual `localhost` ports of a development
+//! set-up.  A mismatch → `403`.
 //!
 //! If `Origin` is absent the fairing falls back to `Referer`.  If neither
 //! header is present for an **authenticated** request (session cookie found),
@@ -88,22 +90,37 @@ pub fn csrf_denied() -> status::Custom<&'static str> {
 pub struct CsrfFairing {
     /// Allowed `Origin` values.  Mutated in `on_ignite`; read in `on_request`.
     allowed_origins: Arc<RwLock<HashSet<String>>>,
+    /// Also allow Rocket's own address and the development origins.
+    local_origins: bool,
 }
 
 impl CsrfFairing {
     /// Create the fairing, seeding allowed origins from the
     /// `CSRF_ALLOWED_ORIGINS` environment variable (comma-separated list of
     /// full origins, e.g. `https://app.example.com,http://localhost:8000`).
-    /// The Rocket-configured origin is added automatically in `on_ignite`.
+    /// The origin of `MARREQ_PUBLIC_BASE_URL` is always allowed.  Unless it is
+    /// HTTPS, `on_ignite` adds the Rocket-configured and development origins.
     pub fn new() -> Self {
-        let mut origins = HashSet::new();
-        if let Some(cfg) = crate::config::AppConfig::try_current() {
-            for o in &cfg.csrf_allowed_origins {
-                origins.insert(o.clone());
-            }
+        match crate::config::AppConfig::try_current() {
+            Some(cfg) => Self::for_site(&cfg.public_base_url, &cfg.csrf_allowed_origins),
+            None => Self::for_site("", &[]),
+        }
+    }
+
+    fn for_site(public_base_url: &str, allowed: &[String]) -> Self {
+        let public = url::Url::parse(public_base_url).ok();
+        let mut origins: HashSet<String> = allowed.iter().cloned().collect();
+        // An opaque origin would allow `Origin: null`.
+        if let Some(origin) = public.as_ref().map(url::Url::origin)
+            && origin.is_tuple()
+        {
+            origins.insert(origin.ascii_serialization());
         }
         Self {
             allowed_origins: Arc::new(RwLock::new(origins)),
+            // Whatever runs on the computer of a user of a public site is not
+            // part of that site.
+            local_origins: public.is_none_or(|url| url.scheme() != "https"),
         }
     }
 
@@ -143,8 +160,11 @@ impl Fairing for CsrfFairing {
 
     /// Compute the application's own origin from the Rocket configuration and
     /// add it (and `localhost` equivalents for loopback addresses) to the
-    /// allowlist.
+    /// allowlist, except on a site with a public HTTPS URL.
     async fn on_ignite(&self, rocket: Rocket<Build>) -> fairing::Result {
+        if !self.local_origins {
+            return Ok(rocket);
+        }
         // `Rocket<Build>` exposes configuration via `figment()`.
         let config: rocket::Config = rocket.figment().extract().unwrap_or_default();
 
@@ -289,12 +309,13 @@ impl Fairing for CsrfFairing {
         // Neither Origin nor Referer present.
         // Only reject when the request is authenticated via session cookie to
         // avoid breaking unauthenticated API / health-check calls that
-        // legitimately lack an Origin header.
+        // legitimately lack an Origin header. A session that cannot be checked
+        // counts as one.
         // Match both `session` and `__Host-session` private cookies (see `session.rs`).
         let has_session = req
             .rocket()
             .state::<crate::app::AppState>()
-            .map(|s| read_session_user_id_via_state(req.cookies(), s).is_some())
+            .map(|s| !matches!(read_session_user_id_via_state(req.cookies(), s), Ok(None)))
             .unwrap_or(false);
         if has_session {
             reject_request(req);
@@ -361,6 +382,39 @@ mod tests {
         let fairing = CsrfFairing::new().with_origin("http://localhost:8000");
         assert!(fairing.is_allowed("http://localhost:8000"));
         assert!(!fairing.is_allowed("http://evil.example.com"));
+    }
+
+    async fn ignited(public_base_url: &str) -> CsrfFairing {
+        let fairing = CsrfFairing::for_site(public_base_url, &["https://extra.example".into()]);
+        fairing.on_ignite(rocket::build()).await.ok().unwrap();
+        fairing
+    }
+
+    #[rocket::async_test]
+    async fn a_public_https_site_does_not_trust_localhost() {
+        let fairing = ignited("https://marreq.example/").await;
+        assert!(fairing.is_allowed("https://marreq.example"));
+        assert!(fairing.is_allowed("https://extra.example"));
+        for port in [8000, 8080, 5173, 4173] {
+            assert!(!fairing.is_allowed(&format!("http://localhost:{port}")));
+            assert!(!fairing.is_allowed(&format!("http://127.0.0.1:{port}")));
+        }
+    }
+
+    #[rocket::async_test]
+    async fn other_sites_keep_the_development_origins() {
+        for url in ["http://localhost:8000", "http://192.0.2.1:8080", ""] {
+            let fairing = ignited(url).await;
+            assert!(fairing.is_allowed("http://localhost:5173"), "{url}");
+            assert!(fairing.is_allowed("http://127.0.0.1:8080"), "{url}");
+        }
+        let lan = ignited("http://192.0.2.1:8080").await;
+        assert!(lan.is_allowed("http://192.0.2.1:8080"));
+    }
+
+    #[test]
+    fn a_public_url_without_scheme_does_not_allow_the_null_origin() {
+        assert!(!CsrfFairing::for_site("localhost:8080", &[]).is_allowed("null"));
     }
 
     #[test]

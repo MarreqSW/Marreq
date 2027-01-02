@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A project bundle that cannot be imported completely no longer leaves an incomplete project behind.
+- A database that fails for a moment no longer signs people out.
+- An application can be authorized right after another authorization was abandoned.
+- The CSRF cookie is `Secure` when `MARREQ_SECURE_SESSION_COOKIE` is set, and the server warns at startup if it is not set on an HTTPS site.
+- A site whose `MARREQ_PUBLIC_BASE_URL` is HTTPS no longer accepts requests from pages on `localhost`. To use such a site through a local port, add that origin to `CSRF_ALLOWED_ORIGINS`.
 
 ## [0.2.5] - 2027-01-01
 

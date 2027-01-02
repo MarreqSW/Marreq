@@ -207,6 +207,13 @@ header bypasses CSRF only after the presented API or delegated OAuth token has
 been authenticated; a malformed or invalid header does not exempt a concurrent
 browser session.
 
+The origin check accepts `MARREQ_PUBLIC_BASE_URL` and `CSRF_ALLOWED_ORIGINS`.
+Unless the public URL is HTTPS, it also accepts the address the backend listens
+on and `localhost` on ports 8000, 8080, 5173 and 4173, for development.
+
+With `MARREQ_SECURE_SESSION_COOKIE=1` all cookies carry `Secure`. The server logs
+a warning at startup if the public URL is HTTPS and this is not set.
+
 ## Session lifetime
 
 A browser session (the `__Host-session` / `session` cookie) ends at whichever
@@ -221,7 +228,8 @@ limit comes first (issue #285):
   checks `expires_at`, `created_at` and `last_seen_at` against the current
   limits in SQL, so lowering a limit also ends existing sessions. A rejected
   session's row is deleted and the request gets **401**; the SPA then sends the
-  user to sign in (unsaved requirement edits survive as local drafts).
+  user to sign in (unsaved requirement edits survive as local drafts). When the
+  database cannot answer, the request gets **500** and the session is kept.
 - **Activity.** Any request authenticated by the session cookie counts, except
   requests with the header `X-Marreq-Background: 1`. The SPA sends it on the
   notification poll, so an open but unused tab does not keep a session alive.

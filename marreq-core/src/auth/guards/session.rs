@@ -89,7 +89,7 @@ impl<'r> FromRequest<'r> for SessionUser {
         let state_for_lookup = state.clone();
         let result = rocket::tokio::task::spawn_blocking(move || {
             let guard = state_for_lookup.try_repo_read()?;
-            guard.get_user_by_id(user_id)
+            guard.get_user_uncached(user_id)
         })
         .await;
 

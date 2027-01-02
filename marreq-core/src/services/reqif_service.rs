@@ -63,6 +63,7 @@ fn reqif_relation_link_type(type_ref: &str) -> &'static str {
 
 fn create_import_link(
     req_service: &RequirementService<'_>,
+    actor: &User,
     imported: &HashMap<String, i32>,
     source_reqif_id: &str,
     target_reqif_id: &str,
@@ -91,6 +92,7 @@ fn create_import_link(
         .ok_or_else(|| format!("imported target {target_reqif_id} has no current version"))?;
     req_service
         .create_requirement_version_link(
+            actor,
             source_version,
             target_version,
             link_type,
@@ -557,6 +559,7 @@ impl<'a> ReqIFService<'a> {
         for (child_reqif_id, parent_reqif_id) in &hierarchy_pairs {
             match create_import_link(
                 &req_service,
+                actor,
                 &reqif_id_to_marreq_id,
                 child_reqif_id,
                 parent_reqif_id,
@@ -592,6 +595,7 @@ impl<'a> ReqIFService<'a> {
             let link_type = reqif_relation_link_type(&rel.type_ref);
             match create_import_link(
                 &req_service,
+                actor,
                 &reqif_id_to_marreq_id,
                 &rel.source,
                 &rel.target,

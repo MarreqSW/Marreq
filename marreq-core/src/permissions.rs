@@ -7,6 +7,7 @@
 //! All checks are fail-closed: no membership, error, or unknown role → denied.
 
 use crate::models::User;
+use crate::repository::errors::RepoError;
 use crate::repository::{
     GroupMembersRepository, ProjectMembersRepository, ProjectReviewersRepository,
 };
@@ -189,6 +190,59 @@ where
         None => return false,
     };
     project_role_allows(false, Some(membership.role), permission)
+}
+
+/// The accounts `actor` can see besides everyone for an instance administrator:
+/// themselves and the members of the projects they belong to.
+pub(crate) fn visible_user_ids<R>(repo: &R, actor: &User) -> Result<BTreeSet<i32>, RepoError>
+where
+    R: ProjectMembersRepository,
+{
+    let mut visible = BTreeSet::from([actor.id]);
+    for membership in repo.get_projects_for_user(actor.id)? {
+        let members = repo.get_members_by_project(membership.project_id)?;
+        visible.extend(members.into_iter().map(|m| m.user_id));
+    }
+    Ok(visible)
+}
+
+/// Refuse an account the actor cannot see with the same answer as an account
+/// that does not exist, so that ids cannot be used to list accounts.
+pub(crate) fn require_visible_user<R>(repo: &R, actor: &User, user_id: i32) -> Result<(), RepoError>
+where
+    R: ProjectMembersRepository,
+{
+    if actor.is_admin || visible_user_ids(repo, actor)?.contains(&user_id) {
+        Ok(())
+    } else {
+        Err(RepoError::NotFound)
+    }
+}
+
+/// Authors and reviewers are members of the project, or the person who is
+/// making the change (an instance administrator need not be a member).
+pub(crate) fn require_member_or_actor<R>(
+    repo: &R,
+    actor: &User,
+    project_id: i32,
+    user_id: i32,
+    field: &str,
+) -> Result<(), RepoError>
+where
+    R: ProjectMembersRepository,
+{
+    if user_id == actor.id
+        || repo
+            .get_members_by_project(project_id)?
+            .iter()
+            .any(|m| m.user_id == user_id)
+    {
+        Ok(())
+    } else {
+        Err(RepoError::BadInput(format!(
+            "{field} must be a member of the project"
+        )))
+    }
 }
 
 // ── Group-level permissions ─────────────────────────────────────

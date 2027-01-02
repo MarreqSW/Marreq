@@ -130,7 +130,8 @@ pub async fn get(
     Ok(Json(GroupResponse::from(group)))
 }
 
-/// POST /api/groups — create a new group (any authenticated user).
+/// POST /api/groups — create a new group (any authenticated user). Only an
+/// instance administrator may name another user as `owner_id`.
 #[post("/groups", data = "<body>")]
 pub async fn create(
     auth: ApiUserOrBearer,
@@ -264,7 +265,7 @@ pub async fn set_member_role(
     let role = body.into_inner().role;
     let service = GroupService::new(state);
     service
-        .set_member_role(group_id, user_id, role)
+        .set_member_role(auth.user(), group_id, user_id, role)
         .map_err(ApiError::from)?;
     Ok(Json(GroupMemberResponse {
         user_id,
@@ -289,7 +290,7 @@ pub async fn remove_member(
     )?;
     let service = GroupService::new(state);
     service
-        .remove_member(group_id, user_id)
+        .remove_member(auth.user(), group_id, user_id)
         .map_err(|error| match error {
             crate::repository::errors::RepoError::NotFound => {
                 ApiError::NotFound("member not in group".into())

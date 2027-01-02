@@ -8,11 +8,16 @@ use rocket::serde::Deserialize;
 
 use crate::api::prelude::*;
 use crate::auth::guards::{ProjectAccessOrBearer, ProjectProjectsRead};
-use crate::models::NewProjectMember;
-use crate::permissions::{EffectivePermissions, effective_permissions, role_label};
+use crate::models::{ActionType, EntityType, NewProjectMember, ProjectMember};
+use crate::permissions::{
+    EffectivePermissions, ROLE_ADMIN, effective_permissions, require_visible_user, role_label,
+};
 use crate::repository::{
     ProjectMembersRepository, ProjectReviewersRepository, ProjectsRepository, UserRepository,
 };
+use crate::services::log_change;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// Response for one project member (id is user_id).
 #[derive(Debug, serde::Serialize)]
@@ -80,7 +85,25 @@ pub struct SetRoleRequest {
     pub role: i32,
 }
 
+fn is_last_admin(members: &[ProjectMember], member: &ProjectMember) -> bool {
+    member.role == ROLE_ADMIN && members.iter().filter(|m| m.role == ROLE_ADMIN).count() <= 1
+}
+
+/// Both sides of a change, with no role while the person is not a member.
+fn member_values(user_id: i32, role: Option<i32>) -> Value {
+    json!({ "user_id": user_id, "role": role.map(role_label) })
+}
+
+fn username<R: UserRepository>(repo: &R, user_id: i32) -> String {
+    repo.get_user_by_id(user_id)
+        .map(|u| u.username)
+        .unwrap_or_else(|_| format!("user {user_id}"))
+}
+
 /// PUT /api/projects/<project_id>/members/<user_id> — assign or update role. Requires ManageProjectMembers.
+///
+/// A project manager can add only people whose account they can already see; any
+/// other id answers 404, like one that does not exist. The last Admin keeps the role.
 #[put("/projects/<project_id>/members/<user_id>", data = "<body>")]
 pub async fn set_member_role(
     access: ProjectAccessOrBearer,
@@ -101,14 +124,48 @@ pub async fn set_member_role(
             "role must be 1 (Admin), 2 (Reviewer), 3 (Author), or 4 (Viewer)".into(),
         ));
     }
+    let actor = access.user();
     let mut repo = state.repo_write();
-    let user = repo.get_user_by_id(user_id).map_err(ApiError::from)?;
     let _project = repo.get_project_by_id(project_id).map_err(ApiError::from)?;
+    let members = repo.get_members_by_project(project_id)?;
+    let before = members.iter().find(|m| m.user_id == user_id);
+    match before {
+        Some(member) => {
+            if role != ROLE_ADMIN && is_last_admin(&members, member) {
+                return Err(ApiError::BadRequest(
+                    "cannot change the role of the last Admin; assign another Admin first".into(),
+                ));
+            }
+        }
+        None => require_visible_user(&*repo, actor, user_id)?,
+    }
+    let user = repo.get_user_by_id(user_id).map_err(ApiError::from)?;
+    let old_role = before.map(|m| m.role);
     repo.add_project_member(&NewProjectMember {
         project_id,
         user_id,
         role,
     })?;
+    if old_role != Some(role) {
+        let label = role_label(role);
+        let description = match old_role {
+            Some(old) => format!(
+                "Role of '{}' changed from {} to {label}",
+                user.username,
+                role_label(old)
+            ),
+            None => format!("'{}' added to the project as {label}", user.username),
+        };
+        log_change(
+            &mut *repo,
+            actor,
+            ActionType::Update,
+            (EntityType::Project, project_id, Some(project_id)),
+            description,
+            Some(member_values(user_id, old_role)),
+            Some(member_values(user_id, Some(role))),
+        );
+    }
     Ok(Json(MemberResponse {
         user_id,
         role,
@@ -132,25 +189,29 @@ pub async fn remove_member(
         project_id,
         Permission::ManageProjectMembers,
     )?;
-    let members = state
-        .repo_read()
-        .get_members_by_project(project_id)
-        .map_err(ApiError::from)?;
-    let admin_count = members.iter().filter(|m| m.role == 1).count();
-    let target = members.iter().find(|m| m.user_id == user_id);
-    if let Some(m) = target {
-        if m.role == 1 && admin_count <= 1 {
-            return Err(ApiError::BadRequest(
-                "cannot remove the last Admin; assign another Admin first".into(),
-            ));
-        }
-    } else {
+    // One lock for the check and the change, so that two requests cannot each
+    // remove one of the last two Admins.
+    let mut repo = state.repo_write();
+    let members = repo.get_members_by_project(project_id)?;
+    let Some(member) = members.iter().find(|m| m.user_id == user_id) else {
         return Err(ApiError::NotFound("member not in project".into()));
+    };
+    if is_last_admin(&members, member) {
+        return Err(ApiError::BadRequest(
+            "cannot remove the last Admin; assign another Admin first".into(),
+        ));
     }
-    state
-        .repo_write()
-        .remove_project_member(project_id, user_id)
-        .map_err(ApiError::from)?;
+    repo.remove_project_member(project_id, user_id)?;
+    let name = username(&*repo, user_id);
+    log_change(
+        &mut *repo,
+        access.user(),
+        ActionType::Update,
+        (EntityType::Project, project_id, Some(project_id)),
+        format!("'{name}' removed from the project"),
+        Some(member_values(user_id, Some(member.role))),
+        Some(member_values(user_id, None)),
+    );
     Ok(Status::NoContent)
 }
 
@@ -202,9 +263,27 @@ pub async fn put_project_reviewers(
         Permission::ManageProjectMembers,
     )?;
     let user_ids = body.into_inner().user_ids;
-    state
-        .repo_write()
-        .replace_project_reviewers(project_id, &user_ids)
-        .map_err(ApiError::from)?;
+    let mut repo = state.repo_write();
+    let before = repo.list_project_reviewer_ids(project_id)?;
+    repo.replace_project_reviewers(project_id, &user_ids)?;
+    let old: BTreeSet<i32> = before.into_iter().collect();
+    let new: BTreeSet<i32> = user_ids.iter().copied().collect();
+    if old != new {
+        let names: Vec<String> = new.iter().map(|id| username(&*repo, *id)).collect();
+        let description = if names.is_empty() {
+            "Project reviewers: none".to_string()
+        } else {
+            format!("Project reviewers: {}", names.join(", "))
+        };
+        log_change(
+            &mut *repo,
+            access.user(),
+            ActionType::Update,
+            (EntityType::Project, project_id, Some(project_id)),
+            description,
+            Some(json!({ "reviewer_ids": old })),
+            Some(json!({ "reviewer_ids": new })),
+        );
+    }
     Ok(Json(ProjectReviewersResponse { user_ids }))
 }

@@ -5,11 +5,15 @@
 
 use crate::app::{AppState, DieselCachedRepo};
 use crate::helper_functions::utils::slugify_project_name;
-use crate::models::{Group, GroupMember, NewGroup, NewGroupMember, NewGroupRow, UpdateGroup, User};
+use crate::models::{
+    ActionType, EntityType, Group, GroupMember, NewGroup, NewGroupMember, NewGroupRow, UpdateGroup,
+    User,
+};
 use crate::namespaces::{NamespaceAvailabilityOptions, ensure_namespace_segment_available};
+use crate::permissions::{group_role_label, require_visible_user};
 use crate::repository::errors::RepoError;
 use crate::repository::{GroupMembersRepository, GroupsRepository, UserRepository};
-use crate::services::AuditLog;
+use crate::services::{AuditLog, log_change};
 use crate::validation::{sanitize_optional_string, sanitize_string};
 
 /// High-level group operations backed by the shared [`AppState`].
@@ -60,10 +64,14 @@ impl<'a> GroupService<'a> {
         self.state.repo_read().get_members_by_group(group_id)
     }
 
-    /// Create a new group and log the action. The actor becomes the owner.
+    /// Create a new group and log the action. The actor becomes the owner; only
+    /// an instance administrator can create a group for someone else.
     pub fn create(&self, actor: &User, mut payload: NewGroup) -> Result<i32, RepoError> {
         if payload.owner_id.is_none() {
             payload.owner_id = Some(actor.id);
+        }
+        if payload.owner_id != Some(actor.id) && !actor.is_admin {
+            return Err(RepoError::Unauthorized);
         }
 
         self.prepare_new_payload(&mut payload)?;
@@ -140,7 +148,14 @@ impl<'a> GroupService<'a> {
     }
 
     /// Assign or update a member role while preserving the requirement that a group always has at least one Owner.
-    pub fn set_member_role(&self, group_id: i32, user_id: i32, role: i32) -> Result<(), RepoError> {
+    /// Like in projects, a new member must be someone the actor can already see.
+    pub fn set_member_role(
+        &self,
+        actor: &User,
+        group_id: i32,
+        user_id: i32,
+        role: i32,
+    ) -> Result<(), RepoError> {
         if !(1..=4).contains(&role) {
             return Err(RepoError::BadInput(
                 "role must be 1 (Owner), 2 (Maintainer), 3 (Contributor), or 4 (Viewer)".into(),
@@ -149,8 +164,11 @@ impl<'a> GroupService<'a> {
 
         let mut repo = self.state.repo_write();
         let _group = repo.get_group_by_id(group_id)?;
-        let _user = repo.get_user_by_id(user_id)?;
         let members = repo.get_members_by_group(group_id)?;
+        if !members.iter().any(|member| member.user_id == user_id) {
+            require_visible_user(&*repo, actor, user_id)?;
+        }
+        let user = repo.get_user_by_id(user_id)?;
 
         let owner_count = members.iter().filter(|member| member.role == 1).count();
         let existing = members.iter().find(|member| member.user_id == user_id);
@@ -173,23 +191,65 @@ impl<'a> GroupService<'a> {
             })?;
         }
 
+        let old_role = existing.map(|member| member.role);
+        if old_role != Some(role) {
+            let label = group_role_label(role);
+            let description = match old_role {
+                Some(old) => format!(
+                    "Role of '{}' changed from {} to {label}",
+                    user.username,
+                    group_role_label(old)
+                ),
+                None => format!("'{}' added to the group as {label}", user.username),
+            };
+            log_change(
+                &mut *repo,
+                actor,
+                ActionType::Update,
+                (EntityType::Group, group_id, None),
+                description,
+                Some(member_values(user_id, old_role)),
+                Some(member_values(user_id, Some(role))),
+            );
+        }
         Ok(())
     }
 
     /// Remove a group member while preserving the requirement that a group always has at least one Owner.
-    pub fn remove_member(&self, group_id: i32, user_id: i32) -> Result<(), RepoError> {
+    pub fn remove_member(
+        &self,
+        actor: &User,
+        group_id: i32,
+        user_id: i32,
+    ) -> Result<(), RepoError> {
         let mut repo = self.state.repo_write();
         let members = repo.get_members_by_group(group_id)?;
         let owner_count = members.iter().filter(|member| member.role == 1).count();
-        let target = members.iter().find(|member| member.user_id == user_id);
-
-        match target {
-            Some(member) if member.role == 1 && owner_count <= 1 => Err(RepoError::BadInput(
+        let member = members
+            .iter()
+            .find(|member| member.user_id == user_id)
+            .ok_or(RepoError::NotFound)?;
+        if member.role == 1 && owner_count <= 1 {
+            return Err(RepoError::BadInput(
                 "cannot remove the last Owner; assign another Owner first".into(),
-            )),
-            Some(_) => repo.remove_group_member(group_id, user_id),
-            None => Err(RepoError::NotFound),
+            ));
         }
+        repo.remove_group_member(group_id, user_id)?;
+
+        let name = repo
+            .get_user_by_id(user_id)
+            .map(|user| user.username)
+            .unwrap_or_else(|_| format!("user {user_id}"));
+        log_change(
+            &mut *repo,
+            actor,
+            ActionType::Update,
+            (EntityType::Group, group_id, None),
+            format!("'{name}' removed from the group"),
+            Some(member_values(user_id, Some(member.role))),
+            Some(member_values(user_id, None)),
+        );
+        Ok(())
     }
 
     fn prepare_new_payload(&self, payload: &mut NewGroup) -> Result<(), RepoError> {
@@ -219,6 +279,11 @@ impl<'a> GroupService<'a> {
         ensure_namespace_segment_available(&*repo, &base, NamespaceAvailabilityOptions::default())?;
         Ok(base)
     }
+}
+
+/// Both sides of a change, with no role while the person is not a member.
+fn member_values(user_id: i32, role: Option<i32>) -> serde_json::Value {
+    serde_json::json!({ "user_id": user_id, "role": role.map(group_role_label) })
 }
 
 impl AuditLog for GroupService<'_> {
@@ -273,7 +338,7 @@ mod tests {
         let payload = NewGroup {
             name: "  Avionics Systems  ".into(),
             description: Some("   ".into()),
-            owner_id: Some(1),
+            owner_id: Some(7),
         };
 
         let id = service.create(&actor(), payload).unwrap();
@@ -406,7 +471,7 @@ mod tests {
         let payload = NewGroup {
             name: "Avionics".into(),
             description: None,
-            owner_id: Some(1),
+            owner_id: Some(7),
         };
 
         let err = service.create(&actor(), payload).unwrap_err();
@@ -432,7 +497,7 @@ mod tests {
         let state = state_with_repo(repo);
         let service = GroupService::new(&state);
 
-        let error = service.set_member_role(1, 7, 2).unwrap_err();
+        let error = service.set_member_role(&actor(), 1, 7, 2).unwrap_err();
         assert!(matches!(error, RepoError::BadInput(_)));
     }
 
@@ -461,8 +526,8 @@ mod tests {
         let state = state_with_repo(repo);
         let service = GroupService::new(&state);
 
-        service.set_member_role(1, 8, 1).unwrap();
-        service.set_member_role(1, 7, 2).unwrap();
+        service.set_member_role(&actor(), 1, 8, 1).unwrap();
+        service.set_member_role(&actor(), 1, 7, 2).unwrap();
 
         let members = service.list_members(1).unwrap();
         let owner_roles: Vec<(i32, i32)> = members

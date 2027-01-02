@@ -21,9 +21,27 @@ use rocket::tokio::task;
 use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
 
+/// Longest retention the log cleanup accepts, in days (100 years).
+pub const MAX_LOG_RETENTION_DAYS: i64 = 36_500;
+
+/// The moment before which the log cleanup deletes. Checked here as well as in
+/// the API: an out-of-range date would panic while the repository is locked.
+pub(crate) fn log_cleanup_cutoff(days: i64) -> Result<chrono::NaiveDateTime, RepoError> {
+    if !(1..=MAX_LOG_RETENTION_DAYS).contains(&days) {
+        return Err(RepoError::BadInput(format!(
+            "days must be between 1 and {MAX_LOG_RETENTION_DAYS}"
+        )));
+    }
+    Ok(chrono::Utc::now().naive_utc() - chrono::Duration::days(days))
+}
+
 pub trait UserRepository {
     fn get_users_all(&self) -> Result<Vec<User>, RepoError>;
     fn get_user_by_id(&self, user_id: i32) -> Result<User, RepoError>;
+    /// The user as stored now, never from a cache: to decide what they may do.
+    fn get_user_uncached(&self, user_id: i32) -> Result<User, RepoError> {
+        self.get_user_by_id(user_id)
+    }
     fn get_user_by_username(&self, uname: &str) -> Result<Option<User>, RepoError>;
 
     fn insert_user(&mut self, new: &NewUser) -> Result<i32, RepoError>;
@@ -619,8 +637,6 @@ pub struct ProjectPurge {
     /// Distinct attachment file hashes the project used; the caller removes
     /// the files nothing else references.
     pub attachment_blobs: Vec<String>,
-    /// Former members, for cache invalidation.
-    pub member_ids: Vec<i32>,
 }
 
 pub trait ProjectMembersRepository {

@@ -8,9 +8,37 @@
 
 use crate::app::{AppState, DieselCachedRepo};
 use crate::logger::{LogCtx, Loggable, Logger};
-use crate::models::User;
-use crate::repository::PooledConnectionWrapper;
+use crate::models::{ActionType, EntityType, NewLog, User};
 use crate::repository::errors::RepoError;
+use crate::repository::{LogRepository, PooledConnectionWrapper};
+
+/// Record a change of who may do what, or of a link, in the audit log. The
+/// change itself is already saved, so a failure is only reported.
+pub(crate) fn log_change<R: LogRepository>(
+    repo: &mut R,
+    actor: &User,
+    action: ActionType,
+    (entity, entity_id, project_id): (EntityType, i32, Option<i32>),
+    description: String,
+    old: Option<serde_json::Value>,
+    new: Option<serde_json::Value>,
+) {
+    let result = repo.insert_log(&NewLog {
+        user_id: actor.id,
+        action_type: action.to_string(),
+        entity_type: entity.to_string(),
+        entity_id: Some(entity_id),
+        project_id,
+        old_values: old.map(|v| v.to_string()),
+        new_values: new.map(|v| v.to_string()),
+        description: Some(description),
+        ip_address: None,
+        user_agent: None,
+    });
+    if let Err(error) = result {
+        eprintln!("audit: failed to log a change of {entity} {entity_id}: {error}");
+    }
+}
 
 /// Trait providing reusable audit logging helpers for services.
 ///

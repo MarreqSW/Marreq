@@ -341,6 +341,11 @@ impl<R: Repository> UserRepository for CacheRepository<R> {
         })
     }
 
+    /// Another instance may have changed the account, and its cache is not ours.
+    fn get_user_uncached(&self, user_id: i32) -> Result<User, RepoError> {
+        self.inner.get_user_by_id(user_id)
+    }
+
     /// Bypasses cache so login always sees the current password hash from the database.
     fn get_user_by_username(&self, uname: &str) -> Result<Option<User>, RepoError> {
         self.inner.get_user_by_username(uname)
@@ -438,8 +443,6 @@ impl<R: Repository> UserRepository for CacheRepository<R> {
             self.invalidate_owned_project_namespace_keys(user_id, &[u.as_str()])?;
         }
         for membership in memberships {
-            self.cache
-                .invalidate_project_membership(membership.project_id, user_id);
             self.cache.invalidate_project(membership.project_id);
         }
         Ok(user)
@@ -746,34 +749,23 @@ impl<R: Repository> super::SessionRepository for CacheRepository<R> {
     }
 }
 
+/// Permission checks read these, so none of them is cached: with several
+/// instances, a membership removed on one must stop working on all of them.
 impl<R: Repository> ProjectMembersRepository for CacheRepository<R> {
-    /// From the cached project row (invalidated when the project is edited).
     fn project_is_archived(&self, project_id: i32) -> Result<bool, RepoError> {
-        match ProjectsRepository::get_project_by_id(self, project_id) {
-            Ok(project) => Ok(project.is_archived()),
-            Err(RepoError::NotFound) => Ok(false),
-            Err(e) => Err(e),
-        }
+        self.inner.project_is_archived(project_id)
     }
 
     fn get_members_by_project(&self, project_id: i32) -> Result<Vec<ProjectMember>, RepoError> {
-        let key = keys::ProjectMembers::by_project(project_id);
-        self.get_or_fetch(&key, Duration::from_secs(300), || {
-            self.inner.get_members_by_project(project_id)
-        })
+        self.inner.get_members_by_project(project_id)
     }
 
     fn get_projects_for_user(&self, user_id: i32) -> Result<Vec<ProjectMember>, RepoError> {
-        let key = keys::ProjectMembers::for_user(user_id);
-        self.get_or_fetch(&key, Duration::from_secs(300), || {
-            self.inner.get_projects_for_user(user_id)
-        })
+        self.inner.get_projects_for_user(user_id)
     }
 
     fn add_project_member(&mut self, new: &NewProjectMember) -> Result<(), RepoError> {
         self.inner.add_project_member(new)?;
-        self.cache
-            .invalidate_project_membership(new.project_id, new.user_id);
         self.cache.invalidate_project(new.project_id);
         self.cache.invalidate_user(new.user_id);
         Ok(())
@@ -787,7 +779,6 @@ impl<R: Repository> ProjectMembersRepository for CacheRepository<R> {
     ) -> Result<(), RepoError> {
         self.inner
             .update_project_member_role(project_id, id, role)?;
-        self.cache.invalidate_project_membership(project_id, id);
         self.cache.invalidate_project(project_id);
         self.cache.invalidate_user(id);
         Ok(())
@@ -795,7 +786,6 @@ impl<R: Repository> ProjectMembersRepository for CacheRepository<R> {
 
     fn remove_project_member(&mut self, project_id: i32, id: i32) -> Result<(), RepoError> {
         self.inner.remove_project_member(project_id, id)?;
-        self.cache.invalidate_project_membership(project_id, id);
         self.cache.invalidate_project(project_id);
         self.cache.invalidate_user(id);
         Ok(())
@@ -1401,11 +1391,6 @@ impl<R: Repository> ProjectsRepository for CacheRepository<R> {
         if let Ok(namespace) = project_namespace_segment(&self.inner, proj) {
             self.cache
                 .invalidate_project_namespace_slug(&namespace, &proj.slug);
-        }
-        // Permission checks read per-user membership lists.
-        for &user_id in &purge.member_ids {
-            self.cache
-                .invalidate_project_membership(project_id, user_id);
         }
         Ok(purge)
     }
@@ -3131,5 +3116,33 @@ mod tests {
                 || cache.get(keys::CATEGORIES_ALL).is_some()
                 || cache.get(keys::USERS_ALL).is_some()
         );
+    }
+
+    /// Another instance writes to the same database, so this one's cache is not told.
+    #[test]
+    fn permission_reads_see_what_another_instance_changed() {
+        let mut repo = CacheRepository::new(populated_repo(), 60);
+        repo.add_project_member(&NewProjectMember {
+            project_id: 1,
+            user_id: 1,
+            role: 1,
+        })
+        .unwrap();
+        repo.inner.users.get_mut(&1).unwrap().is_admin = true;
+        assert!(repo.get_user_by_id(1).unwrap().is_admin);
+        assert!(repo.get_user_uncached(1).unwrap().is_admin);
+        assert!(!repo.get_projects_for_user(1).unwrap().is_empty());
+        assert!(!repo.get_members_by_project(1).unwrap().is_empty());
+        repo.get_project_by_id(1).unwrap();
+        assert!(!repo.project_is_archived(1).unwrap());
+
+        repo.inner.users.get_mut(&1).unwrap().is_admin = false;
+        repo.inner.project_members.clear();
+        repo.inner.projects.get_mut(&1).unwrap().archived_at = Some(chrono::Utc::now().naive_utc());
+
+        assert!(!repo.get_user_uncached(1).unwrap().is_admin);
+        assert!(repo.get_projects_for_user(1).unwrap().is_empty());
+        assert!(repo.get_members_by_project(1).unwrap().is_empty());
+        assert!(repo.project_is_archived(1).unwrap());
     }
 }

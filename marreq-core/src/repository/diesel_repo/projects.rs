@@ -392,10 +392,6 @@ impl ProjectsRepository for DieselRepo {
             .into_iter()
             .map(|r| r.sha256)
             .collect();
-            let member_ids = schema::project_members::table
-                .filter(schema::project_members::project_id.eq(project_id_param))
-                .select(schema::project_members::user_id)
-                .load::<i32>(conn)?;
 
             // Lets the immutability triggers accept these DELETEs; ends with the transaction.
             diesel::sql_query("SELECT set_config('marreq.purging_project', $1, true)")
@@ -453,7 +449,6 @@ impl ProjectsRepository for DieselRepo {
                 baselines,
                 attachments,
                 attachment_blobs,
-                member_ids,
             })
         })
     }

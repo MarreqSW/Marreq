@@ -2636,12 +2636,6 @@ impl ProjectsRepository for DieselRepoMock {
             .collect();
         attachment_blobs.sort();
         attachment_blobs.dedup();
-        let member_ids: Vec<i32> = self
-            .project_members
-            .iter()
-            .filter(|m| m.project_id == project_id)
-            .map(|m| m.user_id)
-            .collect();
         let purge = crate::repository::ProjectPurge {
             project,
             requirements: req_ids.len() as i64,
@@ -2649,7 +2643,6 @@ impl ProjectsRepository for DieselRepoMock {
             baselines: baseline_ids.len() as i64,
             attachments,
             attachment_blobs,
-            member_ids,
         };
 
         self.baseline_requirements
@@ -3509,7 +3502,7 @@ impl LogRepository for DieselRepoMock {
     }
 
     fn cleanup_logs(&mut self, days: i64) -> Result<usize, RepoError> {
-        let cutoff = chrono::Utc::now().naive_utc() - chrono::Duration::days(days);
+        let cutoff = crate::repository::log_cleanup_cutoff(days)?;
         let before = self.logs.len();
         self.logs.retain(|l| l.created_at >= cutoff);
         Ok(before - self.logs.len())

@@ -13,17 +13,17 @@
 use crate::app::{AppState, DieselCachedRepo};
 use crate::logger::Loggable;
 use crate::models::{
-    CustomFieldValueInput, EntityType, NewRequirement, NewRequirementVersionLink, Requirement,
-    RequirementVersion, RequirementVersionLink, User, Verification,
+    ActionType, CustomFieldValueInput, EntityType, NewRequirement, NewRequirementVersionLink,
+    Requirement, RequirementVersion, RequirementVersionLink, User, Verification,
 };
-use crate::permissions::Permission;
+use crate::permissions::{Permission, require_member_or_actor};
 use crate::repository::errors::RepoError;
 use crate::repository::{
     CustomFieldRepository, LookupRepository, MatrixRepository, RequirementUpdateGuard,
     RequirementVersionLinksRepository, RequirementsRepository, VerificationsRepository,
 };
-use crate::services::AuditLog;
 use crate::services::semantic_search::{IndexingService, SemanticSearchConfig};
+use crate::services::{AuditLog, log_change};
 use crate::validation::{
     require_same_project, sanitize_optional_string, sanitize_string, validate_requirement,
 };
@@ -39,6 +39,16 @@ struct RequirementWithVerification<'a> {
     /// Parent requirement ids from requirement_version_links (for changelog "Parents" list).
     #[serde(skip_serializing_if = "Option::is_none")]
     parent_requirement_ids: Option<Vec<i32>>,
+}
+
+fn link_values(link: &RequirementVersionLink) -> serde_json::Value {
+    serde_json::json!({
+        "link_id": link.id,
+        "link_type": link.link_type,
+        "source_version_id": link.source_version_id,
+        "target_version_id": link.target_version_id,
+        "rationale": link.rationale,
+    })
 }
 
 impl Loggable for RequirementWithVerification<'_> {
@@ -352,8 +362,10 @@ impl<'a> RequirementService<'a> {
     }
 
     /// Create a requirement version link. Validates link_type and rejects if it would create a cycle.
+    #[allow(clippy::too_many_arguments)]
     pub fn create_requirement_version_link(
         &self,
+        actor: &User,
         source_version_id: i32,
         target_version_id: i32,
         link_type: &str,
@@ -412,7 +424,24 @@ impl<'a> RequirementService<'a> {
             metadata,
         };
         let mut repo = self.repo_write();
-        repo.insert_requirement_version_link(&new_link)
+        let link = repo.insert_requirement_version_link(&new_link)?;
+        log_change(
+            &mut *repo,
+            actor,
+            ActionType::Update,
+            (
+                EntityType::Requirement,
+                source_req.id,
+                Some(link.project_id),
+            ),
+            format!(
+                "Link {} from {} to {} added",
+                link.link_type, source_req.reference_code, target_req.reference_code
+            ),
+            None,
+            Some(link_values(&link)),
+        );
+        Ok(link)
     }
 
     fn build_parent_link_rows(
@@ -456,6 +485,7 @@ impl<'a> RequirementService<'a> {
     /// Delete a requirement version link by id. Returns NotFound if link not in project.
     pub fn delete_requirement_version_link(
         &self,
+        actor: &User,
         project_id: i32,
         link_id: i32,
     ) -> Result<RequirementVersionLink, RepoError> {
@@ -465,7 +495,31 @@ impl<'a> RequirementService<'a> {
             return Err(RepoError::NotFound);
         }
         drop(repo);
-        self.repo_write().delete_requirement_version_link(link_id)
+        let mut repo = self.repo_write();
+        let link = repo.delete_requirement_version_link(link_id)?;
+        let requirement = |version_id: i32| {
+            let version = repo.get_requirement_version_by_id(version_id)?;
+            repo.get_requirement_by_id(version.requirement_id)
+        };
+        // A version that is gone leaves no requirement to record the change on.
+        if let Ok(source) = requirement(link.source_version_id) {
+            let target = requirement(link.target_version_id)
+                .map(|r| r.reference_code)
+                .unwrap_or_else(|_| format!("version {}", link.target_version_id));
+            log_change(
+                &mut *repo,
+                actor,
+                ActionType::Update,
+                (EntityType::Requirement, source.id, Some(link.project_id)),
+                format!(
+                    "Link {} from {} to {target} removed",
+                    link.link_type, source.reference_code
+                ),
+                Some(link_values(&link)),
+                None,
+            );
+        }
+        Ok(link)
     }
 
     /// Returns true if adding edge (source_version_id -> target_version_id) would create a cycle,
@@ -559,7 +613,7 @@ impl<'a> RequirementService<'a> {
     ) -> Result<i32, RepoError> {
         self.require_write_access(actor, payload.project_id)?;
         self.prepare_payload(&mut payload)?;
-        self.require_references_in_project(&payload, None)?;
+        self.require_references_in_project(actor, &payload, None)?;
 
         let project_id = payload.project_id;
         let parent_link_rows =
@@ -642,7 +696,7 @@ impl<'a> RequirementService<'a> {
         self.enrich_parent_id_from_version_links(&mut before);
         self.attach_custom_fields(&mut before)?;
         self.prepare_payload(&mut payload)?;
-        self.require_references_in_project(&payload, Some(&before))?;
+        self.require_references_in_project(actor, &payload, Some(&before))?;
         payload.id = Some(id);
         let before_verification_ids = self.get_verification_method_ids(id)?;
 
@@ -780,10 +834,12 @@ impl<'a> RequirementService<'a> {
         Ok(())
     }
 
-    /// Reject a category, status or applicability of another project. On update
+    /// Reject a category, status or applicability of another project, and an
+    /// author or reviewer who is not a member (nor the actor). On update
     /// only the values that change are checked, so older rows can still be edited.
     fn require_references_in_project(
         &self,
+        actor: &User,
         new: &NewRequirement,
         before: Option<&Requirement>,
     ) -> Result<(), RepoError> {
@@ -802,6 +858,18 @@ impl<'a> RequirementService<'a> {
                 found.map(|a| a.project_id),
                 new.project_id,
                 "applicability_id",
+            )?;
+        }
+        if before.is_none_or(|b| b.author_id != new.author_id) {
+            require_member_or_actor(&*repo, actor, new.project_id, new.author_id, "author_id")?;
+        }
+        if before.is_none_or(|b| b.reviewer_id != new.reviewer_id) {
+            require_member_or_actor(
+                &*repo,
+                actor,
+                new.project_id,
+                new.reviewer_id,
+                "reviewer_id",
             )?;
         }
         Ok(())
@@ -847,6 +915,7 @@ impl AuditLog for RequirementService<'_> {
 mod tests {
     use super::*;
     use crate::models::{MatrixLink, NewRequirementVersionLink, RequirementVersion};
+    use crate::repository::LogRepository;
     use crate::repository::diesel_repo_mock::DieselRepoMock;
     use chrono::{NaiveDate, NaiveDateTime};
     use std::sync::{Arc, RwLock};
@@ -934,6 +1003,8 @@ mod tests {
 
         let mut create_payload = new_payload();
         create_payload.project_id = 10;
+        create_payload.author_id = member.id;
+        create_payload.reviewer_id = member.id;
         create_payload.reference_code = "REQ-NEW".into();
         let id = service
             .create(&member, create_payload, &[1], None, None)
@@ -1628,7 +1699,7 @@ mod tests {
         let service = RequirementService::new(&state);
 
         let err = service
-            .create_requirement_version_link(20, 10, "INVALID_TYPE", 7, None, None)
+            .create_requirement_version_link(&actor(), 20, 10, "INVALID_TYPE", 7, None, None)
             .unwrap_err();
         assert!(matches!(err, RepoError::BadInput(_)));
     }
@@ -1693,7 +1764,7 @@ mod tests {
         let service = RequirementService::new(&state);
 
         let err = service
-            .create_requirement_version_link(10, 20, "DERIVES_FROM", 7, None, None)
+            .create_requirement_version_link(&actor(), 10, 20, "DERIVES_FROM", 7, None, None)
             .unwrap_err();
         assert!(
             matches!(err, RepoError::CrossProjectViolation(_)),
@@ -1745,10 +1816,10 @@ mod tests {
         let state = state_with_repo(repo_with_linkable_requirements(2));
         let service = RequirementService::new(&state);
         service
-            .create_requirement_version_link(10, 20, "REFINES", 7, None, None)
+            .create_requirement_version_link(&actor(), 10, 20, "REFINES", 7, None, None)
             .expect("first link");
         service
-            .create_requirement_version_link(10, 20, "DEPENDS_ON", 7, None, None)
+            .create_requirement_version_link(&actor(), 10, 20, "DEPENDS_ON", 7, None, None)
             .expect("parallel link of another type must be allowed");
     }
 
@@ -1758,13 +1829,13 @@ mod tests {
         let state = state_with_repo(repo_with_linkable_requirements(3));
         let service = RequirementService::new(&state);
         service
-            .create_requirement_version_link(10, 20, "DERIVES_FROM", 7, None, None)
+            .create_requirement_version_link(&actor(), 10, 20, "DERIVES_FROM", 7, None, None)
             .expect("A -> B");
         service
-            .create_requirement_version_link(20, 30, "DERIVES_FROM", 7, None, None)
+            .create_requirement_version_link(&actor(), 20, 30, "DERIVES_FROM", 7, None, None)
             .expect("B -> C");
         service
-            .create_requirement_version_link(10, 30, "DEPENDS_ON", 7, None, None)
+            .create_requirement_version_link(&actor(), 10, 30, "DEPENDS_ON", 7, None, None)
             .expect("A -> C shortcut must be allowed");
     }
 
@@ -1774,13 +1845,13 @@ mod tests {
         let state = state_with_repo(repo_with_linkable_requirements(3));
         let service = RequirementService::new(&state);
         service
-            .create_requirement_version_link(10, 20, "DERIVES_FROM", 7, None, None)
+            .create_requirement_version_link(&actor(), 10, 20, "DERIVES_FROM", 7, None, None)
             .expect("A -> B");
         service
-            .create_requirement_version_link(20, 30, "DERIVES_FROM", 7, None, None)
+            .create_requirement_version_link(&actor(), 20, 30, "DERIVES_FROM", 7, None, None)
             .expect("B -> C");
         let err = service
-            .create_requirement_version_link(30, 10, "DEPENDS_ON", 7, None, None)
+            .create_requirement_version_link(&actor(), 30, 10, "DEPENDS_ON", 7, None, None)
             .unwrap_err();
         assert!(is_cycle_error(&err), "expected cycle error, got {err:?}");
     }
@@ -1790,7 +1861,7 @@ mod tests {
         let state = state_with_repo(repo_with_linkable_requirements(1));
         let service = RequirementService::new(&state);
         let err = service
-            .create_requirement_version_link(10, 10, "DEPENDS_ON", 7, None, None)
+            .create_requirement_version_link(&actor(), 10, 10, "DEPENDS_ON", 7, None, None)
             .unwrap_err();
         // Rejected before the cycle check, with its own message.
         assert!(matches!(err, RepoError::BadInput(_)), "got {err:?}");
@@ -2192,5 +2263,86 @@ mod tests {
                 .update(&actor(), 1, payload, &[], None, None)
                 .is_ok()
         );
+    }
+
+    fn membership(project_id: i32, user_id: i32) -> crate::models::ProjectMember {
+        crate::models::ProjectMember {
+            project_id,
+            user_id,
+            role: crate::permissions::ROLE_AUTHOR,
+            created_at: timestamp(),
+            updated_at: timestamp(),
+        }
+    }
+
+    #[test]
+    fn author_and_reviewer_must_be_members_or_the_actor() {
+        let mut repo = two_catalogs();
+        repo.project_members.push(membership(7, 5));
+        let state = state_with_repo(repo);
+        let service = RequirementService::new(&state);
+        let create = |author_id, reviewer_id| {
+            let mut payload = new_payload();
+            payload.author_id = author_id;
+            payload.reviewer_id = reviewer_id;
+            service.create(&actor(), payload, &[], None, None)
+        };
+        for (author_id, reviewer_id, field) in [(9, 1, "author_id"), (1, 9, "reviewer_id")] {
+            assert!(matches!(
+                create(author_id, reviewer_id),
+                Err(RepoError::BadInput(message)) if message.contains(field)
+            ));
+        }
+        create(5, 5).expect("members");
+        create(1, 5).expect("the actor need not be a member");
+    }
+
+    #[test]
+    fn update_keeps_the_author_who_left_but_takes_no_other_outsider() {
+        let mut repo = two_catalogs();
+        let mut old = requirement(1, 7, "REQ-1");
+        old.author_id = 9;
+        old.reviewer_id = 9;
+        repo.requirements.insert(1, old);
+        let state = state_with_repo(repo);
+        let service = RequirementService::new(&state);
+        let mut payload = new_payload();
+        payload.author_id = 9;
+        payload.reviewer_id = 9;
+        service
+            .update(&actor(), 1, payload.clone(), &[], None, None)
+            .expect("unchanged people");
+        payload.reviewer_id = 8;
+        assert!(matches!(
+            service.update(&actor(), 1, payload, &[], None, None),
+            Err(RepoError::BadInput(_))
+        ));
+    }
+
+    #[test]
+    fn version_links_are_recorded_in_the_audit_log() {
+        let state = state_with_repo(repo_with_linkable_requirements(2));
+        let service = RequirementService::new(&state);
+        let link = service
+            .create_requirement_version_link(&actor(), 10, 20, "DERIVES_FROM", 7, None, None)
+            .unwrap();
+        service
+            .delete_requirement_version_link(&actor(), 7, link.id)
+            .unwrap();
+
+        let logs = state
+            .repo_read()
+            .get_logs_by_entity("REQUIREMENT", 1)
+            .unwrap();
+        assert_eq!(logs.len(), 2);
+        for log in &logs {
+            assert_eq!((log.user_id, log.project_id), (actor().id, Some(7)));
+        }
+        let texts: Vec<_> = logs
+            .iter()
+            .filter_map(|l| l.description.as_deref())
+            .collect();
+        assert!(texts.contains(&"Link DERIVES_FROM from REQ-001 to REQ-002 added"));
+        assert!(texts.contains(&"Link DERIVES_FROM from REQ-001 to REQ-002 removed"));
     }
 }

@@ -152,7 +152,6 @@ impl Cache {
         self.remove(&keys::RequirementStatus::by_project(project_id));
         self.remove(&keys::VerificationStatus::by_project(project_id));
         self.remove(&keys::Projects::by_id(project_id));
-        self.remove(&keys::ProjectMembers::by_project(project_id));
         self.remove(keys::PROJECTS_ALL);
         self.remove(keys::PROJECTS_NAV);
     }
@@ -173,12 +172,6 @@ impl Cache {
     pub fn invalidate_user(&self, user_id: i32) {
         self.remove(&keys::Users::by_id(user_id));
         self.remove(keys::USERS_ALL);
-    }
-
-    /// Invalidate cache entries related to a user/project membership tuple
-    pub fn invalidate_project_membership(&self, project_id: i32, user_id: i32) {
-        self.remove(&keys::ProjectMembers::by_project(project_id));
-        self.remove(&keys::ProjectMembers::for_user(user_id));
     }
 
     /// Invalidate all requirement-related cache entries
@@ -333,7 +326,6 @@ mod tests {
         cache.set(&keys::RequirementStatus::by_project(pid), "rs".to_string());
         cache.set(&keys::VerificationStatus::by_project(pid), "ts".to_string());
         cache.set(&keys::Projects::by_id(pid), "p".to_string());
-        cache.set(&keys::ProjectMembers::by_project(pid), "pm".to_string());
         cache.set(keys::PROJECTS_ALL, "pa".to_string());
         cache.set(keys::PROJECTS_NAV, "pn".to_string());
         cache.invalidate_project(pid);
@@ -358,7 +350,6 @@ mod tests {
                 .is_none()
         );
         assert!(cache.get(&keys::Projects::by_id(pid)).is_none());
-        assert!(cache.get(&keys::ProjectMembers::by_project(pid)).is_none());
         assert!(cache.get(keys::PROJECTS_ALL).is_none());
         assert!(cache.get(keys::PROJECTS_NAV).is_none());
     }
@@ -372,19 +363,6 @@ mod tests {
         cache.invalidate_user(uid);
         assert!(cache.get(&keys::Users::by_id(uid)).is_none());
         assert!(cache.get(keys::USERS_ALL).is_none());
-        assert!(cache.get(&keys::ProjectMembers::for_user(uid)).is_none());
-    }
-
-    #[test]
-    fn test_invalidate_project_membership_removes_related_keys() {
-        let cache = Cache::new(300);
-        let uid = 11;
-        let pid = 22;
-        cache.set(&keys::ProjectMembers::by_project(pid), "pm".to_string());
-        cache.set(&keys::ProjectMembers::for_user(uid), "pmu".to_string());
-        cache.invalidate_project_membership(pid, uid);
-        assert!(cache.get(&keys::ProjectMembers::by_project(pid)).is_none());
-        assert!(cache.get(&keys::ProjectMembers::for_user(uid)).is_none());
     }
 
     #[test]

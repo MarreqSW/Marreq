@@ -9,7 +9,7 @@ use rocket::http::Header;
 use rocket::serde::{Deserialize, Serialize};
 
 use crate::api::prelude::*;
-use crate::repository::LogListQuery;
+use crate::repository::{LogListQuery, MAX_LOG_RETENTION_DAYS};
 use crate::services::log_service::{
     ChangeDetail, LogService, LogStatsResponse, change_summary, log_change_details,
 };
@@ -306,8 +306,10 @@ pub async fn cleanup(
     payload: Json<CleanupBody>,
 ) -> ApiResult<Value> {
     let days = payload.days;
-    if days < 1 {
-        return Err(ApiError::BadRequest("days must be at least 1".into()));
+    if !(1..=MAX_LOG_RETENTION_DAYS).contains(&days) {
+        return Err(ApiError::BadRequest(format!(
+            "days must be between 1 and {MAX_LOG_RETENTION_DAYS}"
+        )));
     }
     let service = LogService::new(state.inner());
     let deleted = service
@@ -322,7 +324,7 @@ mod tests {
     use crate::app::AppState;
     use crate::auth::session::test_session_cookie_for;
     use crate::models::Log;
-    use crate::repository::{CacheRepository, diesel_repo_mock::DieselRepoMock};
+    use crate::repository::{CacheRepository, LogRepository, diesel_repo_mock::DieselRepoMock};
     use chrono::NaiveDate;
     use rocket::http::{ContentType, Cookie};
     use rocket::local::asynchronous::Client;
@@ -604,5 +606,29 @@ mod tests {
             .dispatch()
             .await;
         assert_eq!(non_admin.status(), Status::Forbidden);
+    }
+
+    /// Used to panic with the repository locked, which broke every later request.
+    #[rocket::async_test]
+    async fn cleanup_rejects_days_out_of_range_and_the_server_keeps_working() {
+        let client = client_with_repo(repo_with_users_and_logs()).await;
+        for days in [-1, 36_501, 100_000_000_000, i64::MAX] {
+            let response = client
+                .post("/api/admin/logs/cleanup")
+                .header(ContentType::JSON)
+                .private_cookie(auth_cookie(&client, ADMIN_ID))
+                .body(format!(r#"{{"days":{days}}}"#))
+                .dispatch()
+                .await;
+            assert_eq!(response.status(), Status::BadRequest, "{days}");
+            let state = client.rocket().state::<TestState>().unwrap();
+            assert!(state.repo_write().cleanup_logs(days).is_err(), "{days}");
+        }
+        let response = client
+            .get("/api/admin/logs")
+            .private_cookie(auth_cookie(&client, ADMIN_ID))
+            .dispatch()
+            .await;
+        assert_eq!(response.status(), Status::Ok);
     }
 }

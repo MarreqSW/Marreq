@@ -130,7 +130,7 @@ export default function CreateVerificationPage() {
               setMethodId(
                 source.verification_method_id != null ? String(source.verification_method_id) : '',
               );
-              setReviewerId(source.reviewer_id);
+              if (revPool.user_ids.includes(source.reviewer_id)) setReviewerId(source.reviewer_id);
               if (
                 source.parent_id != null &&
                 projectVers.some((v) => v.id === source.parent_id)

@@ -78,6 +78,7 @@ pub async fn create(
         }
         drop(repo);
         Ok(service.create_requirement_version_link(
+            access.user(),
             b.source_version_id,
             b.target_version_id,
             &b.link_type,
@@ -157,7 +158,7 @@ pub async fn delete(
         Permission::EditRequirements,
     )?;
     let service = RequirementService::new(state.inner());
-    let link = service.delete_requirement_version_link(project_id, link_id)?;
+    let link = service.delete_requirement_version_link(access.user(), project_id, link_id)?;
     Ok(Json(link))
 }
 

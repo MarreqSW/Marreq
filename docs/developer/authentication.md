@@ -158,7 +158,10 @@ The canonical flow is:
 2. Delegated OAuth scopes and API-token `project_scope` narrow what the
    credential may request. They do not replace current project membership.
 3. Project guards verify current membership. The shared functions in
-   `authorization.rs` apply the role capability (`Permission`).
+   `authorization.rs` apply the role capability (`Permission`). The user,
+   their memberships and whether the project is archived are always read from
+   the database, never from the application cache, so a change made through one
+   replica applies to the next request on all of them.
 4. ID-only compatibility routes load the entity first and apply the same check
    to its stored project. Global list compatibility routes return only entities
    from projects the actor may view.

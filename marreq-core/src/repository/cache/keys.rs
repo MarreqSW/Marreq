@@ -45,11 +45,6 @@ pub trait Keyspace {
     fn for_test<I: Display>(project_id: I) -> String {
         format!("{}:test:{}", Self::PREFIX, project_id)
     }
-
-    #[inline]
-    fn for_user<I: Display>(id: I) -> String {
-        format!("{}:user:{}", Self::PREFIX, id)
-    }
 }
 
 // Zero-sized marker types for each namespace
@@ -67,7 +62,6 @@ pub struct VerificationStatus;
 pub struct Matrix;
 pub struct LinkedVerifications;
 pub struct LinkedRequirements;
-pub struct ProjectMembers;
 
 // Implement the prefix per namespace
 impl Keyspace for Projects {
@@ -127,9 +121,6 @@ impl Keyspace for LinkedRequirements {
 impl Keyspace for LinkedVerifications {
     const PREFIX: &'static str = "linked_verifications";
 }
-impl Keyspace for ProjectMembers {
-    const PREFIX: &'static str = "project_member";
-}
 
 #[cfg(test)]
 mod tests {
@@ -185,8 +176,5 @@ mod tests {
         check_keyspace!(Matrix, "matrix");
         check_keyspace!(LinkedRequirements, "linked_tests");
         check_keyspace!(LinkedVerifications, "linked_verifications");
-        check_keyspace!(ProjectMembers, "project_member");
-
-        assert_eq!(ProjectMembers::for_user(5), "project_member:user:5");
     }
 }
